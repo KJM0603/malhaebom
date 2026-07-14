@@ -81,5 +81,90 @@ let messages = [
 3. 받은 답을 `assistant`로 push
 4. 화면 갱신
 
+## day02
 
-### day02
+### 1. 기능 명세
+
+- 남은 시간이 `03:00` 형태로 크게 표시
+- [시작] / [일시정지] / [리셋] 버튼
+- 1초마다 1씩 줄어듦
+- 0이 되면 자동 정지 + "시간 종료!" 표시
+
+성공 기준: **"시작하면 줄고, 멈추면 서고, 0에서 알아서 끝난다."**
+
+### 2. 상태 설계 (state)
+
+```jsx
+const [seconds, setSeconds] = useState(180); // 남은 초 (3분)
+const [running, setRunning] = useState(false); // 도는 중인지
+```
+
+포인트: **"몇 분 몇 초"를 따로 저장하지 않는다.** `seconds` 하나만 두고, 화면 표시할 때 `mm:ss`로 계산(파생)한다. → 상태를 여러 개로 쪼개면 서로 안 맞는 버그가 생김.
+
+---
+
+### 3. 핵심: setInterval을 useEffect로 관리 ⭐⭐
+
+가장 많이 틀리는 부분. **타이머는 반드시 useEffect 안에서 만들고, 정리(clear)까지 해야 한다.**
+
+```jsx
+useEffect(() => {
+  if (!running) return;              // 안 돌 땐 아무것도 안 함
+
+  const id = setInterval(() => {
+    setSeconds((s) => s - 1);        // ← 함수형 업데이트!
+  }, 1000);
+
+  return () => clearInterval(id);    // ← cleanup: 정리 필수
+}, [running]);                       // running이 바뀔 때마다 재설정
+```
+
+#### 왜 이렇게?
+- **cleanup(`clearInterval`)을 안 하면** 인터벌이 계속 쌓여서 시간이 2배, 3배로 빨리 줄어든다. (제일 흔한 버그)
+- `running`이 바뀌면 useEffect가 이전 걸 정리하고 다시 세팅한다.
+
+#### 왜 `setSeconds((s) => s - 1)` 함수형?
+- 그냥 `setSeconds(seconds - 1)` 하면 인터벌이 **처음 만들어질 때의 옛 `seconds`값**을 계속 붙잡는다(클로저 함정).
+- 함수형으로 쓰면 항상 **최신 값 기준**으로 감소한다. → 반드시 함수형.
+
+---
+
+### 4. 0이 되면 자동 종료
+
+```jsx
+useEffect(() => {
+  if (seconds <= 0) {
+    setSeconds(0);
+    setRunning(false); // 자동 정지
+  }
+}, [seconds]);
+```
+
+`seconds`가 바뀔 때마다 검사해서 0 이하가 되면 멈춘다.
+
+---
+
+### 5. 초 → `mm:ss` 포맷 (파생 값)
+
+```jsx
+function format(total) {
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+// 사용: format(seconds) → "02:05"
+```
+
+`padStart(2, "0")`로 `2:5` → `02:05`처럼 자릿수를 맞춘다.
+
+---
+
+### 6. 버튼 핸들러
+
+```jsx
+const start = () => setRunning(true);
+const pause = () => setRunning(false);
+const reset = () => { setRunning(false); setSeconds(180); };
+```
+
+---
