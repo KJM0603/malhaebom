@@ -168,3 +168,78 @@ const reset = () => { setRunning(false); setSeconds(180); };
 ```
 
 ---
+
+## day03
+
+### 1. 기능 명세
+
+- [🎤 녹음 시작] 버튼 → 마이크 권한 물어보고 녹음 시작
+- 녹음 중엔 빨간 점 + 경과 시간 표시
+- [■ 정지] → 녹음 끝, 아래에 `<audio>` 플레이어가 생김
+- 재생해서 내 목소리 들어보기 + [다시 녹음]
+
+성공 기준: **"녹음 → 정지 → 재생 버튼 눌러서 내 목소리가 들린다."**
+
+### 2. 전체 흐름 (그림으로)
+
+```
+[사용자] 버튼 클릭
+    │
+    ▼
+getUserMedia({ audio: true })   ← 권한 팝업 뜸
+    │  ① MediaStream (마이크 원본)
+    ▼
+new MediaRecorder(stream)
+    │  ② start() → 녹음 중
+    │     ondataavailable → 조각(chunk)이 계속 쌓임
+    │  ③ stop() → onstop 발생
+    ▼
+chunks 합치기 → Blob (오디오 파일 덩어리)
+    │
+    ▼
+URL.createObjectURL(blob) → <audio :src="url"> 로 재생
+```
+
+---
+
+## 3. 마이크 권한 받기 (getUserMedia) ⭐
+
+```js
+const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+```
+
+- 이걸 부르는 순간 **브라우저가 권한 팝업**을 띄운다.
+- 사용자가 거절하면 **에러를 던진다** → 반드시 `try/catch`.
+
+```js
+try {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  // ...
+} catch (err) {
+  alert("마이크 권한이 필요해요. 주소창 옆 자물쇠에서 허용해주세요.");
+}
+```
+
+### 4. MediaRecorder로 녹음 ⭐⭐
+
+#### 4-1. 기본 사용법
+```js
+const recorder = new MediaRecorder(stream);
+const chunks = [];
+
+// 녹음 데이터가 조각조각 나온다
+recorder.ondataavailable = (e) => {
+  if (e.data.size > 0) chunks.push(e.data);
+};
+
+// 정지하면 조각을 합쳐서 하나의 파일로
+recorder.onstop = () => {
+  const blob = new Blob(chunks, { type: "audio/webm" });
+  const url = URL.createObjectURL(blob);
+  // 이 url을 <audio :src>에 넣으면 재생됨
+};
+
+recorder.start();  // 녹음 시작
+// ...
+recorder.stop();   // 녹음 정지 → onstop 발생
+```
