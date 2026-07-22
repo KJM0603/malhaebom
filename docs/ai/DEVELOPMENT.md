@@ -1,0 +1,98 @@
+# 개발 및 검증
+
+아래 명령은 저장소의 현재 파일을 기준으로 정리한 것이다. 실행 환경에 따라 의존성 다운로드나 도구가 필요할 수 있으며, 실제로 실행하지 못한 명령은 성공으로 간주하지 않는다.
+
+## 개발 환경
+
+- AI: Python 3.x, `AI/requirements.txt`
+- Backend: Java 17, Gradle Wrapper
+- Docker: `AI/Dockerfile`은 존재하지만 Docker 설치·데몬 가동 여부는 환경별로 확인해야 한다.
+- FE: 현재 저장소에 FE 프로젝트와 실행 명령이 없다.
+
+## 환경변수
+
+현재 코드에서 필수 환경변수는 확인되지 않았다. 공통 예시는 `.env.example`에 두며, 실제 비밀값은 `.env`에만 저장한다.
+
+## AI 실행
+
+저장소 루트에서 다음을 실행할 수 있다.
+
+```text
+python -m pip install -r AI/requirements.txt
+python AI/main.py
+```
+
+또는:
+
+```text
+cd AI
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+기본 health 확인:
+
+```text
+GET http://localhost:8000/
+GET http://localhost:8000/health
+```
+
+현재 AI requirements에는 Whisper, Transformers, aiortc, PyAV가 포함되어 있지 않다. 실시간 STT 실험을 구현할 때는 의존성과 실행 환경을 별도 결정하고 문서도 갱신한다.
+
+## AI Docker 실행
+
+`AI/Dockerfile`을 기준으로 다음 명령을 사용할 수 있다.
+
+```text
+docker build -t malhaebom-ai AI
+docker run --rm -p 8000:8000 malhaebom-ai
+```
+
+Docker 명령은 현재 저장소에서 실행 여부를 확인하지 않았다.
+
+## Backend 실행
+
+Windows:
+
+```text
+backend\gradlew.bat test
+backend\gradlew.bat bootRun
+```
+
+Linux/macOS:
+
+```text
+cd backend
+./gradlew test
+./gradlew bootRun
+```
+
+현재 Backend 테스트는 Spring context load 테스트 1개다. 실제 실행에는 Java 17과 Gradle Wrapper가 필요하며, 의존성 다운로드가 필요할 수 있다.
+
+## 검증
+
+AI:
+
+```text
+python -m compileall -q AI
+```
+
+Backend:
+
+```text
+backend\gradlew.bat test
+```
+
+현재 AI 테스트 디렉터리와 포맷·정적 분석 설정은 확인되지 않았다. 새 도구나 명령을 팀 표준으로 추가할 때는 실제 설정 파일과 실행 결과를 함께 기록한다.
+
+## 테스트 사전 조건
+
+- AI 실행: Python과 `AI/requirements.txt` 의존성
+- Backend 테스트: Java 17과 Gradle Wrapper, Maven Central 접근 또는 캐시된 의존성
+- Docker 실행: Docker CLI와 실행 가능한 Docker daemon
+- GPU STT 실험: 별도 GPU 서버, 모델 가중치, CUDA 호환 환경, 외부 접근 정책
+
+## 확인되지 않은 실행 문제
+
+- 현재 Windows 작업 환경에서 Python, Java, Docker 설치 여부는 별도 확인이 필요하다.
+- AI 모델 다운로드 경로와 GPU 서버 네트워크 구성은 저장소에 정의되어 있지 않다.
+- WebRTC 외부 연결에는 HTTPS, ICE, STUN/TURN과 방화벽 정책이 필요할 수 있으나 현재 확정된 구성이 없다.
