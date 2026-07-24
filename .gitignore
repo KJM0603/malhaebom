@@ -1,0 +1,47 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python and local tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local AI tool state
+.omx/
+.omc/
+.codex/local/
+.claude/settings.local.json
+*.log
+
+# Build and test outputs
+/artifacts/harness/
+/build/
+/out/
+/backend/build/
+/backend/.gradle/
+/AI/models/
+/models/
+
+# Real recordings and raw speech-to-text data
+/data/raw/
+/data/processed/
+/data/recordings/
+/data/stt/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.safetensors
+
+# IDE and OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

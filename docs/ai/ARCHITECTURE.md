@@ -1,0 +1,84 @@
+# 아키텍처
+
+## 현재 기술 스택
+
+코드와 빌드 파일에서 확인되는 기술은 다음과 같다.
+
+- AI: Python, FastAPI, Uvicorn
+- Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper
+- Backend 의존성: JPA, Spring Security, validation, MVC, WebSocket, PostgreSQL JDBC
+- 컨테이너: AI용 Dockerfile 존재
+- 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 context load 테스트 1개
+
+의존성이 선언되어 있다는 사실만으로 해당 기능이 구현되었다고 보지 않는다.
+
+## 애플리케이션 구성
+
+```mermaid
+flowchart LR
+    FE[FE 디렉터리 없음]
+    AI[AI FastAPI\n/ 및 /health]
+    BE[Backend Spring Boot\n초기 엔트리포인트]
+    DB[(PostgreSQL 의존성만 선언됨)]
+    FE -. 미구현 .-> AI
+    FE -. 미구현 .-> BE
+    BE -. 실제 연동 미확인 .-> AI
+    BE -. 설정·엔티티·저장 로직 미확인 .-> DB
+```
+
+현재 실제로 확인되는 데이터 흐름은 AI health endpoint와 Backend 애플리케이션 기동뿐이다. FE, Backend-AI 통신, 데이터 저장, WebRTC, STT 흐름은 구현되어 있지 않다.
+
+## 주요 디렉터리
+
+```text
+AI/
+├── main.py
+├── requirements.txt
+├── Dockerfile
+└── AGENTS.md
+
+backend/
+├── build.gradle
+├── settings.gradle
+├── gradlew*
+└── src/
+    ├── main/java/com/ssafy/MalhaeBom/MalhaeBomApplication.java
+    ├── main/resources/application.properties
+    └── test/java/com/ssafy/MalhaeBom/MalhaeBomApplicationTests.java
+
+docs/ai/
+└── decisions/
+```
+
+## 계층과 책임
+
+- AI `main.py`: 현재 FastAPI 애플리케이션 생성과 health endpoint만 담당한다.
+- Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
+- Controller, Service, Repository, DTO, Entity 계층: 현재 구현을 확인할 수 없다.
+- WebSocket과 Security: 의존성은 선언되어 있지만 실제 설정·핸들러 구현은 확인되지 않는다.
+
+## 데이터베이스와 저장소
+
+Backend에 PostgreSQL JDBC와 JPA 의존성이 선언되어 있다. 그러나 현재 `application.properties`에는 애플리케이션 이름만 있고 datasource 설정, Entity, Repository, migration은 확인되지 않는다.
+
+## 인증과 권한
+
+Spring Security 의존성은 선언되어 있지만 Security 설정, 사용자 모델, 권한 검사는 구현되어 있지 않다.
+
+## 외부 서비스와 API
+
+현재 코드에서 외부 서비스 호출이나 Backend-AI API 계약은 확인되지 않는다. AI API는 `/`와 `/health` health endpoint만 제공한다.
+
+## 변경 시 주의할 경계
+
+- AI의 FastAPI 엔트리포인트에 모델 추론과 무거운 작업을 무계획으로 직접 추가하지 않는다.
+- Backend 의존성만 보고 DB·인증·WebSocket 계약을 확정하지 않는다.
+- WebRTC·STT·FE를 추가할 때 Backend와 AI의 책임 및 signaling 위치를 먼저 결정한다.
+- 미성년자의 음성·STT·평가 데이터를 저장하거나 전송하는 경우 권한·보관·비식별화 정책을 먼저 확인한다.
+
+## 현재 기술적 제약
+
+- FE 코드가 없다.
+- AI requirements에 Whisper와 WebRTC 의존성이 없다.
+- 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
+- DB·인증·Backend-AI API의 실제 계약이 없다.
