@@ -103,7 +103,7 @@ Spring Security 의존성은 선언되어 있지만 Security 설정, 사용자 �
 
 ## 개발용 Docker Compose 토폴로지
 
-개발 환경에서는 루트의 `compose.yaml`이 다음 컨테이너를 함께 실행한다.
+개발 환경에서는 루트의 `docker-compose.yaml`이 다음 컨테이너를 함께 실행한다.
 
 ```mermaid
 flowchart LR

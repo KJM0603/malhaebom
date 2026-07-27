@@ -30,7 +30,7 @@
 
 ## 결정
 
-선택지 1을 제안한다. `compose.yaml`에 `frontend`, `backend`, `ai`, `postgres`를 정의하고, 각 애플리케이션은 개발 서버 또는 `bootRun`으로 실행한다.
+선택지 1을 제안한다. `docker-compose.yaml`에 `frontend`, `backend`, `ai`, `postgres`를 정의하고, 각 애플리케이션은 개발 서버 또는 `bootRun`으로 실행한다.
 
 PostgreSQL은 Backend 기동에 필요한 개발 인프라로만 제공한다. 스키마, migration, persistence 정책은 이 결정으로 확정하지 않는다.
 

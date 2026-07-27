@@ -6,7 +6,7 @@
 
 - AI: Python 3.x, `AI/requirements.txt`
 - Backend: Java 17, Gradle Wrapper
-- Docker: 서비스별 Dockerfile과 루트 `compose.yaml`을 사용하며 Docker 설치·데몬 가동 여부는 환경별로 확인해야 한다.
+- Docker: 서비스별 Dockerfile과 루트 `docker-compose.yaml`을 사용하며 Docker 설치·데몬 가동 여부는 환경별로 확인해야 한다.
 - FE: Node.js (개발 확인 환경 v24), `frontend/package.json`. npm으로 관리한다.
 
 ## 환경변수
@@ -130,6 +130,8 @@ npm run build
 ## Docker Compose 개발 환경
 
 저장소 루트에서 다음 명령으로 FE, Backend, AI, PostgreSQL을 함께 실행한다.
+
+비전문가용 실행·접속·문제 해결 안내는 [`DOCKER_COMPOSE_GUIDE.md`](./DOCKER_COMPOSE_GUIDE.md)를 참고한다.
 
 ```text
 docker compose --env-file .env.example config
