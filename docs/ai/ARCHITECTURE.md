@@ -72,7 +72,8 @@ docs/ai/
 - AI `main.py`: 현재 FastAPI 애플리케이션 생성과 health endpoint만 담당한다.
 - Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
 - FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
-- Controller, Service, Repository, DTO, Entity 계층: 현재 구현을 확인할 수 없다.
+- 공통 계층: `common/response`가 API 응답 형식을, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다.
+- Controller, Service, Repository, 도메인 DTO, Entity 계층: 현재 구현을 확인할 수 없다.
 - WebSocket과 Security: 의존성은 선언되어 있지만 실제 설정·핸들러 구현은 확인되지 않는다.
 
 ## 데이터베이스와 저장소
@@ -81,7 +82,7 @@ Backend에 PostgreSQL JDBC와 JPA 의존성이 선언되어 있다. 초기 데�
 
 ## 인증과 권한
 
-Spring Security 의존성은 선언되어 있지만 Security 설정, 사용자 모델, 권한 검사는 구현되어 있지 않다.
+Spring Security 의존성과 초기 `SecurityFilterChain`이 선언되어 있다. 현재 설정은 Swagger와 초기 API 개발을 위해 모든 요청을 허용하며, 사용자 모델과 실제 인증·권한 검사는 BE-003 범위에서 구현해야 한다.
 
 ## 외부 서비스와 API
 

@@ -101,6 +101,13 @@ Backend:
 backend\gradlew.bat test
 ```
 
+Backend 실행 후 OpenAPI 문서와 Swagger UI는 각각 아래 경로에서 확인한다.
+
+```text
+GET http://localhost:8080/api-docs
+GET http://localhost:8080/swagger-ui.html
+```
+
 FE (저장소 루트에서 `cd frontend` 후 실행):
 
 ```text
