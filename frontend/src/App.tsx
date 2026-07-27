@@ -3,6 +3,7 @@ import styled from 'styled-components';
 import { Header } from './components/Header';
 import { Button } from './components/Button';
 import { StatusBadge } from './components/StatusBadge';
+import { Modal } from './components/Modal';
 import { AVATARS } from './constants/avatars';
 
 const Container = styled.main`
@@ -38,8 +39,21 @@ const ButtonRow = styled.div`
   gap: ${({ theme }) => theme.spacing.sm};
 `;
 
+const ModalTitle = styled.h2`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
+`;
+
+const ModalBody = styled.p`
+  color: ${({ theme }) => theme.colors.textMuted};
+  margin-bottom: ${({ theme }) => theme.spacing.lg};
+`;
+
 function App() {
   const [count, setCount] = useState(0);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
   return (
     <>
@@ -85,7 +99,13 @@ function App() {
           <StatusBadge status="inProgress" />
           <StatusBadge status="completed" />
         </ButtonRow>
+        <Button onClick={() => setIsModalOpen(true)}>모달 열기</Button>
       </Container>
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} maxWidth="360px">
+        <ModalTitle>호출 알림</ModalTitle>
+        <ModalBody>테스트용 모달 내용입니다.</ModalBody>
+        <Button onClick={() => setIsModalOpen(false)}>닫기</Button>
+      </Modal>
     </>
   );
 }
