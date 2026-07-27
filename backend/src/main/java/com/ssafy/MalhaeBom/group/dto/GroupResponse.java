@@ -1,6 +1,6 @@
 package com.ssafy.MalhaeBom.group.dto;
 
-import com.ssafy.MalhaeBom.group.entity.LearningGroup;
+import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 
 public record GroupResponse(
         Long groupId,

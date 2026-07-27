@@ -1,6 +1,7 @@
 package com.ssafy.MalhaeBom.group.service;
 
-import com.ssafy.MalhaeBom.group.entity.LearningGroup;
+import com.ssafy.MalhaeBom.group.domain.LearningGroup;
+import com.ssafy.MalhaeBom.group.exception.InviteCodeCollisionException;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;

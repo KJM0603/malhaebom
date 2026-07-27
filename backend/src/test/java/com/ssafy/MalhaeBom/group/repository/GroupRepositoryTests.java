@@ -2,9 +2,9 @@ package com.ssafy.MalhaeBom.group.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.ssafy.MalhaeBom.group.entity.GroupMember;
-import com.ssafy.MalhaeBom.group.entity.GroupMemberId;
-import com.ssafy.MalhaeBom.group.entity.LearningGroup;
+import com.ssafy.MalhaeBom.group.domain.GroupMember;
+import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
+import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -1,6 +1,6 @@
 package com.ssafy.MalhaeBom.group.repository;
 
-import com.ssafy.MalhaeBom.group.entity.LearningGroup;
+import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import java.util.Optional;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;

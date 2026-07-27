@@ -1,28 +1,19 @@
-package com.ssafy.MalhaeBom.group.entity;
+package com.ssafy.MalhaeBom.group.domain;
 
 import java.io.Serializable;
 import java.util.Objects;
 
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Getter
+@NoArgsConstructor
+@AllArgsConstructor
 public class GroupMemberId implements Serializable {
 
     private Long userId;
     private Long groupId;
-
-    public GroupMemberId() {
-    }
-
-    public GroupMemberId(Long userId, Long groupId) {
-        this.userId = userId;
-        this.groupId = groupId;
-    }
-
-    public Long getUserId() {
-        return userId;
-    }
-
-    public Long getGroupId() {
-        return groupId;
-    }
 
     @Override
     public boolean equals(Object object) {
