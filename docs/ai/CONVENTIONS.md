@@ -77,6 +77,20 @@ Issue 템플릿을 새로 도입할 때는 문제 상황, 작업 내용, 참고 
 - 의존성과 빌드 설정은 `backend/build.gradle`에서 관리한다.
 - 저장소에 포함된 Gradle Wrapper를 사용한다.
 
+### FE (TypeScript/React)
+
+- 패키지 매니저는 npm을 사용하며 `frontend/package-lock.json`으로 버전을 고정한다.
+- 스타일링은 styled-components로 작성한다. 전역 스타일과 테마는 `frontend/src/styles/`에 둔다.
+- 컴포넌트 파일에 인라인 CSS나 별도 CSS 파일 대신 `styled.xxx` 컴포넌트를 사용한다.
+- Lint는 oxlint(`npm run lint`), 포맷은 Prettier(`npm run format`, `npm run format:check`)를 사용한다.
+- VSCode 사용을 전제로 `frontend/.vscode/extensions.json`에 권장 확장을 등록한다. 개인 `settings.json`은 공유하지 않는다.
+- Git hook은 husky로 관리한다. `.husky/`는 `frontend/` 아래 있지만 `core.hooksPath`는 저장소 전체에 적용되므로, FE 외 디렉터리에서 커밋해도 아래 훅이 실행된다.
+  - `pre-commit`: `frontend`로 이동해 `lint-staged` 실행 (staged `*.{ts,tsx,js,jsx}` → oxlint --fix, prettier --write / `*.{json,css,md,html}` → prettier --write)
+  - `commit-msg`: `frontend/commitlint.config.cjs` 기준으로 커밋 메시지 형식(`<type>: <내용> (#<issue>)`, type은 feat/fix/docs/test/chore/refactor)을 검사
+  - `frontend`에서 `npm install`을 실행하면 `prepare` 스크립트가 훅을 다시 연결한다.
+- Node 버전은 `frontend/.nvmrc`로 고정한다.
+- `src/` 하위에 `api`, `components`, `constants`, `hooks`, `pages`, `styles`, `types`, `utils` 폴더 관례를 미리 만들어 두었다(현재는 `.gitkeep`만 있는 빈 폴더). 폴더 안 실제 구조·네이밍 규칙은 아직 정해지지 않았다.
+
 ## 현재 확인되지 않은 규칙
 
 다음 계층이나 패턴은 현재 코드에 구현 예시가 없어 팀 표준으로 확정하지 않는다.
@@ -103,5 +117,5 @@ Issue 템플릿을 새로 도입할 때는 문제 상황, 작업 내용, 참고 
 - Python 포맷·정적 분석 도구와 설정
 - Java 포맷·정적 분석 도구와 설정
 - API 오류 응답 및 로깅 표준
-- FE 기술과 컴포넌트 규칙
+- FE 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략
 - WebRTC·STT의 모듈 경계와 테스트 전략
