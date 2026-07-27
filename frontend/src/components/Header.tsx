@@ -21,7 +21,7 @@ const Bar = styled.header`
   gap: ${({ theme }) => theme.spacing.md};
   padding: ${({ theme }) => theme.spacing.lg} 28px;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.surface};
+  background: ${({ theme }) => theme.colors.backwhite};
 `;
 
 const Logo = styled.img`

@@ -8,6 +8,7 @@ export const theme = {
   colors: {
     // 배경/표면 (크림·톤)
     background: '#EEE2CC',
+    backwhite: '#FFFFFF',
     surface: '#FFF7EA',
     surfaceMuted: '#F0E2C6',
     border: '#E7D6B8',
