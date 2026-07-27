@@ -6,7 +6,7 @@
 
 - AI: Python, FastAPI, Uvicorn
 - Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper
-- Backend 의존성: Spring Data JPA, Spring Security, validation, MVC, WebSocket, PostgreSQL JDBC
+- Backend 의존성: Spring Data JPA, validation, MVC, WebSocket, PostgreSQL JDBC, springdoc OpenAPI
 - FE: React 19, TypeScript, Vite 8, styled-components, oxlint, Prettier
 - 컨테이너: AI, Backend, FE Dockerfile과 개발용 Docker Compose
 - 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 그룹·공통 계층·context 테스트, FE 테스트 도구 미도입
@@ -80,16 +80,16 @@ docs/ai/
 - FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
 - 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
-- 인증 연결: `common/security/CurrentUserProvider`가 인증 주체와 그룹 도메인 사이의 현재 사용자 ID·역할 경계를 제공한다. 현재는 개발용 `dummy_user` 로그인 JWT가 이 경계를 채운다.
-- WebSocket은 의존성만 선언되어 있으며, 더미 로그인은 개발 검증용이므로 User 팀의 최종 로그인 구현으로 교체한다.
+- 인증 연결: `auth/CurrentUserIdProvider`가 인증 주체와 API 사이의 현재 사용자 ID 경계를 제공한다. 개발 환경에서는 `DummyCurrentUserIdProvider`가 `X-Dummy-User-Id` 헤더를 읽고, 그룹 서비스가 `UserRepository`에서 역할을 확인한다. Swagger는 API Key 보안 스킴으로 이 헤더를 자동 전송한다.
+- WebSocket은 의존성만 선언되어 있으며, 더미 헤더 식별은 개발 검증용이므로 OAuth 연동 시 Principal 기반 구현으로 교체한다.
 
 ## 데이터베이스와 저장소
 
-Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 초기 데이터 모델은 `data/schema.sql`에 정의되어 있고 `data/Dockerfile`이 `schema.sql`과 개발용 `dummy.sql`을 PostgreSQL 초기화 스크립트로 포함한다. `learning_group.group_id`는 PostgreSQL Identity와 JPA `GenerationType.IDENTITY`로 생성된다. Compose 실행 시 datasource와 JWT 설정은 환경변수로 주입된다.
+Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 초기 데이터 모델은 `data/schema.sql`에 정의되어 있고 `data/Dockerfile`이 `schema.sql`을 PostgreSQL 초기화 스크립트로 포함한다. `learning_group.group_id`는 PostgreSQL Identity와 JPA `GenerationType.IDENTITY`로 생성된다. Compose 실행 시 datasource와 더미 사용자 식별 설정은 환경변수로 주입된다.
 
 ## 인증과 권한
 
-Spring Security Resource Server와 JWT 발급·검증 설정이 선언되어 있다. `/api/auth/login`과 Swagger 문서는 공개하고, 그룹 API는 Bearer JWT를 요구한다. 개발용 로그인은 `dummy_user`를 조회해 JWT를 발급하며, `CurrentUserProvider`가 JWT의 subject와 role을 그룹 도메인에 전달한다.
+BE-003 OAuth 연동 전에는 Spring Security 로그인이나 JWT를 사용하지 않는다. `DummyCurrentUserIdProvider`가 `X-Dummy-User-Id` 헤더에서 사용자 ID를 읽고, 온보딩 인터셉터가 온보딩 완료 여부를 확인한다. Swagger의 `dummyUser` 입력값을 `1` 또는 `2`로 바꾸어 개발용 요청자를 전환할 수 있다. 그룹 서비스는 `UserRepository`에서 사용자의 `ROLE_TEACHER`·`ROLE_STUDENT`를 확인해 생성·가입 권한을 판단한다.
 
 ## 외부 서비스와 API
 
@@ -97,7 +97,6 @@ Spring Security Resource Server와 JWT 발급·검증 설정이 선언되어 있
 
 - `POST /api/groups`: 교사 그룹 생성
 - `POST /api/groups/join`: 학생의 4자리 초대코드 가입
-- `POST /api/auth/login`: 개발용 더미 사용자 로그인 및 JWT 발급
 
 AI API는 `/`와 `/health` health endpoint만 제공한다.
 
@@ -128,12 +127,12 @@ flowchart LR
     DB[(postgres\nPostgreSQL 16\n:5432)]
 
     Browser --> FE
-    Browser -. Swagger 로그인·그룹 API .-> BE
+    Browser -. Swagger 헤더 사용자 식별·그룹 API .-> BE
     Browser -. 현재 API 연동 미구현 .-> AI
     BE -->|postgres:5432| DB
 ```
 
-`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`과 개발용 `data/dummy.sql`을 실행한다. 그룹 모델·JPA Repository와 생성·가입 규칙은 Backend에 구현되어 있으며, 별도 migration 도구는 아직 도입하지 않았다. `dummy_user`와 JWT 로그인은 Swagger 검증을 위한 임시 개발 기능이며, User 팀의 최종 인증 구현으로 교체한다.
+`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 그룹 모델·JPA Repository와 생성·가입 규칙은 Backend에 구현되어 있으며, 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 시드는 `user_id=1` 교사와 `user_id=2` 학생을 제공하고, 역할은 온보딩 API에서 설정한다.
 
 컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. 현재 Backend-AI API 계약과 FE API 연동은 구현 범위에 포함하지 않는다.
 

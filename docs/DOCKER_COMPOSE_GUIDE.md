@@ -160,7 +160,7 @@ Backend 주소는 다음과 같다.
 http://localhost:8080
 ```
 
-Backend에는 개발용 로그인과 그룹 API가 제공된다. API를 사용하려면 아래 Swagger 절차를 따른다. 루트 주소가 `401 Unauthorized`를 반환해도 서버가 실행되지 않은 것이 아니다. Backend 로그에서 다음 내용을 확인하는 것이 더 정확하다.
+Backend에는 개발용 사용자 식별과 그룹 API가 제공된다. API를 사용하려면 `X-Dummy-User-Id` 헤더를 요청에 넣는다. 루트 주소가 `401 Unauthorized`를 반환해도 서버가 실행되지 않은 것이 아니다. Backend 로그에서 다음 내용을 확인하는 것이 더 정확하다.
 
 ```bash
 docker compose logs --tail=100 backend
@@ -174,7 +174,7 @@ Tomcat initialized with port 8080
 HikariPool ... Start completed
 ```
 
-### Swagger에서 로그인하고 그룹 사용하기
+### Swagger에서 더미 사용자로 그룹 사용하기
 
 Swagger UI를 연다.
 
@@ -182,22 +182,34 @@ Swagger UI를 연다.
 http://localhost:8080/swagger-ui.html
 ```
 
-개발용 계정은 다음과 같다. 두 계정의 비밀번호는 모두 `password`다.
+개발용 더미 사용자는 `user_id=1` 교사와 `user_id=2` 학생이다. 새 DB에서는 두 사용자 모두 온보딩 전 상태이므로, 처음 한 번씩 온보딩해야 한다.
 
-| 역할 | loginId |
-| --- | --- |
-| 교사 | `teacher` |
-| 학생 | `student` |
+Swagger가 요청마다 `X-Dummy-User-Id` 헤더를 자동으로 넣도록 설정되어 있다. Swagger UI 오른쪽 위의 `Authorize`를 클릭하고 `dummyUser` 입력란에 사용자 ID만 입력한다. `1`을 입력하면 교사 요청, `2`를 입력하면 학생 요청이 된다.
 
-1. `POST /api/auth/login`에서 `teacher`와 `password`로 로그인한다.
-2. 응답의 `data.accessToken`을 복사한다.
-3. Swagger 오른쪽 위 `Authorize`를 누르고 응답의 `accessToken` 값만 붙여넣는다. Bearer 접두사는 Swagger가 자동으로 붙인다.
-4. `POST /api/groups`를 실행하고 응답의 `data.inviteCode`를 복사한다.
-5. `POST /api/auth/login`에서 `student`로 다시 로그인해 학생 토큰을 발급받는다.
-6. `Authorize`에 학생 토큰을 다시 입력한다.
-7. `POST /api/groups/join`에 복사한 초대코드를 넣어 가입한다.
+먼저 `dummyUser`에 `1`을 입력한 뒤 `POST /api/onboarding`에 다음 요청을 보내 교사로 온보딩한다.
 
-로그인 API는 `data/dummy.sql`에 있는 개발 검증용 계정만 사용한다. 회원가입·운영용 사용자 인증은 아직 제공하지 않는다.
+```text
+X-Dummy-User-Id: 1
+```
+
+```json
+{
+  "realName": "개발 교사",
+  "profileImageId": 1,
+  "role": "TEACHER",
+  "teacherInviteCode": "TCH01"
+}
+```
+
+1. `Authorize`에서 `dummyUser` 값을 `1`로 설정하고 `Authorize` 버튼을 누른다.
+2. `POST /api/groups`를 실행하고 응답의 `data.inviteCode`를 복사한다.
+3. `Authorize`를 다시 열어 `dummyUser` 값을 `2`로 바꾼 뒤 다시 승인한다.
+4. 학생 사용자 `2`로 `POST /api/onboarding`을 실행한다. 학생 온보딩에서는 `teacherInviteCode`를 생략한다.
+5. `POST /api/groups/join`에 복사한 초대코드를 넣어 가입한다.
+
+Swagger의 `Authorize` 값을 다시 `1` 또는 `2`로 바꾸면 이후 요청자의 역할을 교사와 학생 사이에서 전환할 수 있다. 요청 화면에 헤더를 직접 추가하지 않아도 Swagger가 `X-Dummy-User-Id`를 전송한다.
+
+현재 헤더 인증은 OAuth 연동 전 개발용 기능이며, 회원가입·운영용 사용자 인증은 아직 제공하지 않는다.
 
 ### AI 접속
 
@@ -239,7 +251,7 @@ curl http://localhost:8000/health
 
 ### PostgreSQL 접속
 
-PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`과 개발용 `data/dummy.sql`을 읽어 테이블·더미 계정을 만든다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
+PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`을 읽어 테이블을 만든다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -323,7 +335,7 @@ docker compose down
 
 ### PostgreSQL까지 초기화
 
-다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다. `schema.sql`과 `dummy.sql`도 빈 volume을 새로 만들 때 이 과정에서 실행된다.
+다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다. `schema.sql`도 빈 volume을 새로 만들 때 이 과정에서 실행된다.
 
 ```bash
 docker compose down -v
