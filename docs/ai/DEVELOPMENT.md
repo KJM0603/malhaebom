@@ -170,3 +170,12 @@ docker compose down -v
 FE와 AI는 소스 디렉터리를 bind mount하므로 개발 중 변경 사항을 반영한다. FE 의존성이나 lockfile을 변경한 경우에는 `docker compose up --build`로 이미지를 다시 빌드한다. FE 이미지 빌드에서는 저장소 Git hook이 실행되지 않도록 `npm ci --ignore-scripts`를 사용한다.
 
 Compose의 Backend 컨테이너는 `postgres:5432`로 PostgreSQL에 연결한다. 호스트의 `localhost`를 컨테이너 간 연결 주소로 사용하지 않는다.
+
+PostgreSQL 이미지는 `data/Dockerfile`에서 빌드하며 `data/schema.sql`을 초기화 스크립트로 포함한다. PostgreSQL 공식 이미지의 초기화 스크립트는 빈 데이터 volume을 처음 만들 때만 실행된다. 스키마를 새로 적용해야 하는 개발 환경에서는 다음 명령으로 기존 개발 DB를 삭제한 뒤 재생성한다.
+
+```text
+docker compose down -v
+docker compose up --build -d
+```
+
+`down -v`는 PostgreSQL 데이터를 삭제하므로 운영 데이터나 공유 환경에서는 실행하지 않는다.

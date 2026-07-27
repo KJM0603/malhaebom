@@ -2,7 +2,10 @@ name: malhaebom
 
 services:
   postgres:
-    image: postgres:16-alpine
+    build:
+      context: ./data
+      dockerfile: Dockerfile
+    image: malhaebom-postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-malhaebom}
       POSTGRES_USER: ${POSTGRES_USER:-malhaebom}

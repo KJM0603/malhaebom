@@ -28,6 +28,8 @@
 - `AI/main.py`: FastAPI 애플리케이션과 `/`, `/health` 엔드포인트
 - `backend`: Spring Boot 애플리케이션 엔트리포인트와 기본 context load 테스트
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
+- `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
+- `data/Dockerfile`: PostgreSQL 이미지에 초기 schema.sql을 포함하는 컨테이너 정의
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
 - `frontend`: React + TypeScript + Vite + styled-components 초기 골격. 실제 화면·도메인 컴포넌트는 아직 없다.
 
@@ -38,7 +40,7 @@
 - Whisper 모델 로딩과 실시간 STT pipeline
 - Backend와 AI 서버 사이의 API 계약
 - 토론방·그룹·학생 도메인 기능
-- 데이터베이스 스키마와 실제 저장 로직
+- 실제 저장 로직, migration, Entity/Repository 계층
 - 인증·권한 동작
 - AI 피드백과 성장 분석 로직
 

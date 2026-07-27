@@ -214,7 +214,7 @@ curl http://localhost:8000/health
 
 ### PostgreSQL 접속
 
-PostgreSQL은 브라우저로 접속하는 서비스가 아니다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
+PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`을 읽어 테이블을 만든다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -298,7 +298,7 @@ docker compose down
 
 ### PostgreSQL까지 초기화
 
-다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다.
+다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다. `schema.sql`도 빈 volume을 새로 만들 때 이 과정에서 실행된다.
 
 ```bash
 docker compose down -v
