@@ -186,3 +186,21 @@ docker compose up --build -d
 ```
 
 `down -v`는 PostgreSQL 데이터를 삭제하므로 운영 데이터나 공유 환경에서는 실행하지 않는다.
+
+## BE-004 개발용 온보딩 호출
+
+BE-003 OAuth 연동 전 개발용 온보딩 호출에는 다음 헤더를 사용한다.
+
+```text
+X-Dummy-User-Id: 1
+```
+
+기본 더미 사용자는 `1`, 교사 인증코드는 `TCH01`이다. 온보딩 API는 다음과 같다.
+
+```text
+GET  /api/onboarding/status
+POST /api/onboarding
+```
+
+더미 사용자 식별과 데이터 생성을 끄려면 각각 `DUMMY_AUTH_ENABLED=false`,
+`DUMMY_AUTH_SEED_DATA=false`를 설정한다. BE-003 적용 후에는 더미 설정을 사용하지 않는다.
