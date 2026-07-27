@@ -2,6 +2,7 @@ import { useState } from 'react';
 import styled from 'styled-components';
 import { Header } from './components/Header';
 import { Button } from './components/Button';
+import { StatusBadge } from './components/StatusBadge';
 import { AVATARS } from './constants/avatars';
 
 const Container = styled.main`
@@ -78,6 +79,11 @@ function App() {
           <Button size="md">Medium</Button>
           <Button size="lg">Large</Button>
           <Button disabled>비활성</Button>
+        </ButtonRow>
+        <ButtonRow>
+          <StatusBadge status="waiting" />
+          <StatusBadge status="inProgress" />
+          <StatusBadge status="completed" />
         </ButtonRow>
       </Container>
     </>
