@@ -6,7 +6,7 @@
 
 - AI: Python 3.x, `AI/requirements.txt`
 - Backend: Java 17, Gradle Wrapper
-- Docker: `AI/Dockerfile`은 존재하지만 Docker 설치·데몬 가동 여부는 환경별로 확인해야 한다.
+- Docker: 서비스별 Dockerfile과 루트 `compose.yaml`을 사용하며 Docker 설치·데몬 가동 여부는 환경별로 확인해야 한다.
 - FE: Node.js (개발 확인 환경 v24), `frontend/package.json`. npm으로 관리한다.
 
 ## 환경변수
@@ -47,7 +47,7 @@ docker build -t malhaebom-ai AI
 docker run --rm -p 8000:8000 malhaebom-ai
 ```
 
-Docker 명령은 현재 저장소에서 실행 여부를 확인하지 않았다.
+단일 AI 이미지만 실행할 때는 Docker daemon이 필요하며, 전체 개발 환경은 아래 Docker Compose 절차를 사용한다.
 
 ## FE 실행
 
@@ -126,3 +126,45 @@ npm run build
 - 현재 Windows 작업 환경에서 Python, Java, Docker 설치 여부는 별도 확인이 필요하다.
 - AI 모델 다운로드 경로와 GPU 서버 네트워크 구성은 저장소에 정의되어 있지 않다.
 - WebRTC 외부 연결에는 HTTPS, ICE, STUN/TURN과 방화벽 정책이 필요할 수 있으나 현재 확정된 구성이 없다.
+
+## Docker Compose 개발 환경
+
+저장소 루트에서 다음 명령으로 FE, Backend, AI, PostgreSQL을 함께 실행한다.
+
+```text
+docker compose --env-file .env.example config
+docker compose up --build
+```
+
+서비스 주소는 다음과 같다.
+
+- FE: `http://localhost:5173`
+- Backend: `http://localhost:8080`
+- AI: `http://localhost:8000`
+- AI health: `http://localhost:8000/health`
+- PostgreSQL: `localhost:5432`에서 로컬에만 노출
+
+백그라운드 실행과 상태·로그 확인:
+
+```text
+docker compose up --build -d
+docker compose ps
+docker compose logs -f backend
+docker compose logs -f ai
+```
+
+컨테이너만 종료하려면 다음 명령을 사용한다. PostgreSQL 데이터 volume은 유지된다.
+
+```text
+docker compose down
+```
+
+개발 DB까지 초기화해야 할 때만 `-v`를 사용한다.
+
+```text
+docker compose down -v
+```
+
+FE와 AI는 소스 디렉터리를 bind mount하므로 개발 중 변경 사항을 반영한다. FE 의존성이나 lockfile을 변경한 경우에는 `docker compose up --build`로 이미지를 다시 빌드한다. FE 이미지 빌드에서는 저장소 Git hook이 실행되지 않도록 `npm ci --ignore-scripts`를 사용한다.
+
+Compose의 Backend 컨테이너는 `postgres:5432`로 PostgreSQL에 연결한다. 호스트의 `localhost`를 컨테이너 간 연결 주소로 사용하지 않는다.
