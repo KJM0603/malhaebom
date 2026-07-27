@@ -7,7 +7,7 @@
 - AI: Python 3.x, `AI/requirements.txt`
 - Backend: Java 17, Gradle Wrapper
 - Docker: `AI/Dockerfile`은 존재하지만 Docker 설치·데몬 가동 여부는 환경별로 확인해야 한다.
-- FE: 현재 저장소에 FE 프로젝트와 실행 명령이 없다.
+- FE: Node.js (개발 확인 환경 v24), `frontend/package.json`. npm으로 관리한다.
 
 ## 환경변수
 
@@ -49,6 +49,25 @@ docker run --rm -p 8000:8000 malhaebom-ai
 
 Docker 명령은 현재 저장소에서 실행 여부를 확인하지 않았다.
 
+## FE 실행
+
+저장소 루트에서 다음을 실행할 수 있다.
+
+```text
+cd frontend
+npm install
+npm run dev
+```
+
+기본 개발 서버는 `http://localhost:5173`에서 확인된다. 빌드와 미리보기:
+
+```text
+npm run build
+npm run preview
+```
+
+`npm install` 시 `prepare` 스크립트가 husky Git hook을 저장소 루트에 연결한다(`core.hooksPath`가 저장소 전체에 적용됨). Node 버전은 `frontend/.nvmrc`를 따른다.
+
 ## Backend 실행
 
 Windows:
@@ -82,12 +101,23 @@ Backend:
 backend\gradlew.bat test
 ```
 
+FE (저장소 루트에서 `cd frontend` 후 실행):
+
+```text
+npm run lint
+npm run format:check
+npm run build
+```
+
+`lint`는 oxlint, `format:check`는 Prettier를 사용한다. 현재 FE에는 단위·컴포넌트 테스트 도구가 없어 `npm run build`(타입 체크 포함)와 `npm run lint`만 검증 수단이다.
+
 현재 AI 테스트 디렉터리와 포맷·정적 분석 설정은 확인되지 않았다. 새 도구나 명령을 팀 표준으로 추가할 때는 실제 설정 파일과 실행 결과를 함께 기록한다.
 
 ## 테스트 사전 조건
 
 - AI 실행: Python과 `AI/requirements.txt` 의존성
 - Backend 테스트: Java 17과 Gradle Wrapper, Maven Central 접근 또는 캐시된 의존성
+- FE 실행: Node.js와 `frontend` 디렉터리에서 `npm install`로 받은 의존성
 - Docker 실행: Docker CLI와 실행 가능한 Docker daemon
 - GPU STT 실험: 별도 GPU 서버, 모델 가중치, CUDA 호환 환경, 외부 접근 정책
 

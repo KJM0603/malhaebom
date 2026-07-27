@@ -7,8 +7,9 @@
 - AI: Python, FastAPI, Uvicorn
 - Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper
 - Backend 의존성: JPA, Spring Security, validation, MVC, WebSocket, PostgreSQL JDBC
+- FE: React 19, TypeScript, Vite 8, styled-components, oxlint, Prettier
 - 컨테이너: AI용 Dockerfile 존재
-- 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 context load 테스트 1개
+- 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 context load 테스트 1개, FE 테스트 도구 미도입
 
 의존성이 선언되어 있다는 사실만으로 해당 기능이 구현되었다고 보지 않는다.
 
@@ -16,7 +17,7 @@
 
 ```mermaid
 flowchart LR
-    FE[FE 디렉터리 없음]
+    FE[FE React+Vite\n초기 골격, 화면 미구현]
     AI[AI FastAPI\n/ 및 /health]
     BE[Backend Spring Boot\n초기 엔트리포인트]
     DB[(PostgreSQL 의존성만 선언됨)]
@@ -26,7 +27,7 @@ flowchart LR
     BE -. 설정·엔티티·저장 로직 미확인 .-> DB
 ```
 
-현재 실제로 확인되는 데이터 흐름은 AI health endpoint와 Backend 애플리케이션 기동뿐이다. FE, Backend-AI 통신, 데이터 저장, WebRTC, STT 흐름은 구현되어 있지 않다.
+현재 실제로 확인되는 데이터 흐름은 AI health endpoint와 Backend 애플리케이션 기동, FE 정적 개발 서버 기동뿐이다. FE-Backend/AI 통신, 데이터 저장, WebRTC, STT 흐름은 구현되어 있지 않다.
 
 ## 주요 디렉터리
 
@@ -46,6 +47,22 @@ backend/
     ├── main/resources/application.properties
     └── test/java/com/ssafy/MalhaeBom/MalhaeBomApplicationTests.java
 
+frontend/
+├── index.html
+├── package.json
+├── vite.config.ts
+├── .oxlintrc.json
+├── .prettierrc.json
+├── .editorconfig
+├── .vscode/extensions.json
+└── src/
+    ├── main.tsx
+    ├── App.tsx
+    └── styles/
+        ├── theme.ts
+        ├── GlobalStyle.ts
+        └── styled.d.ts
+
 docs/ai/
 └── decisions/
 ```
@@ -54,6 +71,7 @@ docs/ai/
 
 - AI `main.py`: 현재 FastAPI 애플리케이션 생성과 health endpoint만 담당한다.
 - Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
+- FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
 - Controller, Service, Repository, DTO, Entity 계층: 현재 구현을 확인할 수 없다.
 - WebSocket과 Security: 의존성은 선언되어 있지만 실제 설정·핸들러 구현은 확인되지 않는다.
 
@@ -78,7 +96,7 @@ Spring Security 의존성은 선언되어 있지만 Security 설정, 사용자 �
 
 ## 현재 기술적 제약
 
-- FE 코드가 없다.
+- FE는 초기 골격만 있고 실제 화면·라우팅·API 연동이 없다.
 - AI requirements에 Whisper와 WebRTC 의존성이 없다.
 - 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
 - DB·인증·Backend-AI API의 실제 계약이 없다.

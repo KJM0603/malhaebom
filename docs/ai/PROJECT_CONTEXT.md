@@ -29,10 +29,11 @@
 - `backend`: Spring Boot 애플리케이션 엔트리포인트와 기본 context load 테스트
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
+- `frontend`: React + TypeScript + Vite + styled-components 초기 골격. 실제 화면·도메인 컴포넌트는 아직 없다.
 
 ## 아직 구현되지 않은 기능
 
-- FE 애플리케이션 디렉터리와 화면
+- FE 화면과 도메인 컴포넌트 (디렉터리 자체는 생성됨, 아래 참고)
 - WebRTC 음성 수집·전송·signaling
 - Whisper 모델 로딩과 실시간 STT pipeline
 - Backend와 AI 서버 사이의 API 계약
@@ -72,4 +73,16 @@ AI와 Backend 모두 최소 실행 골격만 존재한다. `AI/requirements.txt`
 - WebRTC signaling과 미디어 수신을 AI 서버에 둘지 Backend에 둘지
 - Whisper 실행 방식과 모델 저장·다운로드 정책
 - 외부 GPU 서버의 네트워크 노출, HTTPS, STUN/TURN 구성
-- FE 기술과 별도 FE 디렉터리 위치
+- FE 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략 (아래 FE 기술 스택 참고)
+
+## FE 기술 스택 (2026-07-23 확인)
+
+FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입했다.
+
+- React 19, TypeScript, Vite 8
+- 스타일링: styled-components (v6, 자체 TS 타입 포함)
+- Lint: oxlint (Vite 템플릿 기본 제공)
+- Format: Prettier
+- 디렉터리: `frontend/`
+
+이 결정은 사용자가 대화에서 직접 지정한 스택이며, 별도 Jira 티켓·의사결정 문서 없이 반영되었다. 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략은 아직 정해지지 않았다.

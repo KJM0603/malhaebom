@@ -41,7 +41,8 @@ venv/
 
 # IDE and OS files
 .idea/
-.vscode/
+.vscode/*
+!.vscode/extensions.json
 *.iml
 .DS_Store
 Thumbs.db

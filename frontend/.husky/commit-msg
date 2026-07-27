@@ -1,0 +1,7 @@
+msg_file="$1"
+case "$msg_file" in
+  /*) ;;
+  *) msg_file="$PWD/$msg_file" ;;
+esac
+cd frontend
+npx --no -- commitlint --edit "$msg_file"
