@@ -8,7 +8,7 @@
 - Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper
 - Backend 의존성: JPA, Spring Security, validation, MVC, WebSocket, PostgreSQL JDBC
 - FE: React 19, TypeScript, Vite 8, styled-components, oxlint, Prettier
-- 컨테이너: AI용 Dockerfile 존재
+- 컨테이너: AI, Backend, FE Dockerfile과 개발용 Docker Compose
 - 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 context load 테스트 1개, FE 테스트 도구 미도입
 
 의존성이 선언되어 있다는 사실만으로 해당 기능이 구현되었다고 보지 않는다.
@@ -20,7 +20,7 @@ flowchart LR
     FE[FE React+Vite\n초기 골격, 화면 미구현]
     AI[AI FastAPI\n/ 및 /health]
     BE[Backend Spring Boot\n초기 엔트리포인트]
-    DB[(PostgreSQL 의존성만 선언됨)]
+    DB[(PostgreSQL 개발 스키마 + Docker init)]
     FE -. 미구현 .-> AI
     FE -. 미구현 .-> BE
     BE -. 실제 연동 미확인 .-> AI
@@ -77,7 +77,7 @@ docs/ai/
 
 ## 데이터베이스와 저장소
 
-Backend에 PostgreSQL JDBC와 JPA 의존성이 선언되어 있다. 그러나 현재 `application.properties`에는 애플리케이션 이름만 있고 datasource 설정, Entity, Repository, migration은 확인되지 않는다.
+Backend에 PostgreSQL JDBC와 JPA 의존성이 선언되어 있다. 초기 데이터 모델은 `data/schema.sql`에 정의되어 있고 `data/Dockerfile`이 PostgreSQL 초기화 스크립트로 포함한다. Compose 실행 시 datasource 접속 정보는 환경변수로 주입된다. 그러나 Entity, Repository, migration과 실제 persistence 로직은 확인되지 않는다.
 
 ## 인증과 권한
 
@@ -100,3 +100,25 @@ Spring Security 의존성은 선언되어 있지만 Security 설정, 사용자 �
 - AI requirements에 Whisper와 WebRTC 의존성이 없다.
 - 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
 - DB·인증·Backend-AI API의 실제 계약이 없다.
+
+## 개발용 Docker Compose 토폴로지
+
+개발 환경에서는 루트의 `docker-compose.yaml`이 다음 컨테이너를 함께 실행한다.
+
+```mermaid
+flowchart LR
+    Browser[브라우저]
+    FE[frontend\nNode 24 + Vite\n:5173]
+    BE[backend\nJava 17 + Spring Boot\n:8080]
+    AI[ai\nFastAPI + Uvicorn\n:8000]
+    DB[(postgres\nPostgreSQL 16\n:5432)]
+
+    Browser --> FE
+    Browser -. 현재 API 연동 미구현 .-> BE
+    Browser -. 현재 API 연동 미구현 .-> AI
+    BE -->|postgres:5432| DB
+```
+
+`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 초기 스키마가 추가되었다고 해서 Entity, Repository, migration 또는 실제 persistence 기능이 구현된 것은 아니다.
+
+컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. 현재 Backend-AI API 계약과 FE API 연동은 구현 범위에 포함하지 않는다.
