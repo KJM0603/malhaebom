@@ -123,3 +123,13 @@ flowchart LR
 `postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 초기 스키마가 추가되었다고 해서 Entity, Repository, migration 또는 실제 persistence 기능이 구현된 것은 아니다.
 
 컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. 현재 Backend-AI API 계약과 FE API 연동은 구현 범위에 포함하지 않는다.
+
+## Backend 온보딩 모듈
+
+`onboarding` 모듈은 Controller, Service, DTO, 교사 인증코드 Entity·Repository를 담당한다.
+`user` 모듈은 사용자 Entity·Repository와 역할을 담당한다. 온보딩 완료 여부는 사용자의
+실명, 프로필 이미지, 역할이 모두 저장되었는지로 판단한다.
+
+현재 사용자 식별은 BE-003의 OAuth 구현을 기다리는 임시 경계인
+`CurrentUserIdProvider`를 통한다. 개발 환경 구현은 `X-Dummy-User-Id` 헤더를 읽으며,
+OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다.

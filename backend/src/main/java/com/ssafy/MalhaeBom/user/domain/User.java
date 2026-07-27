@@ -1,0 +1,69 @@
+package com.ssafy.MalhaeBom.user.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "users")
+public class User {
+
+    @Id
+    @Column(name = "user_id")
+    private Long id;
+
+    @Column(name = "kakao_id", nullable = false, unique = true)
+    private Long kakaoId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private UserRole role = UserRole.ROLE_NO_INFO;
+
+    @Column(name = "real_name")
+    private String realName;
+
+    @Column(nullable = false)
+    private String email;
+
+    @Column(name = "profile_image_id")
+    private Integer profileImageId;
+
+    protected User() {}
+
+    public User(Long id, Long kakaoId, String email) {
+        this.id = id;
+        this.kakaoId = kakaoId;
+        this.email = email;
+    }
+
+    public boolean isOnboardingCompleted() {
+        return realName != null
+                && profileImageId != null
+                && role != UserRole.ROLE_NO_INFO;
+    }
+
+    public void completeOnboarding(String realName, Integer profileImageId, UserRole role) {
+        this.realName = realName;
+        this.profileImageId = profileImageId;
+        this.role = role;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public UserRole getRole() {
+        return role;
+    }
+
+    public String getRealName() {
+        return realName;
+    }
+
+    public Integer getProfileImageId() {
+        return profileImageId;
+    }
+}
