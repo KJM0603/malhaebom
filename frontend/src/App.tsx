@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import styled from 'styled-components';
 import { Header } from './components/Header';
+import { Button } from './components/Button';
 import { AVATARS } from './constants/avatars';
 
 const Container = styled.main`
@@ -30,14 +31,10 @@ const AvatarPreview = styled.img`
   object-fit: cover;
 `;
 
-const Counter = styled.button`
-  font-size: ${({ theme }) => theme.fontSizes.md};
-  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.lg};
-  border-radius: ${({ theme }) => theme.radii.sm};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.primary};
-  color: ${({ theme }) => theme.colors.white};
-  cursor: pointer;
+const ButtonRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
 `;
 
 function App() {
@@ -68,9 +65,20 @@ function App() {
             <AvatarPreview key={avatar.id} src={avatar.icon} alt={avatar.label} />
           ))}
         </AvatarRow>
-        <Counter type="button" onClick={() => setCount((c) => c + 1)}>
-          count is {count}
-        </Counter>
+        <ButtonRow>
+          <Button variant="primary" onClick={() => setCount((c) => c + 1)}>
+            count is {count}
+          </Button>
+          <Button variant="secondary">보조</Button>
+          <Button variant="outline">아웃라인</Button>
+          <Button variant="danger">삭제</Button>
+        </ButtonRow>
+        <ButtonRow>
+          <Button size="sm">Small</Button>
+          <Button size="md">Medium</Button>
+          <Button size="lg">Large</Button>
+          <Button disabled>비활성</Button>
+        </ButtonRow>
       </Container>
     </>
   );
