@@ -6,23 +6,23 @@ const Container = styled.main`
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: ${({ theme }) => theme.spacing.lg};
   min-height: 100svh;
   text-align: center;
 `;
 
 const Title = styled.h1`
-  font-size: ${({ theme }) => theme.fontSizes.xl};
+  font-size: ${({ theme }) => theme.fontSizes['4xl']};
   color: ${({ theme }) => theme.colors.text};
 `;
 
 const Counter = styled.button`
   font-size: ${({ theme }) => theme.fontSizes.md};
-  padding: 8px 16px;
-  border-radius: 8px;
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.lg};
+  border-radius: ${({ theme }) => theme.radii.sm};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background: ${({ theme }) => theme.colors.primary};
-  color: #fff;
+  color: ${({ theme }) => theme.colors.white};
   cursor: pointer;
 `;
 
