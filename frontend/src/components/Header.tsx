@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import styled, { css } from 'styled-components';
 
 export type HeaderRole = 'teacher' | 'student';
@@ -11,8 +10,8 @@ export interface HeaderProps {
   onForward?: () => void;
   notificationCount?: number;
   onNotificationClick?: () => void;
-  avatarEmoji?: ReactNode;
-  avatarBg?: string;
+  avatarSrc?: string;
+  avatarAlt?: string;
   onProfileClick?: () => void;
 }
 
@@ -102,6 +101,7 @@ const NotificationButton = styled.button`
   border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
   background: ${({ theme }) => theme.colors.surface};
   font-size: ${({ theme }) => theme.fontSizes.lg};
+  line-height: 1;
   cursor: pointer;
   transition: background ${({ theme }) => theme.transitions.fast};
 
@@ -125,25 +125,33 @@ const Badge = styled.span`
   background: ${({ theme }) => theme.colors.danger};
   color: ${({ theme }) => theme.colors.white};
   font-size: 10px;
+  line-height: 1;
   font-family: ${({ theme }) => theme.fonts.heading};
 `;
 
-const Avatar = styled.button<{ $bg?: string }>`
+const Avatar = styled.button`
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 36px;
   height: 36px;
+  padding: 0;
   border-radius: ${({ theme }) => theme.radii.full};
-  background: ${({ $bg, theme }) => $bg ?? theme.colors.surfaceMuted};
-  font-size: ${({ theme }) => theme.fontSizes.lg};
+  background: ${({ theme }) => theme.colors.surfaceMuted};
+  overflow: hidden;
   cursor: pointer;
   transition: box-shadow ${({ theme }) => theme.transitions.fast};
 
   &:hover {
     box-shadow: ${({ theme }) => theme.shadows.sm};
   }
+`;
+
+const AvatarImg = styled.img`
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 `;
 
 export function Header({
@@ -154,8 +162,8 @@ export function Header({
   onForward,
   notificationCount,
   onNotificationClick,
-  avatarEmoji,
-  avatarBg,
+  avatarSrc,
+  avatarAlt,
   onProfileClick,
 }: HeaderProps) {
   return (
@@ -198,14 +206,8 @@ export function Header({
             {!!notificationCount && <Badge>{notificationCount}</Badge>}
           </NotificationButton>
         )}
-        <Avatar
-          type="button"
-          onClick={onProfileClick}
-          $bg={avatarBg}
-          title="마이페이지"
-          aria-label="마이페이지"
-        >
-          {avatarEmoji}
+        <Avatar type="button" onClick={onProfileClick} title="마이페이지" aria-label="마이페이지">
+          {avatarSrc && <AvatarImg src={avatarSrc} alt={avatarAlt ?? ''} />}
         </Avatar>
       </Actions>
     </Bar>

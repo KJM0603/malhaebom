@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import styled from 'styled-components';
 import { Header } from './components/Header';
+import { AVATARS } from './constants/avatars';
 
 const Container = styled.main`
   display: flex;
@@ -15,6 +16,18 @@ const Container = styled.main`
 const Title = styled.h1`
   font-size: ${({ theme }) => theme.fontSizes['4xl']};
   color: ${({ theme }) => theme.colors.text};
+`;
+
+const AvatarRow = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+const AvatarPreview = styled.img`
+  width: 44px;
+  height: 44px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  object-fit: cover;
 `;
 
 const Counter = styled.button`
@@ -38,18 +51,23 @@ function App() {
         onBack={() => {}}
         onForward={() => {}}
         notificationCount={3}
-        avatarEmoji="🍎"
-        avatarBg="#FFD9B0"
+        avatarSrc={AVATARS[0].icon}
+        avatarAlt={AVATARS[0].label}
       />
       <Header
         title="마이페이지"
         role="student"
         onBack={() => {}}
-        avatarEmoji="🐻"
-        avatarBg="#FFE0A6"
+        avatarSrc={AVATARS[1].icon}
+        avatarAlt={AVATARS[1].label}
       />
       <Container>
         <Title>frontend 세팅 완료</Title>
+        <AvatarRow>
+          {AVATARS.map((avatar) => (
+            <AvatarPreview key={avatar.id} src={avatar.icon} alt={avatar.label} />
+          ))}
+        </AvatarRow>
         <Counter type="button" onClick={() => setCount((c) => c + 1)}>
           count is {count}
         </Counter>
