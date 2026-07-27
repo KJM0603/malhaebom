@@ -36,6 +36,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-malhaebom}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-malhaebom-local}
+      JWT_SECRET: ${JWT_SECRET:-malhaebom-local-jwt-secret-key-change-me-2026}
+      JWT_ISSUER: ${JWT_ISSUER:-malhaebom-local}
+      JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-3600}
     depends_on:
       postgres:
         condition: service_healthy

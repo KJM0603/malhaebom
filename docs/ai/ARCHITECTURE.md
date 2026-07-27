@@ -6,10 +6,10 @@
 
 - AI: Python, FastAPI, Uvicorn
 - Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper
-- Backend 의존성: JPA, Spring Security, validation, MVC, WebSocket, PostgreSQL JDBC
+- Backend 의존성: Spring Data JPA, Spring Security, validation, MVC, WebSocket, PostgreSQL JDBC
 - FE: React 19, TypeScript, Vite 8, styled-components, oxlint, Prettier
 - 컨테이너: AI, Backend, FE Dockerfile과 개발용 Docker Compose
-- 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 context load 테스트 1개, FE 테스트 도구 미도입
+- 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 그룹·공통 계층·context 테스트, FE 테스트 도구 미도입
 
 의존성이 선언되어 있다는 사실만으로 해당 기능이 구현되었다고 보지 않는다.
 
@@ -19,15 +19,15 @@
 flowchart LR
     FE[FE React+Vite\n초기 골격, 화면 미구현]
     AI[AI FastAPI\n/ 및 /health]
-    BE[Backend Spring Boot\n초기 엔트리포인트]
+    BE[Backend Spring Boot\n그룹 API + 초기 엔트리포인트]
     DB[(PostgreSQL 개발 스키마 + Docker init)]
     FE -. 미구현 .-> AI
     FE -. 미구현 .-> BE
     BE -. 실제 연동 미확인 .-> AI
-    BE -. 설정·엔티티·저장 로직 미확인 .-> DB
+    BE -->|그룹 저장·가입| DB
 ```
 
-현재 실제로 확인되는 데이터 흐름은 AI health endpoint와 Backend 애플리케이션 기동, FE 정적 개발 서버 기동뿐이다. FE-Backend/AI 통신, 데이터 저장, WebRTC, STT 흐름은 구현되어 있지 않다.
+현재 실제로 확인되는 데이터 흐름은 그룹 생성·가입 API의 Backend-PostgreSQL 저장 흐름, AI health endpoint, Backend 애플리케이션 기동, FE 정적 개발 서버 기동이다. FE-Backend/AI 통신, WebRTC, STT 흐름은 구현되어 있지 않다.
 
 ## 주요 디렉터리
 
@@ -45,7 +45,13 @@ backend/
 └── src/
     ├── main/java/com/ssafy/MalhaeBom/MalhaeBomApplication.java
     ├── main/resources/application.properties
-    └── test/java/com/ssafy/MalhaeBom/MalhaeBomApplicationTests.java
+    ├── main/java/com/ssafy/MalhaeBom/group/
+    │   ├── controller/
+    │   ├── entity/
+    │   ├── dto/
+    │   ├── repository/
+    │   └── service/
+    └── test/java/com/ssafy/MalhaeBom/group/
 
 frontend/
 ├── index.html
@@ -72,21 +78,28 @@ docs/ai/
 - AI `main.py`: 현재 FastAPI 애플리케이션 생성과 health endpoint만 담당한다.
 - Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
 - FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
-- 공통 계층: `common/response`가 API 응답 형식을, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다.
-- Controller, Service, Repository, 도메인 DTO, Entity 계층: 현재 구현을 확인할 수 없다.
-- WebSocket과 Security: 의존성은 선언되어 있지만 실제 설정·핸들러 구현은 확인되지 않는다.
+- 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
+- 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
+- 인증 연결: `common/security/CurrentUserProvider`가 인증 주체와 그룹 도메인 사이의 현재 사용자 ID·역할 경계를 제공한다. 현재는 개발용 `dummy_user` 로그인 JWT가 이 경계를 채운다.
+- WebSocket은 의존성만 선언되어 있으며, 더미 로그인은 개발 검증용이므로 User 팀의 최종 로그인 구현으로 교체한다.
 
 ## 데이터베이스와 저장소
 
-Backend에 PostgreSQL JDBC와 JPA 의존성이 선언되어 있다. 초기 데이터 모델은 `data/schema.sql`에 정의되어 있고 `data/Dockerfile`이 PostgreSQL 초기화 스크립트로 포함한다. Compose 실행 시 datasource 접속 정보는 환경변수로 주입된다. 그러나 Entity, Repository, migration과 실제 persistence 로직은 확인되지 않는다.
+Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 초기 데이터 모델은 `data/schema.sql`에 정의되어 있고 `data/Dockerfile`이 `schema.sql`과 개발용 `dummy.sql`을 PostgreSQL 초기화 스크립트로 포함한다. `learning_group.group_id`는 PostgreSQL Identity와 JPA `GenerationType.IDENTITY`로 생성된다. Compose 실행 시 datasource와 JWT 설정은 환경변수로 주입된다.
 
 ## 인증과 권한
 
-Spring Security 의존성과 초기 `SecurityFilterChain`이 선언되어 있다. 현재 설정은 Swagger와 초기 API 개발을 위해 모든 요청을 허용하며, 사용자 모델과 실제 인증·권한 검사는 BE-003 범위에서 구현해야 한다.
+Spring Security Resource Server와 JWT 발급·검증 설정이 선언되어 있다. `/api/auth/login`과 Swagger 문서는 공개하고, 그룹 API는 Bearer JWT를 요구한다. 개발용 로그인은 `dummy_user`를 조회해 JWT를 발급하며, `CurrentUserProvider`가 JWT의 subject와 role을 그룹 도메인에 전달한다.
 
 ## 외부 서비스와 API
 
-현재 코드에서 외부 서비스 호출이나 Backend-AI API 계약은 확인되지 않는다. AI API는 `/`와 `/health` health endpoint만 제공한다.
+현재 Backend에서 확인되는 도메인 API는 다음과 같다.
+
+- `POST /api/groups`: 교사 그룹 생성
+- `POST /api/groups/join`: 학생의 4자리 초대코드 가입
+- `POST /api/auth/login`: 개발용 더미 사용자 로그인 및 JWT 발급
+
+AI API는 `/`와 `/health` health endpoint만 제공한다.
 
 ## 변경 시 주의할 경계
 
@@ -115,12 +128,12 @@ flowchart LR
     DB[(postgres\nPostgreSQL 16\n:5432)]
 
     Browser --> FE
-    Browser -. 현재 API 연동 미구현 .-> BE
+    Browser -. Swagger 로그인·그룹 API .-> BE
     Browser -. 현재 API 연동 미구현 .-> AI
     BE -->|postgres:5432| DB
 ```
 
-`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 초기 스키마가 추가되었다고 해서 Entity, Repository, migration 또는 실제 persistence 기능이 구현된 것은 아니다.
+`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`과 개발용 `data/dummy.sql`을 실행한다. 그룹 모델·JPA Repository와 생성·가입 규칙은 Backend에 구현되어 있으며, 별도 migration 도구는 아직 도입하지 않았다. `dummy_user`와 JWT 로그인은 Swagger 검증을 위한 임시 개발 기능이며, User 팀의 최종 인증 구현으로 교체한다.
 
 컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. 현재 Backend-AI API 계약과 FE API 연동은 구현 범위에 포함하지 않는다.
 

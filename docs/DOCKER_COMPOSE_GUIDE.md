@@ -160,7 +160,7 @@ Backend 주소는 다음과 같다.
 http://localhost:8080
 ```
 
-현재 Backend에는 실제 Controller API가 구현되어 있지 않고 Spring Security 의존성이 적용되어 있다. 따라서 루트 주소가 `401 Unauthorized`를 반환해도 서버가 실행되지 않은 것이 아니다. Backend 로그에서 다음 내용을 확인하는 것이 더 정확하다.
+Backend에는 개발용 로그인과 그룹 API가 제공된다. API를 사용하려면 아래 Swagger 절차를 따른다. 루트 주소가 `401 Unauthorized`를 반환해도 서버가 실행되지 않은 것이 아니다. Backend 로그에서 다음 내용을 확인하는 것이 더 정확하다.
 
 ```bash
 docker compose logs --tail=100 backend
@@ -173,6 +173,31 @@ Started MalhaeBomApplication
 Tomcat initialized with port 8080
 HikariPool ... Start completed
 ```
+
+### Swagger에서 로그인하고 그룹 사용하기
+
+Swagger UI를 연다.
+
+```text
+http://localhost:8080/swagger-ui.html
+```
+
+개발용 계정은 다음과 같다. 두 계정의 비밀번호는 모두 `password`다.
+
+| 역할 | loginId |
+| --- | --- |
+| 교사 | `teacher` |
+| 학생 | `student` |
+
+1. `POST /api/auth/login`에서 `teacher`와 `password`로 로그인한다.
+2. 응답의 `data.accessToken`을 복사한다.
+3. Swagger 오른쪽 위 `Authorize`를 누르고 응답의 `accessToken` 값만 붙여넣는다. Bearer 접두사는 Swagger가 자동으로 붙인다.
+4. `POST /api/groups`를 실행하고 응답의 `data.inviteCode`를 복사한다.
+5. `POST /api/auth/login`에서 `student`로 다시 로그인해 학생 토큰을 발급받는다.
+6. `Authorize`에 학생 토큰을 다시 입력한다.
+7. `POST /api/groups/join`에 복사한 초대코드를 넣어 가입한다.
+
+로그인 API는 `data/dummy.sql`에 있는 개발 검증용 계정만 사용한다. 회원가입·운영용 사용자 인증은 아직 제공하지 않는다.
 
 ### AI 접속
 
@@ -214,7 +239,7 @@ curl http://localhost:8000/health
 
 ### PostgreSQL 접속
 
-PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`을 읽어 테이블을 만든다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
+PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`과 개발용 `data/dummy.sql`을 읽어 테이블·더미 계정을 만든다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -298,7 +323,7 @@ docker compose down
 
 ### PostgreSQL까지 초기화
 
-다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다. `schema.sql`도 빈 volume을 새로 만들 때 이 과정에서 실행된다.
+다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다. `schema.sql`과 `dummy.sql`도 빈 volume을 새로 만들 때 이 과정에서 실행된다.
 
 ```bash
 docker compose down -v
