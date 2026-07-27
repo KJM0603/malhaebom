@@ -5,7 +5,9 @@ import { Button } from './components/Button';
 import { StatusBadge } from './components/StatusBadge';
 import { Modal } from './components/Modal';
 import { Input } from './components/Input';
+import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
+import { theme } from './styles/theme';
 
 const Container = styled.main`
   display: flex;
@@ -46,6 +48,77 @@ const FormRow = styled.div`
   gap: ${({ theme }) => theme.spacing.md};
   width: 100%;
   max-width: 300px;
+`;
+
+const RoomGrid = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing.lg};
+  width: 100%;
+  max-width: 700px;
+`;
+
+const RoomCard = styled(Card)`
+  flex: 1;
+  min-width: 260px;
+  text-align: left;
+`;
+
+const RoomHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
+const RoomIcon = styled.div<{ $bg: string }>`
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  background: ${({ $bg }) => $bg};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+`;
+
+const RoomTitle = styled.div`
+  margin: ${({ theme }) => theme.spacing.sm} 0 ${({ theme }) => theme.spacing['2xs']};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+`;
+
+const RoomCreator = styled.span`
+  font-weight: ${({ theme }) => theme.fontWeights.regular};
+  color: ${({ theme }) => theme.colors.textSubtle};
+`;
+
+const RoomTopic = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing.md};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const RoomTags = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing['2xs']};
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
+const RoomTag = styled.span`
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.sm};
+  background: ${({ theme }) => theme.colors.accentLight};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const SpectateButton = styled(Button)`
+  border-color: ${({ theme }) => theme.colors.accent};
+  color: ${({ theme }) => theme.colors.accentHover};
 `;
 
 const ModalTitle = styled.h2`
@@ -134,6 +207,44 @@ function App() {
           />
           <Input placeholder="비활성 입력" disabled />
         </FormRow>
+        <RoomGrid>
+          <RoomCard size="lg" borderColor={theme.colors.secondary}>
+            <RoomHeader>
+              <RoomIcon $bg="#DCF0B8">♻️</RoomIcon>
+              <StatusBadge status="waiting" tone="solid" />
+            </RoomHeader>
+            <RoomTitle>
+              4학년 2반 1조 <RoomCreator>(박서준)</RoomCreator>
+            </RoomTitle>
+            <RoomTopic>교실에서 일회용품을 금지해야 한다</RoomTopic>
+            <RoomTags>
+              <RoomTag>칼 포퍼 토론</RoomTag>
+              <RoomTag>4/8</RoomTag>
+              <RoomTag>관전 1</RoomTag>
+            </RoomTags>
+            <Button variant="secondary" fullWidth>
+              입장하기 →
+            </Button>
+          </RoomCard>
+          <RoomCard size="lg" borderColor={theme.colors.accent}>
+            <RoomHeader>
+              <RoomIcon $bg="#FFD3A6">📱</RoomIcon>
+              <StatusBadge status="inProgress" tone="solid" />
+            </RoomHeader>
+            <RoomTitle>
+              4학년 2반 3조 <RoomCreator>(김도윤)</RoomCreator>
+            </RoomTitle>
+            <RoomTopic>교실에서 스마트폰을 허용해야 한다</RoomTopic>
+            <RoomTags>
+              <RoomTag>링컨-더글러스 토론</RoomTag>
+              <RoomTag>8/8</RoomTag>
+              <RoomTag>관전 3</RoomTag>
+            </RoomTags>
+            <SpectateButton variant="outline" fullWidth>
+              관전하기
+            </SpectateButton>
+          </RoomCard>
+        </RoomGrid>
       </Container>
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} maxWidth="360px">
         <ModalTitle>호출 알림</ModalTitle>
