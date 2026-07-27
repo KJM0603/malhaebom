@@ -4,6 +4,7 @@ import { Header } from './components/Header';
 import { Button } from './components/Button';
 import { StatusBadge } from './components/StatusBadge';
 import { Modal } from './components/Modal';
+import { Input } from './components/Input';
 import { AVATARS } from './constants/avatars';
 
 const Container = styled.main`
@@ -39,6 +40,14 @@ const ButtonRow = styled.div`
   gap: ${({ theme }) => theme.spacing.sm};
 `;
 
+const FormRow = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+  width: 100%;
+  max-width: 300px;
+`;
+
 const ModalTitle = styled.h2`
   font-family: ${({ theme }) => theme.fonts.heading};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
@@ -54,6 +63,8 @@ const ModalBody = styled.p`
 function App() {
   const [count, setCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
 
   return (
     <>
@@ -100,6 +111,29 @@ function App() {
           <StatusBadge status="completed" />
         </ButtonRow>
         <Button onClick={() => setIsModalOpen(true)}>모달 열기</Button>
+        <FormRow>
+          <Input
+            label="실명"
+            placeholder="이름을 입력해 주세요"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Input
+            label="교사 인증 코드"
+            placeholder="예: AB39"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            error={code.length > 0 && code !== 'AB39'}
+            helperText={
+              code.length === 0
+                ? undefined
+                : code === 'AB39'
+                  ? '인증되었어요'
+                  : '코드를 다시 확인해 주세요'
+            }
+          />
+          <Input placeholder="비활성 입력" disabled />
+        </FormRow>
       </Container>
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} maxWidth="360px">
         <ModalTitle>호출 알림</ModalTitle>
