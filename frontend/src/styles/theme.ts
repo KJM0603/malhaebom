@@ -8,15 +8,17 @@ export const theme = {
   colors: {
     // 배경/표면 (크림·톤)
     background: '#EEE2CC',
-    surface: '#FFFBF3',
+    surface: '#FFF7EA',
     surfaceMuted: '#F0E2C6',
     border: '#E7D6B8',
+    borderMuted: '#F4EBD8',
     borderStrong: '#B49A72',
 
     // 텍스트
     text: '#4A3F32',
     textMuted: '#8A7B68',
     textSubtle: '#A9997F',
+    textDisabled: '#D9CBB4',
 
     // Primary (오렌지) - 주요 액션
     primary: '#FF7A2F',

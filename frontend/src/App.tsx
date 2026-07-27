@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import styled from 'styled-components';
+import { Header } from './components/Header';
 
 const Container = styled.main`
   display: flex;
@@ -30,12 +31,30 @@ function App() {
   const [count, setCount] = useState(0);
 
   return (
-    <Container>
-      <Title>frontend 세팅 완료</Title>
-      <Counter type="button" onClick={() => setCount((c) => c + 1)}>
-        count is {count}
-      </Counter>
-    </Container>
+    <>
+      <Header
+        title="말해봄"
+        role="teacher"
+        onBack={() => {}}
+        onForward={() => {}}
+        notificationCount={3}
+        avatarEmoji="🍎"
+        avatarBg="#FFD9B0"
+      />
+      <Header
+        title="마이페이지"
+        role="student"
+        onBack={() => {}}
+        avatarEmoji="🐻"
+        avatarBg="#FFE0A6"
+      />
+      <Container>
+        <Title>frontend 세팅 완료</Title>
+        <Counter type="button" onClick={() => setCount((c) => c + 1)}>
+          count is {count}
+        </Counter>
+      </Container>
+    </>
   );
 }
 
