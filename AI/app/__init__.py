@@ -1,0 +1,1 @@
+"""MalhaeBom AI service package."""
