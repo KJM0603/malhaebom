@@ -1,0 +1,215 @@
+"""AI-001 sample contract verification."""
+
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.jobs import get_transcription_job_runner
+from app.main import app
+from app.schemas.jobs import JobFailure, JobType
+from app.schemas.transcription import TranscriptionRequest
+from app.services.jobs import job_store
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolate_contract_jobs():
+    """계약 테스트가 실제 URL과 GMS를 호출하지 않도록 runner를 비운다."""
+
+    async def noop_runner(_job_id: UUID) -> None:
+        return None
+
+    job_store.clear()
+    app.dependency_overrides[get_transcription_job_runner] = lambda: noop_runner
+    yield
+    app.dependency_overrides.clear()
+    job_store.clear()
+
+
+def test_health() -> None:
+    """The service exposes a stable liveness response."""
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "malhaebom-ai",
+        "version": "0.1.0",
+    }
+
+
+def test_transcription_job_contract() -> None:
+    """A valid STT request creates a queryable pending job."""
+
+    response = client.post(
+        "/internal/ai/v1/transcriptions",
+        json={
+            "debate_id": "D-001",
+            "utterance_id": "U001",
+            "speaker_id": "AFF1",
+            "team_id": "AFF",
+            "format": "modified_karl_popper_3v3",
+            "stage": "opening",
+            "role": "입론자",
+            "sequence": 1,
+            "target_speaker_id": None,
+            "time_limit_seconds": 120,
+            "audio_url": "https://example.com/audio/sample.wav",
+            "language": "ko",
+        },
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["jobType"] == "TRANSCRIPTION"
+    assert body["data"]["status"] == "PENDING"
+    assert body["data"]["debate_id"] == "D-001"
+    assert body["data"]["utterance_id"] == "U001"
+
+    job_response = client.get(
+        f"/internal/ai/v1/jobs/{body['data']['jobId']}",
+    )
+    assert job_response.status_code == 200
+    assert job_response.json()["data"]["status"] == "PENDING"
+
+
+def test_evaluation_job_contract() -> None:
+    """The v1.5 evaluation input creates an evaluation job."""
+
+    response = client.post(
+        "/internal/ai/v1/evaluations",
+        json={
+            "debate": {
+                "debate_id": "D-001",
+                "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
+                "format": "modified_karl_popper_3v3",
+                "grade": "초등학교 5~6학년",
+                "teams": [
+                    {"team_id": "AFF", "stance": "찬성"},
+                    {"team_id": "NEG", "stance": "반대"},
+                ],
+            },
+            "speakers": [
+                {"speaker_id": "AFF1", "team_id": "AFF", "role": "입론자"},
+                {"speaker_id": "NEG1", "team_id": "NEG", "role": "입론자"},
+            ],
+            "transcript": [
+                {
+                    "utterance_id": "U001",
+                    "speaker_id": "AFF1",
+                    "start": 70.2,
+                    "end": 75.8,
+                    "text": "저희는 학교에서 스마트폰 사용을 제한해야 한다고 생각합니다.",
+                    "stt_confidence": 0.94,
+                    "stage": "opening",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 202
+    assert response.json()["data"]["jobType"] == "EVALUATION"
+
+
+def test_validation_error_contract() -> None:
+    """Invalid requests use the common error envelope."""
+
+    response = client.post(
+        "/internal/ai/v1/transcriptions",
+        json={"debate_id": ""},
+        headers={"X-Request-ID": "sample-request-id"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["success"] is False
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.json()["requestId"] == "sample-request-id"
+
+
+def test_evaluation_rejects_unknown_transcript_speaker() -> None:
+    """Transcript speaker references must resolve before personal evaluation."""
+
+    response = client.post(
+        "/internal/ai/v1/evaluations",
+        json={
+            "debate": {
+                "debate_id": "D-001",
+                "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
+                "format": "modified_karl_popper_3v3",
+                "grade": "초등학교 5~6학년",
+                "teams": [
+                    {"team_id": "AFF", "stance": "찬성"},
+                    {"team_id": "NEG", "stance": "반대"},
+                ],
+            },
+            "speakers": [
+                {"speaker_id": "AFF1", "team_id": "AFF", "role": "입론자"},
+                {"speaker_id": "NEG1", "team_id": "NEG", "role": "입론자"},
+            ],
+            "transcript": [
+                {
+                    "utterance_id": "U001",
+                    "speaker_id": "UNKNOWN",
+                    "start": 70.2,
+                    "end": 75.8,
+                    "text": "화자를 확인할 수 없는 발언입니다.",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_missing_job_error_contract() -> None:
+    """Unknown job identifiers return a structured 404."""
+
+    response = client.get(
+        "/internal/ai/v1/jobs/019fa1f9-5070-7c91-9d57-afbb74648d40"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "JOB_NOT_FOUND"
+
+
+def test_transcription_retry_contract() -> None:
+    """A failed transcription job can be requeued through the public contract."""
+
+    payload = TranscriptionRequest(
+        debate_id="D-001",
+        utterance_id="U001",
+        speaker_id="AFF1",
+        team_id="AFF",
+        format="modified_karl_popper_3v3",
+        stage="opening",
+        role="입론자",
+        sequence=1,
+        audio_url="https://example.com/audio/sample.wav",
+        language="ko",
+    )
+    job = job_store.create(
+        job_type=JobType.TRANSCRIPTION,
+        debate_id=payload.debate_id,
+        utterance_id=payload.utterance_id,
+        transcription_request=payload,
+    )
+    job_store.fail(
+        job.job_id,
+        JobFailure(code="GMS_TIMEOUT", message="전사 요청 시간이 초과되었습니다."),
+    )
+
+    response = client.post(
+        f"/internal/ai/v1/jobs/{job.job_id}/retry",
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["jobId"] == str(job.job_id)
+    assert body["data"]["status"] == "PENDING"
+    assert body["data"]["retryCount"] == 1

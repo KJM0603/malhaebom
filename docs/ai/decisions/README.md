@@ -50,4 +50,4 @@ S15P11A605-123-use-sfu-architecture.md
 
 ## 결정 목록
 
-현재 S15P11A605-213의 GMS Whisper 사용 결정은 [제안 문서](./S15P11A605-213-gms-whisper-transcription.md)에 기록되어 있다. WebRTC signaling 위치, STT 운영 방식, 외부 음성 데이터 보관·동의 정책은 추가 논의 필요 사항이다.
+현재 S15P11A605-213의 GMS Whisper 사용 결정은 [제안 문서](./S15P11A605-213-gms-whisper-transcription.md)에 기록되어 있다. AI-001 비동기 API와 in-memory job 처리의 운영 전환, WebRTC signaling 위치, 외부 음성 데이터 보관·동의 정책은 추가 논의 필요 사항이다.

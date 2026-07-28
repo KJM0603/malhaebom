@@ -1,0 +1,116 @@
+"""FastAPI application factory and common error contract."""
+
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.api.health import router as health_router
+from app.api.jobs import router as jobs_router
+from app.core.config import get_settings
+from app.errors import TranscriptionError
+
+
+def error_response(
+    request: Request,
+    *,
+    status_code: int,
+    code: str,
+    message: str,
+    details: list[dict[str, str | None]] | None = None,
+) -> JSONResponse:
+    """Build the common error envelope."""
+
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "success": False,
+            "data": None,
+            "error": {
+                "code": code,
+                "message": message,
+                "details": details or [],
+            },
+            "requestId": request.state.request_id,
+        },
+    )
+
+
+def create_app() -> FastAPI:
+    """Create the AI service application."""
+
+    settings = get_settings()
+    application = FastAPI(
+        title="MalhaeBom AI Internal API",
+        description=(
+            "Backend-AI contract with asynchronous GMS Whisper transcription. "
+            "Evaluation execution remains a contract sample."
+        ),
+        version=settings.version,
+    )
+
+    @application.middleware("http")
+    async def add_request_id(request: Request, call_next):
+        request.state.request_id = request.headers.get("X-Request-ID", str(uuid4()))
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        return response
+
+    @application.exception_handler(RequestValidationError)
+    async def handle_validation_error(
+        request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        details = [
+            {
+                "field": ".".join(str(part) for part in error["loc"][1:]),
+                "reason": error["msg"],
+            }
+            for error in exc.errors()
+        ]
+        return error_response(
+            request,
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="요청 값이 올바르지 않습니다.",
+            details=details,
+        )
+
+    @application.exception_handler(TranscriptionError)
+    async def handle_transcription_error(
+        request: Request,
+        exc: TranscriptionError,
+    ) -> JSONResponse:
+        """전사 오류의 안전한 코드와 메시지만 공통 envelope로 반환한다."""
+
+        return error_response(
+            request,
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+        )
+
+    @application.exception_handler(HTTPException)
+    async def handle_http_error(
+        request: Request,
+        exc: HTTPException,
+    ) -> JSONResponse:
+        code = "JOB_NOT_FOUND" if exc.status_code == 404 else "INVALID_REQUEST"
+        return error_response(
+            request,
+            status_code=exc.status_code,
+            code=code,
+            message=str(exc.detail),
+        )
+
+    @application.get("/", tags=["health"])
+    async def root() -> dict[str, str]:
+        return {"message": "MalhaeBom AI Internal API is running."}
+
+    application.include_router(health_router)
+    application.include_router(jobs_router, prefix=settings.api_prefix)
+    return application
+
+
+app = create_app()

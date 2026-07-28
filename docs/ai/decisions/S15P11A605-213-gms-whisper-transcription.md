@@ -11,7 +11,7 @@
 
 ## 배경
 
-현재 AI 서버에는 health endpoint만 존재한다. 녹음파일을 전사하기 위해 별도 Whisper 모델을 GPU에 설치하는 대신 SSAFY가 제공하는 GMS OpenAI 호환 API를 사용한다.
+현재 AI 서버는 AI-001 전사 작업 계약을 통해 받은 `audio_url`을 다운로드해, 별도 Whisper 모델을 GPU에 설치하지 않고 SSAFY가 제공하는 GMS OpenAI 호환 API로 전사한다.
 
 ## 고려한 선택지
 
@@ -29,7 +29,7 @@
 
 ## 결정
 
-현재 티켓에서는 선택지 1을 제안한다. FastAPI가 완료된 오디오 파일을 GMS의 `/v1/audio/transcriptions` endpoint로 전달하고, `whisper-1`의 text 결과만 반환한다.
+현재 티켓에서는 선택지 1을 제안한다. FastAPI background task가 `audio_url`의 오디오를 검증한 뒤 GMS의 `/v1/audio/transcriptions` endpoint로 전달하고, `whisper-1`의 text 결과를 job result에 저장한다.
 
 ## 근거
 
@@ -39,7 +39,7 @@ GMS가 제공한 공식 사용 예시는 Bearer key, multipart `file`, `model=wh
 
 - `GMS_KEY`는 환경변수로만 주입한다.
 - v1에서는 raw audio와 provider 응답 원문을 저장하지 않는다.
-- Backend·Frontend·DB·작업 큐·WebRTC는 별도 범위로 유지한다.
+- Backend의 실제 HTTP client, 영속 DB 저장, durable 작업 큐, Frontend·WebRTC는 별도 범위로 유지한다.
 - 미성년자 음성 데이터의 외부 전송·보관·동의 정책은 운영 승인 전까지 미확정이다.
 
 ## 구현 시 주의사항

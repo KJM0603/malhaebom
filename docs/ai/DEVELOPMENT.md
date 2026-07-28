@@ -19,6 +19,13 @@ GMS_TRANSCRIPTION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transc
 GMS_MODEL=whisper-1
 GMS_TIMEOUT_SECONDS=60
 MAX_AUDIO_BYTES=26214400
+
+AI_APP_NAME=malhaebom-ai
+AI_ENVIRONMENT=local
+AI_VERSION=0.1.0
+AI_API_PREFIX=/internal/ai/v1
+AI_REQUEST_TIMEOUT_SECONDS=30
+AI_BACKEND_BASE_URL=http://backend:8080
 ```
 
 ## AI 실행
@@ -27,6 +34,7 @@ MAX_AUDIO_BYTES=26214400
 
 ```text
 python -m pip install -r AI/requirements.txt
+python -m pip install -r AI/requirements-dev.txt
 python AI/main.py
 ```
 
@@ -44,15 +52,35 @@ GET http://localhost:8000/
 GET http://localhost:8000/health
 ```
 
-AI는 로컬 Whisper 모델을 실행하지 않고, 업로드된 파일을 SSAFY GMS Whisper API로 전달한다. GMS key가 없으면 health는 동작하지만 전사 요청은 `503`을 반환한다.
+AI는 로컬 Whisper 모델을 실행하지 않고 `audio_url`의 오디오를 SSAFY GMS Whisper API로 전달한다. 요청은 `202`로 접수되고 job polling으로 결과를 확인한다.
 
-파일 전사 요청:
+전사 작업 접수:
 
 ```text
-curl.exe -X POST http://localhost:8000/internal/ai/v1/transcriptions/file `
-  -F "file=@audio_sample.mp3" `
-  -F "language=ko"
+curl.exe -X POST http://localhost:8000/internal/ai/v1/transcriptions `
+  -H "Content-Type: application/json" `
+  -d '{
+    "debate_id":"D-001",
+    "utterance_id":"U001",
+    "speaker_id":"AFF1",
+    "team_id":"AFF",
+    "format":"modified_karl_popper_3v3",
+    "stage":"opening",
+    "role":"입론자",
+    "sequence":1,
+    "audio_url":"https://storage.example.com/audio/U001.wav",
+    "language":"ko"
+  }'
 ```
+
+응답의 `data.jobId`를 사용해 상태를 조회한다.
+
+```text
+curl.exe http://localhost:8000/internal/ai/v1/jobs/{jobId}
+curl.exe -X POST http://localhost:8000/internal/ai/v1/jobs/{jobId}/retry
+```
+
+GMS key가 없거나 GMS·오디오 원본 요청이 실패하면 job이 `FAILED`가 된다. GMS key와 오디오 원문은 로그나 job 결과에 저장하지 않는다.
 
 ## AI Docker 실행
 

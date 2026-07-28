@@ -125,6 +125,11 @@ export const GlobalStyle = createGlobalStyle`
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Meyer reset이 b/strong에 font: inherit을 걸어 기본 굵기를 지우므로 복구한다 */
+  b, strong {
+    font-weight: ${({ theme }) => theme.fontWeights.bold};
+  }
+
   :focus-visible {
     outline: 2px solid ${({ theme }) => theme.colors.primary};
     outline-offset: 2px;

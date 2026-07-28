@@ -17,62 +17,62 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class GroupRepositoryTests {
 
-    private static final Long TEST_TEACHER_ID = 900000001L;
-    private static final Long TEST_STUDENT_ID = 900000002L;
+  private static final Long TEST_TEACHER_ID = 900000001L;
+  private static final Long TEST_STUDENT_ID = 900000002L;
 
-    @Autowired
-    private LearningGroupRepository learningGroupRepository;
+  @Autowired private LearningGroupRepository learningGroupRepository;
 
-    @Autowired
-    private GroupMemberRepository groupMemberRepository;
+  @Autowired private GroupMemberRepository groupMemberRepository;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
-    @BeforeEach
-    void setUp() {
-        jdbcTemplate.update(
-                "INSERT INTO users (user_id, kakao_id, role, email) VALUES (?, ?, ?, ?) "
-                        + "ON CONFLICT (user_id) DO NOTHING",
-                TEST_TEACHER_ID,
-                990000001L,
-                "ROLE_NO_INFO",
-                "jpa-test-teacher@example.com");
-        jdbcTemplate.update(
-                "INSERT INTO users (user_id, kakao_id, role, email) VALUES (?, ?, ?, ?) "
-                        + "ON CONFLICT (user_id) DO NOTHING",
-                TEST_STUDENT_ID,
-                990000002L,
-                "ROLE_NO_INFO",
-                "jpa-test-student@example.com");
-    }
+  @BeforeEach
+  void setUp() {
+    jdbcTemplate.update(
+        "INSERT INTO users (user_id, kakao_id, role, email) VALUES (?, ?, ?, ?) "
+            + "ON CONFLICT (user_id) DO NOTHING",
+        TEST_TEACHER_ID,
+        990000001L,
+        "ROLE_NO_INFO",
+        "jpa-test-teacher@example.com");
+    jdbcTemplate.update(
+        "INSERT INTO users (user_id, kakao_id, role, email) VALUES (?, ?, ?, ?) "
+            + "ON CONFLICT (user_id) DO NOTHING",
+        TEST_STUDENT_ID,
+        990000002L,
+        "ROLE_NO_INFO",
+        "jpa-test-student@example.com");
+  }
 
-    @Test
-    void savesLearningGroupWithIdentityId() {
-        LearningGroup group = new LearningGroup(inviteCode(), "우리 반", null, TEST_TEACHER_ID);
+  @Test
+  void savesLearningGroupWithIdentityId() {
+    LearningGroup group = new LearningGroup(inviteCode(), "우리 반", null, TEST_TEACHER_ID);
 
-        LearningGroup saved = learningGroupRepository.saveAndFlush(group);
+    LearningGroup saved = learningGroupRepository.saveAndFlush(group);
 
-        assertThat(saved.getGroupId()).isPositive();
-        assertThat(saved.getMemberCount()).isZero();
-    }
+    assertThat(saved.getGroupId()).isPositive();
+    assertThat(saved.getMemberCount()).isZero();
+  }
 
-    @Test
-    void savesAndFindsGroupMemberWithCompositeKey() {
-        LearningGroup group = learningGroupRepository.saveAndFlush(
-                new LearningGroup(inviteCode(), "우리 반", null, TEST_TEACHER_ID));
-        GroupMember member = new GroupMember(TEST_STUDENT_ID, group.getGroupId());
+  @Test
+  void savesAndFindsGroupMemberWithCompositeKey() {
+    LearningGroup group =
+        learningGroupRepository.saveAndFlush(
+            new LearningGroup(inviteCode(), "우리 반", null, TEST_TEACHER_ID));
+    GroupMember member = new GroupMember(TEST_STUDENT_ID, group.getGroupId());
 
-        groupMemberRepository.saveAndFlush(member);
+    groupMemberRepository.saveAndFlush(member);
 
-        GroupMember found = groupMemberRepository.findById(
-                new GroupMemberId(TEST_STUDENT_ID, group.getGroupId())).orElse(null);
-        assertThat(found).isNotNull();
-        assertThat(found.getUserId()).isEqualTo(TEST_STUDENT_ID);
-        assertThat(found.getGroupId()).isEqualTo(group.getGroupId());
-    }
+    GroupMember found =
+        groupMemberRepository
+            .findById(new GroupMemberId(TEST_STUDENT_ID, group.getGroupId()))
+            .orElse(null);
+    assertThat(found).isNotNull();
+    assertThat(found.getUserId()).isEqualTo(TEST_STUDENT_ID);
+    assertThat(found.getGroupId()).isEqualTo(group.getGroupId());
+  }
 
-    private String inviteCode() {
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 4).toUpperCase();
-    }
+  private String inviteCode() {
+    return UUID.randomUUID().toString().replace("-", "").substring(0, 4).toUpperCase();
+  }
 }

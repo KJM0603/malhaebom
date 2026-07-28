@@ -1,1 +1,1 @@
-"""Pydantic schemas for the AI service."""
+"""Request and response contracts."""

@@ -40,21 +40,21 @@
 
 - FE 화면과 도메인 컴포넌트 (디렉터리 자체는 생성됨, 아래 참고)
 - WebRTC 음성 수집·전송·signaling
-- 실시간 STT pipeline과 Backend-AI 연동
-- Backend와 AI 서버 사이의 API 계약
-- 토론방·학생 도메인 기능
+- durable 작업 큐와 실시간 STT pipeline
+- Backend의 실제 AI HTTP client와 durable 작업 처리
+- FE의 실제 WebRTC 음성·자막 연동
 - 운영용 User 회원가입·저장 흐름과 migration
 - 운영용 User 저장·회원가입·OAuth 로그인 (현재는 개발용 `X-Dummy-User-Id` 헤더를 사용한다)
 - AI 피드백과 성장 분석 로직
 
-현재 브랜치의 S15P11A605-213 범위는 녹음파일을 FastAPI로 업로드하고 SSAFY GMS의 `whisper-1` 모델로 동기 전사하는 것이다. 브라우저 녹음, Backend 연동, WebRTC 실시간 자막은 별도 범위다.
+현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_url`을 다운로드해 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
 
 ## 명시적으로 제외하거나 아직 확인할 수 없는 범위
 
 - 운영용 FE·Backend·AI 배포 구조
 - DBMS와 데이터 보관 정책
 - STT 운영 모델과 평가 기준
-- Backend-AI 통신 방식
+- Backend의 실제 AI HTTP client 연동 방식
 - 인증·권한 정책
 - 동시 사용자 20명 처리 가능 여부
 
@@ -62,7 +62,7 @@
 
 ## 현재 개발 상태
 
-AI는 GMS 파일 전사 endpoint와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id` 사용자 식별과 그룹 생성·초대코드 가입 도메인, 공통 응답·예외 계층이 구현되어 있으며, User·토론방 도메인은 아직 구현되지 않았다.
+AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.1 기반 토론·리포트 Entity·Repository가 있다.
 
 ## 주요 용어
 
@@ -99,3 +99,11 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 온보딩 상태 조회를 제공하고, 미완료 사용자의 일반 `/api/**` 접근을 차단한다.
 - BE-003 OAuth 연동 전까지 개발용 `X-Dummy-User-Id` 헤더로 사용자를 식별한다.
 - 개발용 더미 사용자는 `user_id=1` 교사와 `user_id=2` 학생이며, 새 DB에서는 온보딩 API로 역할을 설정한다. 교사코드는 `TCH01`이고 환경변수로 더미 기능을 비활성화할 수 있다.
+- `ROLE_ADMIN`은 온보딩 요청으로 선택할 수 없으며, 관리자 계정의 온보딩 상태 조회 응답에서만 `ADMIN`으로 표현한다.
+
+## ERD v1.1 JPA 모델 상태 (2026-07-28)
+
+- `data/schema.sql`은 ERD v1.1의 16개 테이블 구조로 동기화되었다.
+- Backend에는 기존 User·온보딩·그룹 모델과 함께 토론, AI 리포트, 알림, 도움 요청, 금칙어 JPA Entity·Repository 패키지가 추가되었다.
+- 모듈 간 참조는 기존 그룹 모델과 동일하게 FK 식별자 값을 저장하며, 실제 참조 무결성은 PostgreSQL FK로 보장한다.
+- ERD의 `banned.Field`는 이름·타입이 정해지지 않은 자리표시자이므로 구현에서 제외했다.

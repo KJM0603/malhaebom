@@ -9,7 +9,7 @@
 - Backend 의존성: Spring Data JPA, validation, MVC, WebSocket, PostgreSQL JDBC, springdoc OpenAPI
 - FE: React 19, TypeScript, Vite 8, styled-components, oxlint, Prettier
 - 컨테이너: AI, Backend, FE Dockerfile과 개발용 Docker Compose
-- 테스트: AI 테스트 디렉터리 없음, Backend JUnit 기반 그룹·공통 계층·context 테스트, FE 테스트 도구 미도입
+- 테스트: AI pytest 기반 계약·GMS mock 테스트, Backend JUnit 기반 그룹·공통 계층·context 테스트, FE 테스트 도구 미도입
 
 의존성이 선언되어 있다는 사실만으로 해당 기능이 구현되었다고 보지 않는다.
 
@@ -18,18 +18,18 @@
 ```mermaid
 flowchart LR
     FE[FE React+Vite\n초기 골격, 화면 미구현]
-    AI[AI FastAPI\nhealth + file transcription]
+    AI[AI FastAPI\nAI-001 jobs + GMS background transcription]
     GMS[SSAFY GMS\nWhisper API]
     BE[Backend Spring Boot\n그룹 API + 초기 엔트리포인트]
     DB[(PostgreSQL 개발 스키마 + Docker init)]
     FE -. 미구현 .-> AI
     FE -. 미구현 .-> BE
-    BE -. 실제 연동 미확인 .-> AI
+    BE -->|전사 작업 접수·상태 조회| AI
     BE -->|그룹 저장·가입| DB
     AI -->|multipart audio + whisper-1| GMS
 ```
 
-현재 AI의 전사 흐름은 `multipart file -> FastAPI -> GMS Whisper -> text JSON`이다. Backend·Frontend 연동, WebRTC, DB 저장, 작업 큐는 이 기능의 범위에 포함하지 않는다.
+현재 AI의 전사 흐름은 `Backend JSON request -> 202 job -> audio_url download -> GMS Whisper -> job result`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다.
 
 ## 주요 디렉터리
 
@@ -37,10 +37,11 @@ flowchart LR
 AI/
 ├── main.py
 ├── app/
-│   ├── api/transcriptions.py
-│   ├── clients/gms.py
-│   ├── config.py
-│   └── schemas/transcriptions.py
+│   ├── api/health.py, jobs.py
+│   ├── clients/audio_source.py, gms.py
+│   ├── core/config.py
+│   ├── services/jobs.py, transcription.py
+│   └── schemas/
 ├── requirements.txt
 ├── requirements-dev.txt
 ├── tests/
@@ -84,9 +85,13 @@ docs/ai/
 
 ## 계층과 책임
 
-- AI `main.py`: FastAPI 애플리케이션과 health·전사 router를 연결한다.
-- AI `app/api/transcriptions.py`: 파일 형식·크기·언어를 검증하고 전사 요청을 처리한다.
+- AI `app/main.py`: canonical FastAPI app, 공통 응답·오류 처리와 router 등록을 담당한다.
+- AI `main.py`: Uvicorn·Docker Compose 호환 진입점으로 `app.main.app`을 노출한다.
+- AI `app/api/jobs.py`: AI-001 전사·평가 작업 접수와 job 조회·재시도를 담당한다.
+- AI `app/clients/audio_source.py`: `audio_url`에서 제한된 크기의 오디오를 다운로드한다.
 - AI `app/clients/gms.py`: GMS API 호출과 provider 응답을 내부 text 결과로 변환한다.
+- AI `app/services/transcription.py`: 오디오 검증과 GMS 전사 pipeline을 담당한다.
+- AI `app/services/jobs.py`: in-memory job 상태 전이와 background 전사 실행을 담당한다.
 - Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
 - FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
 - 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
@@ -109,7 +114,12 @@ BE-003 OAuth 연동 전에는 Spring Security 로그인이나 JWT를 사용하�
 - `POST /api/groups`: 교사 그룹 생성
 - `POST /api/groups/join`: 학생의 4자리 초대코드 가입
 
-AI API는 `/`, `/health`, `POST /internal/ai/v1/transcriptions/file`을 제공한다.
+AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
+
+- `POST /internal/ai/v1/transcriptions`
+- `POST /internal/ai/v1/evaluations`
+- `GET /internal/ai/v1/jobs/{jobId}`
+- `POST /internal/ai/v1/jobs/{jobId}/retry`
 
 전사 요청은 다음 GMS endpoint로 전달된다.
 
@@ -117,13 +127,19 @@ AI API는 `/`, `/health`, `POST /internal/ai/v1/transcriptions/file`을 제공�
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key와 오디오 원문은 로그나 저장소에 기록하지 않는다.
+전사 job은 presigned `audio_url`을 읽어 다음 GMS endpoint로 전달한다.
+
+```text
+https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
+```
+
+GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·presigned URL·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
 
 ## 변경 시 주의할 경계
 
 - AI의 FastAPI 엔트리포인트에 모델 추론과 무거운 작업을 무계획으로 직접 추가하지 않는다.
 - Backend 의존성만 보고 DB·인증·WebSocket 계약을 확정하지 않는다.
-- WebRTC·STT·FE를 추가할 때 Backend와 AI의 책임 및 signaling 위치를 먼저 결정한다. 현재 STT v1은 GMS 동기 파일 전사만 제공한다.
+- WebRTC·STT·FE를 추가할 때 Backend와 AI의 책임 및 signaling 위치를 먼저 결정한다. 현재 STT는 AI-001 비동기 작업 계약과 GMS background 전사로 구성된다.
 - 미성년자의 음성·STT·평가 데이터를 저장하거나 전송하는 경우 권한·보관·비식별화 정책을 먼저 확인한다.
 
 ## 현재 기술적 제약
@@ -131,7 +147,7 @@ https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 - FE는 초기 골격만 있고 실제 화면·라우팅·API 연동이 없다.
 - AI requirements에 Whisper와 WebRTC 의존성이 없다.
 - 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
-- DB·인증·Backend-AI API의 실제 계약이 없다.
+- Backend-AI API 계약은 AI-001 범위에서 정의되어 있으나 Backend의 실제 HTTP client 연동은 별도 확인이 필요하다.
 
 ## 개발용 Docker Compose 토폴로지
 
@@ -147,14 +163,15 @@ flowchart LR
 
     Browser --> FE
     Browser -. Swagger 헤더 사용자 식별·그룹 API .-> BE
-    Browser -. 파일 전사 연동 예정 .-> AI
+    Browser -. Swagger·health 확인 .-> AI
     BE -->|postgres:5432| DB
-    AI -->|HTTPS multipart| GMS
+    AI -->|HTTPS audio download| ObjectStorage[Audio Object Storage]
+    AI -->|HTTPS multipart + whisper-1| GMS
 ```
 
 `postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 그룹 모델·JPA Repository와 생성·가입 규칙은 Backend에 구현되어 있으며, 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 시드는 `user_id=1` 교사와 `user_id=2` 학생을 제공하고, 역할은 온보딩 API에서 설정한다.
 
-컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. 현재 Backend-AI API 계약과 FE API 연동은 구현 범위에 포함하지 않는다.
+컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. AI의 job store는 프로세스 메모리 기반이므로 서버 재시작 후 작업 복구와 분산 worker는 제공하지 않는다.
 
 ## Backend 온보딩 모듈
 
@@ -165,3 +182,18 @@ flowchart LR
 현재 사용자 식별은 BE-003의 OAuth 구현을 기다리는 임시 경계인
 `CurrentUserIdProvider`를 통한다. 개발 환경 구현은 `X-Dummy-User-Id` 헤더를 읽으며,
 OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다.
+
+온보딩 완료 요청의 역할은 학생·교사만 허용한다. 관리자 역할은 운영 인증 또는 관리 경계에서 부여되는 값이므로 온보딩 요청 DTO에는 노출하지 않고, 상태 응답에서는 기존 관리자 계정을 표현할 수 있도록 `ADMIN`을 제공한다.
+
+## Backend ERD v1.1 도메인 구조 (2026-07-28)
+
+`data/schema.sql`과 Backend JPA 모델은 `v 1.1-snapshot.json`을 기준으로 다음 경계로 구성한다.
+
+- `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
+- `debate`: 토론방, 토론 역할 정의·배정, 토론 구간, 발언 기록
+- `report`: 토론 종합 리포트, 평가 기준, 발언별 AI 리포트, 사용자 AI 리포트
+- `notification`: 사용자 알림
+- `support`: 도움 요청 이력
+- `moderation`: 금칙어
+
+기존 그룹 모듈의 의사결정과 동일하게 모듈 간 FK는 JPA 객체 연관관계가 아닌 `Long` 식별자로 매핑한다. DB의 FK 제약은 `data/schema.sql`에서 유지한다. ERD의 `DATETIME`, `DATETIME(3)`, `LONGTEXT`는 PostgreSQL의 `TIMESTAMP(0)`, `TIMESTAMP(3)`, `TEXT`로 변환한다. `banned` 테이블에 남아 있는 이름과 타입이 없는 `Field` 자리표시자는 유효한 컬럼으로 해석할 수 없어 스키마와 엔티티에서 제외한다.

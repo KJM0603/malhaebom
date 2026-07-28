@@ -1,1 +1,1 @@
-"""Application modules for the AI service."""
+"""MalhaeBom AI service package."""
