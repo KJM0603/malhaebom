@@ -561,12 +561,6 @@ const SectionTitle = styled.div`
   font-size: ${({ theme }) => theme.fontSizes.xl};
 `;
 
-const SectionMeta = styled.span`
-  margin-left: auto;
-  font-size: ${({ theme }) => theme.fontSizes.xs};
-  color: ${({ theme }) => theme.colors.textMuted};
-`;
-
 const BackButton = styled.button`
   display: flex;
   align-items: center;
