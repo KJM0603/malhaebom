@@ -22,6 +22,9 @@ public class DummyDataConfig {
             if (!userRepository.existsById(1L)) {
                 userRepository.save(new User(1L, 9_000_000_001L, "dummy@example.com"));
             }
+            if (!userRepository.existsById(2L)) {
+                userRepository.save(new User(2L, 9_000_000_002L, "dummy-student@example.com"));
+            }
             if (!teacherInviteCodeRepository.existsByCode("TCH01")) {
                 LocalDateTime now = LocalDateTime.now();
                 teacherInviteCodeRepository.save(new TeacherInviteCode(

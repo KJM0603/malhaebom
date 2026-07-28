@@ -17,9 +17,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
+@Transactional
 class OnboardingServiceTests {
+
+    private static final long TEST_USER_ID = 980000001L;
 
     @Autowired private UserRepository userRepository;
     @Autowired private TeacherInviteCodeRepository teacherInviteCodeRepository;
@@ -27,15 +31,13 @@ class OnboardingServiceTests {
 
     @BeforeEach
     void setUp() {
-        teacherInviteCodeRepository.deleteAll();
-        userRepository.deleteAll();
-        userRepository.save(new User(1L, 1001L, "student@example.com"));
+        userRepository.save(new User(TEST_USER_ID, 980000002L, "onboarding-test@example.com"));
     }
 
     @Test
     void studentCanCompleteWithoutTeacherCode() {
         OnboardingStatusResponse response = onboardingService.complete(
-                1L, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
+                TEST_USER_ID, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
 
         assertThat(response.completed()).isTrue();
         assertThat(response.realName()).isEqualTo("홍길동");
@@ -47,10 +49,10 @@ class OnboardingServiceTests {
     void teacherUsesValidFiveCharacterInviteCode() {
         LocalDateTime now = LocalDateTime.now();
         TeacherInviteCode code = teacherInviteCodeRepository.save(
-                new TeacherInviteCode(1L, "TCH01", "학교", 1, now.minusDays(1), now.plusDays(1)));
+                new TeacherInviteCode(980000001L, "TST01", "학교", 1, now.minusDays(1), now.plusDays(1)));
 
         OnboardingStatusResponse response = onboardingService.complete(
-                1L, new OnboardingRequest("김교사", 8, OnboardingRole.TEACHER, "TCH01"));
+                TEST_USER_ID, new OnboardingRequest("김교사", 8, OnboardingRole.TEACHER, "TST01"));
 
         assertThat(response.role()).isEqualTo(OnboardingRole.TEACHER);
         assertThat(teacherInviteCodeRepository.findById(code.getId()).orElseThrow().getUsedCount())
@@ -61,10 +63,10 @@ class OnboardingServiceTests {
     void expiredTeacherCodeIsRejected() {
         LocalDateTime now = LocalDateTime.now();
         teacherInviteCodeRepository.save(
-                new TeacherInviteCode(1L, "OLD01", "학교", 10, now.minusDays(2), now.minusDays(1)));
+                new TeacherInviteCode(980000002L, "OLD01", "학교", 10, now.minusDays(2), now.minusDays(1)));
 
         assertThatThrownBy(() -> onboardingService.complete(
-                        1L,
+                        TEST_USER_ID,
                         new OnboardingRequest("김교사", 1, OnboardingRole.TEACHER, "OLD01")))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.errorCode())
@@ -75,12 +77,12 @@ class OnboardingServiceTests {
     void exhaustedTeacherCodeIsRejected() {
         LocalDateTime now = LocalDateTime.now();
         TeacherInviteCode code = new TeacherInviteCode(
-                1L, "MAX01", "학교", 1, now.minusDays(1), now.plusDays(1));
+                980000003L, "MAX01", "학교", 1, now.minusDays(1), now.plusDays(1));
         code.use();
         teacherInviteCodeRepository.save(code);
 
         assertThatThrownBy(() -> onboardingService.complete(
-                        1L,
+                        TEST_USER_ID,
                         new OnboardingRequest("김교사", 1, OnboardingRole.TEACHER, "MAX01")))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.errorCode())
@@ -90,10 +92,10 @@ class OnboardingServiceTests {
     @Test
     void completedOnboardingCannotBeSubmittedAgain() {
         onboardingService.complete(
-                1L, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
+                TEST_USER_ID, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
 
         assertThatThrownBy(() -> onboardingService.complete(
-                        1L,
+                        TEST_USER_ID,
                         new OnboardingRequest("홍길동", 4, OnboardingRole.STUDENT, null)))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.errorCode())
