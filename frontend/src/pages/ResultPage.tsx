@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -7,6 +7,8 @@ import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
 import { AVATARS } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+
+type PageRole = 'student' | 'teacher';
 
 type Level = '개선 필요' | '부분 수행' | '잘함';
 
@@ -573,11 +575,25 @@ const EmptyState = styled.div`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-export function ResultPage() {
+interface ResultPageProps {
+  role?: PageRole;
+}
+
+export function ResultPage({ role = 'student' }: ResultPageProps) {
   const { discussionId } = useParams<{ discussionId: string }>();
+  const [searchParams] = useSearchParams();
   const { user } = useCurrentUser();
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
-  const studentAvatar = AVATARS.find((a) => a.id === user.avatarId) ?? AVATARS[0];
+
+  // 선생님 모드: URL search params에서 학생 정보를 가져옴
+  const studentName = role === 'teacher' ? (searchParams.get('studentName') ?? '') : user.name;
+  const studentAvatarId =
+    role === 'teacher' ? (searchParams.get('studentAvatarId') ?? user.avatarId) : user.avatarId;
+
+  const studentAvatar = AVATARS.find((a) => a.id === studentAvatarId) ?? AVATARS[0];
+  const teacherAvatarId =
+    role === 'teacher' ? (searchParams.get('teacherAvatarId') ?? 'tiger') : 'tiger';
+  const teacherAvatar = AVATARS.find((a) => a.id === teacherAvatarId) ?? AVATARS[0];
   const data = discussionId ? RESULT_DATA[discussionId] : undefined;
 
   if (!data) {
@@ -585,9 +601,9 @@ export function ResultPage() {
       <>
         <AppHeader
           title="토론 결과"
-          role="student"
-          avatarSrc={studentAvatar.icon}
-          avatarAlt={studentAvatar.label}
+          role={role}
+          avatarSrc={role === 'teacher' ? teacherAvatar.icon : studentAvatar.icon}
+          avatarAlt={role === 'teacher' ? teacherAvatar.label : studentAvatar.label}
         />
         <Content>
           <EmptyState>이 토론의 결과는 아직 준비되지 않았어요.</EmptyState>
@@ -601,10 +617,10 @@ export function ResultPage() {
   return (
     <>
       <AppHeader
-        title="토론 끝! AI 평가 결과"
-        role="student"
-        avatarSrc={studentAvatar.icon}
-        avatarAlt={studentAvatar.label}
+        title={role === 'teacher' ? `${studentName} 학생 토론 결과` : '토론 끝! AI 평가 결과'}
+        role={role}
+        avatarSrc={role === 'teacher' ? teacherAvatar.icon : studentAvatar.icon}
+        avatarAlt={role === 'teacher' ? teacherAvatar.label : studentAvatar.label}
       />
       <Content>
         <RoomInfo>
@@ -620,10 +636,10 @@ export function ResultPage() {
                 <PersonalAvatarImg src={studentAvatar.icon} alt={studentAvatar.label} />
               </PersonalAvatar>
               <SectionHeaderText>
-                <SectionTitle>{user.name}님의 개인 평가</SectionTitle>
+                <SectionTitle>{studentName}님의 개인 평가</SectionTitle>
                 <SectionSubtitle>이번 토론에서 관찰된 수행 수준</SectionSubtitle>
               </SectionHeaderText>
-              <VisibilityTag>나와 선생님만</VisibilityTag>
+              <VisibilityTag>{role === 'teacher' ? '선생님 전용' : '나와 선생님만'}</VisibilityTag>
             </SectionHeaderRow>
 
             {personalEval.map((item) => (
@@ -720,7 +736,7 @@ export function ResultPage() {
         </TranscriptHeader>
         <TranscriptList>
           {transcript.map((line, index) => {
-            const isMe = line.speaker === user.name;
+            const isMe = line.speaker === studentName;
             const avatar = AVATARS.find((a) => a.id === line.avatarId) ?? AVATARS[0];
             return (
               <TranscriptRow key={index} $team={line.team}>
