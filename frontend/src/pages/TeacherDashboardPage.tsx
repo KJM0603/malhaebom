@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -43,6 +44,7 @@ interface CallLogEntry {
   reason: string;
   room: string;
   rel: string;
+  daysAgo: number;
 }
 
 const GROUPS = ['전체', '4학년 2반 토론반', '5학년 1반 토론반'];
@@ -215,6 +217,11 @@ const GENERATED_STUDENTS: Student[] = EXTRA_NAMES.map((name, index) => {
 const ALL_STUDENTS: Student[] = [...STUDENTS, ...GENERATED_STUDENTS];
 const STUDENTS_PAGE_SIZE = 10;
 
+/** 토론 제목 → ResultPage의 discussionId 매핑 */
+const DEBATE_TITLE_TO_ID: Record<string, string> = {
+  '일회용품 금지 토론': 'r1',
+};
+
 const CALL_LOG: CallLogEntry[] = [
   {
     id: 'c1',
@@ -223,6 +230,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '친구와 다툼이 생겼어요',
     room: '일회용품 금지 토론',
     rel: '25분 전',
+    daysAgo: 0.02,
   },
   {
     id: 'c2',
@@ -231,6 +239,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '화면·소리가 이상해요',
     room: '일회용품 금지 토론',
     rel: '2시간 전',
+    daysAgo: 0.08,
   },
   {
     id: 'c3',
@@ -239,6 +248,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '친구와 다툼이 생겼어요',
     room: '스마트폰 사용 토론',
     rel: '어제',
+    daysAgo: 1,
   },
   {
     id: 'c4',
@@ -247,6 +257,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '발표 자료가 안 열려요',
     room: '급식 잔반 토론',
     rel: '9일 전',
+    daysAgo: 9,
   },
   {
     id: 'c5',
@@ -255,6 +266,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '친구와 다툼이 생겼어요',
     room: '교복 자율화 토론',
     rel: '20일 전',
+    daysAgo: 20,
   },
   {
     id: 'c6',
@@ -263,6 +275,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '마이크가 안 켜져요',
     room: '스마트폰 사용 토론',
     rel: '46일 전',
+    daysAgo: 46,
   },
   {
     id: 'c7',
@@ -271,6 +284,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '토론 순서를 모르겠어요',
     room: '급식 잔반 토론',
     rel: '2일 전',
+    daysAgo: 2,
   },
   {
     id: 'c8',
@@ -279,6 +293,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '화면이 멈췄어요',
     room: '교복 자율화 토론',
     rel: '4일 전',
+    daysAgo: 4,
   },
   {
     id: 'c9',
@@ -287,6 +302,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '상대가 말을 끊어요',
     room: '스마트폰 사용 토론',
     rel: '6일 전',
+    daysAgo: 6,
   },
   {
     id: 'c10',
@@ -295,6 +311,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '발표 자료가 안 열려요',
     room: '일회용품 금지 토론',
     rel: '11일 전',
+    daysAgo: 11,
   },
   {
     id: 'c11',
@@ -303,6 +320,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '마이크가 안 켜져요',
     room: '급식 잔반 토론',
     rel: '15일 전',
+    daysAgo: 15,
   },
   {
     id: 'c12',
@@ -311,6 +329,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '친구와 다툼이 생겼어요',
     room: '교복 자율화 토론',
     rel: '18일 전',
+    daysAgo: 18,
   },
   {
     id: 'c13',
@@ -319,6 +338,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '화면·소리가 이상해요',
     room: '일회용품 금지 토론',
     rel: '27일 전',
+    daysAgo: 27,
   },
   {
     id: 'c14',
@@ -327,6 +347,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '토론 순서를 모르겠어요',
     room: '스마트폰 사용 토론',
     rel: '33일 전',
+    daysAgo: 33,
   },
   {
     id: 'c15',
@@ -335,6 +356,7 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '마이크가 안 켜져요',
     room: '급식 잔반 토론',
     rel: '38일 전',
+    daysAgo: 38,
   },
   {
     id: 'c16',
@@ -343,8 +365,15 @@ const CALL_LOG: CallLogEntry[] = [
     reason: '친구와 다툼이 생겼어요',
     room: '교복 자율화 토론',
     rel: '41일 전',
+    daysAgo: 41,
   },
 ];
+
+/** 최신순(daysAgo 오름차순) 정렬 */
+const SORTED_CALL_LOG = [...CALL_LOG].sort((a, b) => a.daysAgo - b.daysAgo);
+
+/** 14일 이내 호출만 (벨 팝업용) */
+const RECENT_CALL_LOG = SORTED_CALL_LOG.filter((e) => e.daysAgo <= 14);
 
 const CALL_LOG_PAGE_SIZE = 6;
 
@@ -446,12 +475,6 @@ const ProfileLine = styled.div`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-const ProfileSubLine = styled.div`
-  margin-top: 2px;
-  font-size: ${({ theme }) => theme.fontSizes.xs};
-  color: ${({ theme }) => theme.colors.textSubtle};
-`;
-
 const GearWrapper = styled.div`
   position: relative;
   flex-shrink: 0;
@@ -544,10 +567,34 @@ const SectionMeta = styled.span`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
+const BackButton = styled.button`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing['2xs']};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.lg};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background: ${({ theme }) => theme.colors.backwhite};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  line-height: 1;
+  color: ${({ theme }) => theme.colors.textMuted};
+  cursor: pointer;
+  transition:
+    background ${({ theme }) => theme.transitions.fast},
+    color ${({ theme }) => theme.transitions.fast};
+
+  &:hover {
+    background: ${({ theme }) => theme.colors.surface};
+    color: ${({ theme }) => theme.colors.text};
+  }
+`;
+
 const CallLogDescription = styled.div`
   margin-bottom: ${({ theme }) => theme.spacing.md};
   font-size: ${({ theme }) => theme.fontSizes.xs};
-  color: ${({ theme }) => theme.colors.textMuted};
+  color: ${({ theme }) => theme.colors.text};
 `;
 
 const CallListCard = styled(Card)`
@@ -1091,10 +1138,12 @@ function findAvatar(avatarId: string) {
 }
 
 export function TeacherDashboardPage() {
+  const navigate = useNavigate();
   const [teacherName, setTeacherName] = useState('김도윤 선생님');
   const [teacherAvatarId, setTeacherAvatarId] = useState('tiger');
   const [activeTab, setActiveTab] = useState<MainTab>('mypage');
   const [callPage, setCallPage] = useState(0);
+  const [bellSeen, setBellSeen] = useState(false);
 
   const [groupFilter, setGroupFilter] = useState(GROUPS[0]);
   const [search, setSearch] = useState('');
@@ -1172,8 +1221,10 @@ export function TeacherDashboardPage() {
 
   const selectedStudent = ALL_STUDENTS.find((student) => student.id === selectedStudentId) ?? null;
 
-  const totalCallPages = Math.max(1, Math.ceil(CALL_LOG.length / CALL_LOG_PAGE_SIZE));
-  const visibleCallLog = CALL_LOG.slice(
+  const unreadRecentCount = bellSeen ? 0 : RECENT_CALL_LOG.length;
+
+  const totalCallPages = Math.max(1, Math.ceil(SORTED_CALL_LOG.length / CALL_LOG_PAGE_SIZE));
+  const visibleCallLog = SORTED_CALL_LOG.slice(
     callPage * CALL_LOG_PAGE_SIZE,
     callPage * CALL_LOG_PAGE_SIZE + CALL_LOG_PAGE_SIZE,
   );
@@ -1193,18 +1244,19 @@ export function TeacherDashboardPage() {
         role="teacher"
         avatarSrc={teacherAvatar.icon}
         avatarAlt={teacherAvatar.label}
-        notificationCount={CALL_LOG.length}
+        notificationCount={unreadRecentCount}
+        onNotificationClick={() => setBellSeen(true)}
         notificationPanel={(close) => (
           <>
             <BellHeader>
               <BellTitle>🔔 호출 알림</BellTitle>
               <BellPeriod>최근 14일</BellPeriod>
             </BellHeader>
-            {CALL_LOG.length === 0 ? (
+            {RECENT_CALL_LOG.length === 0 ? (
               <EmptyRow>최근 14일간 호출이 없어요.</EmptyRow>
             ) : (
               <BellList>
-                {CALL_LOG.slice(0, 6).map((entry) => {
+                {RECENT_CALL_LOG.slice(0, 6).map((entry) => {
                   const avatar = findAvatar(entry.avatarId);
                   return (
                     <BellRow key={entry.id}>
@@ -1256,7 +1308,6 @@ export function TeacherDashboardPage() {
               <NameBlock>
                 <ProfileName>{teacherName}</ProfileName>
                 <ProfileLine>봄초등학교 · 4학년 2반 담임</ProfileLine>
-                <ProfileSubLine>국어 · 토론 지도 3년차</ProfileSubLine>
               </NameBlock>
               <GearWrapper ref={gearRef}>
                 <GearButton
@@ -1295,33 +1346,41 @@ export function TeacherDashboardPage() {
 
             <SectionHeaderRow>
               <SectionTitle>호출 기록</SectionTitle>
-              <SectionMeta>지금까지 총 {CALL_LOG.length}건</SectionMeta>
             </SectionHeaderRow>
             <CallLogDescription>
-              학생이 토론 중 선생님을 호출한 기록이 모두 남아있어요.
+              <div>지금까지 총 {SORTED_CALL_LOG.length}건</div>
             </CallLogDescription>
             <CallListCard size="sm">
               <CallListBody>
                 {visibleCallLog.length === 0 ? (
                   <EmptyRow>아직 호출 기록이 없어요.</EmptyRow>
                 ) : (
-                  visibleCallLog.map((entry) => {
-                    const avatar = findAvatar(entry.avatarId);
-                    return (
-                      <CallRow key={entry.id}>
-                        <CallAvatar>
-                          <AvatarImg src={avatar.icon} alt={avatar.label} />
-                        </CallAvatar>
-                        <CallBody>
-                          <CallSender>
-                            {entry.sender} <CallReason>· {entry.reason}</CallReason>
-                          </CallSender>
-                          <CallRoom>{entry.room}</CallRoom>
-                        </CallBody>
-                        <CallTime>{entry.rel}</CallTime>
-                      </CallRow>
-                    );
-                  })
+                  <>
+                    {visibleCallLog.map((entry) => {
+                      const avatar = findAvatar(entry.avatarId);
+                      return (
+                        <CallRow key={entry.id}>
+                          <CallAvatar>
+                            <AvatarImg src={avatar.icon} alt={avatar.label} />
+                          </CallAvatar>
+                          <CallBody>
+                            <CallSender>
+                              {entry.sender} <CallReason>· {entry.reason}</CallReason>
+                            </CallSender>
+                            <CallRoom>{entry.room}</CallRoom>
+                          </CallBody>
+                          <CallTime>{entry.rel}</CallTime>
+                        </CallRow>
+                      );
+                    })}
+                    {Array.from({ length: CALL_LOG_PAGE_SIZE - visibleCallLog.length }).map(
+                      (_, i) => (
+                        <CallRow key={`empty-${i}`}>
+                          <div style={{ height: '38px' }} />
+                        </CallRow>
+                      ),
+                    )}
+                  </>
                 )}
               </CallListBody>
             </CallListCard>
@@ -1382,7 +1441,7 @@ export function TeacherDashboardPage() {
                   setSearch(e.target.value);
                   setStudentPage(0);
                 }}
-                placeholder="🔍 학생 이름 검색"
+                placeholder="학생 이름 검색"
               />
             </StudentsToolbar>
 
@@ -1404,27 +1463,36 @@ export function TeacherDashboardPage() {
                 {visibleStudents.length === 0 ? (
                   <EmptyRow>검색 결과가 없어요.</EmptyRow>
                 ) : (
-                  visibleStudents.map((student) => {
-                    const avatar = findAvatar(student.avatarId);
-                    return (
-                      <TableRow key={student.id}>
-                        <TableStudentName>
-                          <TableAvatar>
-                            <AvatarImg src={avatar.icon} alt={avatar.label} />
-                          </TableAvatar>
-                          <span>{student.name}</span>
-                        </TableStudentName>
-                        <span>{student.count}회</span>
-                        <span>{student.criteria.claim}</span>
-                        <span>{student.criteria.oppose}</span>
-                        <span>{student.criteria.role}</span>
-                        <span>{student.criteria.clarity}</span>
-                        <DetailLink onClick={() => setSelectedStudentId(student.id)}>
-                          상세 ›
-                        </DetailLink>
-                      </TableRow>
-                    );
-                  })
+                  <>
+                    {visibleStudents.map((student) => {
+                      const avatar = findAvatar(student.avatarId);
+                      return (
+                        <TableRow key={student.id}>
+                          <TableStudentName>
+                            <TableAvatar>
+                              <AvatarImg src={avatar.icon} alt={avatar.label} />
+                            </TableAvatar>
+                            <span>{student.name}</span>
+                          </TableStudentName>
+                          <span>{student.count}회</span>
+                          <span>{student.criteria.claim}</span>
+                          <span>{student.criteria.oppose}</span>
+                          <span>{student.criteria.role}</span>
+                          <span>{student.criteria.clarity}</span>
+                          <DetailLink onClick={() => setSelectedStudentId(student.id)}>
+                            상세 ›
+                          </DetailLink>
+                        </TableRow>
+                      );
+                    })}
+                    {Array.from({ length: STUDENTS_PAGE_SIZE - visibleStudents.length }).map(
+                      (_, i) => (
+                        <TableRow key={`empty-${i}`}>
+                          <div style={{ height: '32px' }} />
+                        </TableRow>
+                      ),
+                    )}
+                  </>
                 )}
               </TableBody>
             </TableCard>
@@ -1467,7 +1535,9 @@ export function TeacherDashboardPage() {
         {activeTab === 'students' && selectedStudent && (
           <>
             <SectionHeaderRow>
-              <SectionTitle>학생 상세</SectionTitle>
+              <BackButton type="button" onClick={() => setSelectedStudentId(null)}>
+                ‹ 목록
+              </BackButton>
             </SectionHeaderRow>
 
             <DetailCard size="lg">
@@ -1524,16 +1594,30 @@ export function TeacherDashboardPage() {
 
               <DebateSidebar>
                 <SidebarLabel>참여한 토론</SidebarLabel>
-                {selectedStudent.debates.map((debate) => (
-                  <DebateItem key={debate.title + debate.meta} size="sm">
-                    <DebateIcon>{debate.icon}</DebateIcon>
-                    <DebateInfo>
-                      <DebateTitle>{debate.title}</DebateTitle>
-                      <DebateMeta>{debate.meta}</DebateMeta>
-                    </DebateInfo>
-                    <DebateLink>결과 ›</DebateLink>
-                  </DebateItem>
-                ))}
+                {selectedStudent.debates.map((debate) => {
+                  const debateId = DEBATE_TITLE_TO_ID[debate.title];
+                  const handleDebateClick = debateId
+                    ? () =>
+                        navigate(
+                          `/teacher/mypage/result/${debateId}?studentName=${encodeURIComponent(selectedStudent.name)}&studentAvatarId=${selectedStudent.avatarId}&teacherAvatarId=${teacherAvatarId}`,
+                        )
+                    : undefined;
+                  return (
+                    <DebateItem
+                      key={debate.title + debate.meta}
+                      size="sm"
+                      onClick={handleDebateClick}
+                      style={{ cursor: debateId ? 'pointer' : 'default' }}
+                    >
+                      <DebateIcon>{debate.icon}</DebateIcon>
+                      <DebateInfo>
+                        <DebateTitle>{debate.title}</DebateTitle>
+                        <DebateMeta>{debate.meta}</DebateMeta>
+                      </DebateInfo>
+                      <DebateLink>{debateId ? '결과 ›' : '준비중'}</DebateLink>
+                    </DebateItem>
+                  );
+                })}
               </DebateSidebar>
             </MainGrid>
           </>

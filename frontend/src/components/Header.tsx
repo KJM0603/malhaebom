@@ -210,6 +210,8 @@ export function Header({
     } else {
       onNotificationClick?.();
     }
+    // 패널 유무와 무관하게 클릭 콜백 호출 (읽음 처리 등 외부에서 활용)
+    if (notificationPanel) onNotificationClick?.();
   };
 
   return (
