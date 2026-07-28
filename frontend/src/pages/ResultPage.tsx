@@ -254,6 +254,7 @@ const SectionTitle = styled.div`
   font-family: ${({ theme }) => theme.fonts.heading};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
   font-size: ${({ theme }) => theme.fontSizes.lg};
+  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
 `;
 
 const SectionSubtitle = styled.div`
@@ -270,6 +271,14 @@ const VisibilityTag = styled.span`
   padding: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.sm};
 `;
 
+const PlainSectionHeaderRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.md};
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
 const PlainSectionTitle = styled.div`
   font-family: ${({ theme }) => theme.fonts.heading};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
@@ -280,7 +289,6 @@ const PlainSectionTitle = styled.div`
 const PlainSectionSubtitle = styled.div`
   font-size: ${({ theme }) => theme.fontSizes.xs};
   color: ${({ theme }) => theme.colors.textMuted};
-  margin-bottom: ${({ theme }) => theme.spacing.md};
 `;
 
 const EvalCard = styled(Card)`
@@ -380,8 +388,8 @@ const EvalNoteStack = styled.div`
 `;
 
 const TranscriptButton = styled(Button)`
-  width: 100%;
-  margin-top: ${({ theme }) => theme.spacing.md};
+  flex-shrink: 0;
+  white-space: nowrap;
 `;
 
 const TranscriptHeader = styled.div`
@@ -648,8 +656,19 @@ export function ResultPage() {
           </Column>
 
           <Column>
-            <PlainSectionTitle>팀별 결과</PlainSectionTitle>
-            <PlainSectionSubtitle>그룹 친구들 모두 공개</PlainSectionSubtitle>
+            <PlainSectionHeaderRow>
+              <div>
+                <PlainSectionTitle>팀별 결과</PlainSectionTitle>
+                <PlainSectionSubtitle>그룹 친구들 모두 공개</PlainSectionSubtitle>
+              </div>
+              <TranscriptButton
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsTranscriptOpen(true)}
+              >
+                토론 내역 다시보기
+              </TranscriptButton>
+            </PlainSectionHeaderRow>
 
             {teamEvalSide.map((item) => (
               <EvalCard key={item.name} size="sm">
@@ -678,10 +697,6 @@ export function ResultPage() {
                 </EvalNoteStack>
               </EvalCard>
             ))}
-
-            <TranscriptButton variant="outline" onClick={() => setIsTranscriptOpen(true)}>
-              토론 내역 다시보기
-            </TranscriptButton>
           </Column>
         </MainGrid>
       </Content>
