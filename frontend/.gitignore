@@ -22,4 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
 !Dockerfile.local
+
+# Prototype (design reference, not part of the app)
+/prototype/
+

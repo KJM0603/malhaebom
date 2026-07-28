@@ -8,6 +8,7 @@ import { Modal } from './components/Modal';
 import { Input } from './components/Input';
 import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
+import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
 import { MyPage } from './pages/MyPage';
 import { ResultPage } from './pages/ResultPage';
 import { TeacherDashboardPage } from './pages/TeacherDashboardPage';
@@ -263,6 +264,7 @@ function App() {
       <Route path="/mypage" element={<MyPage />} />
       <Route path="/mypage/result/:discussionId" element={<ResultPage />} />
       <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
+      <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
     </Routes>
   );
 }

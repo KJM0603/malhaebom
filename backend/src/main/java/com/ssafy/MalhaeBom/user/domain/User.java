@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "users")
@@ -38,6 +39,9 @@ public class User {
   @Column(name = "refresh_token_expires_at")
   private LocalDateTime refreshTokenExpiresAt;
 
+  @Column(name = "withdrawn_at")
+  private LocalDateTime withdrawnAt;
+
   protected User() {}
 
   public User(Long id, Long kakaoId, String email) {
@@ -54,6 +58,20 @@ public class User {
     this.realName = realName;
     this.profileImageId = profileImageId;
     this.role = role;
+  }
+
+  public void updateProfileImage(Integer profileImageId) {
+    this.profileImageId = profileImageId;
+  }
+
+  public void withdraw(LocalDateTime withdrawnAt) {
+    this.withdrawnAt = Objects.requireNonNull(withdrawnAt);
+    this.refreshTokenHash = null;
+    this.refreshTokenExpiresAt = null;
+  }
+
+  public boolean isWithdrawn() {
+    return withdrawnAt != null;
   }
 
   public Long getId() {
@@ -86,5 +104,9 @@ public class User {
 
   public LocalDateTime getRefreshTokenExpiresAt() {
     return refreshTokenExpiresAt;
+  }
+
+  public LocalDateTime getWithdrawnAt() {
+    return withdrawnAt;
   }
 }

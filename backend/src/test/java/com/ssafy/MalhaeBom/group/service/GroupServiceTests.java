@@ -67,9 +67,9 @@ class GroupServiceTests {
     when(inviteCodeGenerator.generate()).thenReturn("AB12");
     when(learningGroupCreator.create(10L, "우리 반", "설명", "AB12")).thenReturn(savedGroup);
 
-    CreateGroupResponse response = groupService.create(new CreateGroupRequest("우리 반"));
+    CreateGroupResponse response = groupService.create(new CreateGroupRequest("우리 반", "설명"));
 
-    assertThat(response.groupCode()).matches("[A-Z0-9]{4}");
+    assertThat(response.inviteCode()).matches("[A-Z0-9]{4}");
     verify(learningGroupCreator).create(10L, "우리 반", "설명", "AB12");
   }
 
@@ -77,7 +77,7 @@ class GroupServiceTests {
   void studentCannotCreateGroup() {
     givenCurrentUser(20L, UserRole.ROLE_STUDENT);
 
-    assertThatThrownBy(() -> groupService.create(new CreateGroupRequest("우리 반")))
+    assertThatThrownBy(() -> groupService.create(new CreateGroupRequest("우리 반", null)))
         .isInstanceOf(BusinessException.class)
         .extracting(exception -> ((BusinessException) exception).errorCode())
         .isEqualTo(ErrorCode.FORBIDDEN);
@@ -92,9 +92,9 @@ class GroupServiceTests {
         .thenThrow(new InviteCodeCollisionException());
     when(learningGroupCreator.create(10L, "우리 반", null, "CD34")).thenReturn(savedGroup);
 
-    CreateGroupResponse response = groupService.create(new CreateGroupRequest("우리 반"));
+    CreateGroupResponse response = groupService.create(new CreateGroupRequest("우리 반", null));
 
-    assertThat(response.groupCode()).isEqualTo("CD34");
+    assertThat(response.inviteCode()).isEqualTo("CD34");
     verify(inviteCodeGenerator, org.mockito.Mockito.times(2)).generate();
   }
 
@@ -151,6 +151,19 @@ class GroupServiceTests {
         .isInstanceOf(BusinessException.class)
         .extracting(exception -> ((BusinessException) exception).errorCode())
         .isEqualTo(ErrorCode.FORBIDDEN);
+  }
+
+  @Test
+  void withdrawnUserCannotUseGroupService() {
+    User withdrawnUser = user(20L, UserRole.ROLE_STUDENT);
+    withdrawnUser.withdraw(java.time.LocalDateTime.of(2026, 7, 28, 15, 30));
+    when(currentUserIdProvider.currentUserId()).thenReturn(20L);
+    when(userRepository.findById(20L)).thenReturn(Optional.of(withdrawnUser));
+
+    assertThatThrownBy(() -> groupService.join(new JoinGroupRequest("AB12")))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.ACCOUNT_WITHDRAWN));
   }
 
   private void givenCurrentUser(Long userId, UserRole role) {
