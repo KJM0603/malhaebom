@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import styled, { css } from 'styled-components';
 
 export type HeaderRole = 'teacher' | 'student';
@@ -10,6 +11,8 @@ export interface HeaderProps {
   onForward?: () => void;
   notificationCount?: number;
   onNotificationClick?: () => void;
+  /** 제공하면 알림 버튼 클릭 시 gear 메뉴처럼 버튼 아래에 드롭다운으로 띄운다. `close`를 호출하면 닫힌다. */
+  notificationPanel?: (close: () => void) => ReactNode;
   avatarSrc?: string;
   avatarAlt?: string;
   onMyPageClick?: () => void;
@@ -90,6 +93,11 @@ const Actions = styled.div`
   gap: ${({ theme }) => theme.spacing.sm};
 `;
 
+const NotificationWrapper = styled.div`
+  position: relative;
+  flex-shrink: 0;
+`;
+
 const NotificationButton = styled.button`
   position: relative;
   display: flex;
@@ -108,6 +116,19 @@ const NotificationButton = styled.button`
   &:hover {
     background: ${({ theme }) => theme.colors.accentLight};
   }
+`;
+
+const NotificationDropdown = styled.div`
+  position: absolute;
+  top: calc(100% + ${({ theme }) => theme.spacing.sm});
+  right: 0;
+  width: 320px;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  background: ${({ theme }) => theme.colors.backwhite};
+  box-shadow: ${({ theme }) => theme.shadows.lg};
+  overflow: hidden;
+  z-index: ${({ theme }) => theme.zIndex.dropdown};
 `;
 
 const Badge = styled.span`
@@ -162,10 +183,35 @@ export function Header({
   onForward,
   notificationCount,
   onNotificationClick,
+  notificationPanel,
   avatarSrc,
   avatarAlt,
   onMyPageClick,
 }: HeaderProps) {
+  const [isBellOpen, setIsBellOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isBellOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(event.target as Node)) {
+        setIsBellOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isBellOpen]);
+
+  const handleBellClick = () => {
+    if (notificationPanel) {
+      setIsBellOpen((open) => !open);
+    } else {
+      onNotificationClick?.();
+    }
+  };
+
   return (
     <Bar>
       <Logo src="/logo.png" alt="말해봄" title="홈으로" onClick={onLogoClick} />
@@ -196,15 +242,23 @@ export function Header({
       <Title>{title}</Title>
       <Actions>
         {role === 'teacher' && (
-          <NotificationButton
-            type="button"
-            onClick={onNotificationClick}
-            title="호출 알림"
-            aria-label="호출 알림"
-          >
-            🔔
-            {!!notificationCount && <Badge>{notificationCount}</Badge>}
-          </NotificationButton>
+          <NotificationWrapper ref={bellRef}>
+            <NotificationButton
+              type="button"
+              onClick={handleBellClick}
+              title="호출 알림"
+              aria-label="호출 알림"
+              aria-expanded={isBellOpen}
+            >
+              🔔
+              {!!notificationCount && <Badge>{notificationCount}</Badge>}
+            </NotificationButton>
+            {isBellOpen && notificationPanel && (
+              <NotificationDropdown>
+                {notificationPanel(() => setIsBellOpen(false))}
+              </NotificationDropdown>
+            )}
+          </NotificationWrapper>
         )}
         <Avatar type="button" onClick={onMyPageClick} title="마이페이지" aria-label="마이페이지">
           {avatarSrc && <AvatarImg src={avatarSrc} alt={avatarAlt ?? ''} />}
