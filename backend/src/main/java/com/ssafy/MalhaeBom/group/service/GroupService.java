@@ -4,8 +4,9 @@ import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.group.dto.CreateGroupRequest;
-import com.ssafy.MalhaeBom.group.dto.GroupResponse;
+import com.ssafy.MalhaeBom.group.dto.CreateGroupResponse;
 import com.ssafy.MalhaeBom.group.dto.JoinGroupRequest;
+import com.ssafy.MalhaeBom.group.dto.JoinGroupResponse;
 import com.ssafy.MalhaeBom.group.exception.InviteCodeCollisionException;
 import com.ssafy.MalhaeBom.group.domain.GroupMember;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
@@ -48,7 +49,7 @@ public class GroupService {
         this.groupMemberRepository = groupMemberRepository;
     }
 
-    public GroupResponse create(CreateGroupRequest request) {
+    public CreateGroupResponse create(CreateGroupRequest request) {
         User currentUser = getCurrentUser();
         requireRole(currentUser, UserRole.ROLE_TEACHER);
 
@@ -57,9 +58,9 @@ public class GroupService {
                 LearningGroup group = learningGroupCreator.create(
                         currentUser.getId(),
                         request.groupName(),
-                        request.groupDescription(),
+                        "",
                         inviteCodeGenerator.generate());
-                return GroupResponse.from(group);
+                return CreateGroupResponse.from(group);
             } catch (InviteCodeCollisionException exception) {
                 // Generate another code in a new transaction.
             }
@@ -69,10 +70,10 @@ public class GroupService {
     }
 
     @Transactional
-    public GroupResponse join(JoinGroupRequest request) {
+    public JoinGroupResponse join(JoinGroupRequest request) {
         User currentUser = getCurrentUser();
         requireRole(currentUser, UserRole.ROLE_STUDENT);
-        String inviteCode = normalizeInviteCode(request.inviteCode());
+        String inviteCode = normalizeInviteCode(request.groupCode());
 
         LearningGroup group = learningGroupRepository.findByInviteCode(inviteCode)
                 .orElseThrow(() -> new BusinessException(ErrorCode.GROUP_NOT_FOUND));
@@ -83,7 +84,7 @@ public class GroupService {
             group.increaseMemberCount();
         }
 
-        return GroupResponse.from(group);
+        return JoinGroupResponse.from(group);
     }
 
     private User getCurrentUser() {

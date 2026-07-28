@@ -7,7 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
-import com.ssafy.MalhaeBom.group.dto.GroupResponse;
+import com.ssafy.MalhaeBom.group.dto.CreateGroupResponse;
+import com.ssafy.MalhaeBom.group.dto.JoinGroupResponse;
 import com.ssafy.MalhaeBom.group.service.GroupService;
 import com.ssafy.MalhaeBom.onboarding.service.OnboardingService;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,7 @@ class GroupControllerTests {
     @Test
     void createsGroupWithApiResponse() throws Exception {
         when(groupService.create(any())).thenReturn(
-                new GroupResponse(1L, "우리 반", "설명", "AB12", 0));
+                new CreateGroupResponse(1L, "우리 반", "AB12"));
 
         mockMvc.perform(post("/api/groups")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -66,7 +67,7 @@ class GroupControllerTests {
     @Test
     void joinsGroupWithApiResponse() throws Exception {
         when(groupService.join(any())).thenReturn(
-                new GroupResponse(1L, "우리 반", "설명", "AB12", 1));
+                new JoinGroupResponse(1L, "우리 반"));
 
         mockMvc.perform(post("/api/groups/join")
                         .contentType(MediaType.APPLICATION_JSON)

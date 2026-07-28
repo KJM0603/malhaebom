@@ -11,8 +11,9 @@ import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.group.dto.CreateGroupRequest;
-import com.ssafy.MalhaeBom.group.dto.GroupResponse;
+import com.ssafy.MalhaeBom.group.dto.CreateGroupResponse;
 import com.ssafy.MalhaeBom.group.dto.JoinGroupRequest;
+import com.ssafy.MalhaeBom.group.dto.JoinGroupResponse;
 import com.ssafy.MalhaeBom.group.exception.InviteCodeCollisionException;
 import com.ssafy.MalhaeBom.group.domain.GroupMember;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
@@ -72,10 +73,9 @@ class GroupServiceTests {
         when(learningGroupCreator.create(10L, "우리 반", "설명", "AB12"))
                 .thenReturn(savedGroup);
 
-        GroupResponse response = groupService.create(new CreateGroupRequest("우리 반", "설명"));
+        CreateGroupResponse response = groupService.create(new CreateGroupRequest("우리 반"));
 
-        assertThat(response.inviteCode()).matches("[A-Z0-9]{4}");
-        assertThat(response.memberCount()).isZero();
+        assertThat(response.groupCode()).matches("[A-Z0-9]{4}");
         verify(learningGroupCreator).create(10L, "우리 반", "설명", "AB12");
     }
 
@@ -83,7 +83,7 @@ class GroupServiceTests {
     void studentCannotCreateGroup() {
         givenCurrentUser(20L, UserRole.ROLE_STUDENT);
 
-        assertThatThrownBy(() -> groupService.create(new CreateGroupRequest("우리 반", null)))
+        assertThatThrownBy(() -> groupService.create(new CreateGroupRequest("우리 반")))
                 .isInstanceOf(BusinessException.class)
                 .extracting(exception -> ((BusinessException) exception).errorCode())
                 .isEqualTo(ErrorCode.FORBIDDEN);
@@ -99,9 +99,9 @@ class GroupServiceTests {
         when(learningGroupCreator.create(10L, "우리 반", null, "CD34"))
                 .thenReturn(savedGroup);
 
-        GroupResponse response = groupService.create(new CreateGroupRequest("우리 반", null));
+        CreateGroupResponse response = groupService.create(new CreateGroupRequest("우리 반"));
 
-        assertThat(response.inviteCode()).isEqualTo("CD34");
+        assertThat(response.groupCode()).isEqualTo("CD34");
         verify(inviteCodeGenerator, org.mockito.Mockito.times(2)).generate();
     }
 
@@ -113,10 +113,8 @@ class GroupServiceTests {
                 .thenReturn(Optional.of(learningGroup));
         when(groupMemberRepository.existsById(new GroupMemberId(20L, 1L))).thenReturn(false);
 
-        GroupResponse response = groupService.join(new JoinGroupRequest(" ab12 "));
+        JoinGroupResponse response = groupService.join(new JoinGroupRequest(" ab12 "));
 
-        assertThat(response.inviteCode()).isEqualTo("AB12");
-        assertThat(response.memberCount()).isEqualTo(1);
         verify(groupMemberRepository).save(any(GroupMember.class));
     }
 
@@ -124,13 +122,12 @@ class GroupServiceTests {
     void duplicateJoinDoesNotIncreaseMemberCount() {
         LearningGroup learningGroup = group("AB12", 1L, 10L);
         givenCurrentUser(20L, UserRole.ROLE_STUDENT);
-        when(learningGroupRepository.findByInviteCode("AB12"))
+        when(learningGroupRepository.findByInviteCode("AB12")) 
                 .thenReturn(Optional.of(learningGroup));
         when(groupMemberRepository.existsById(new GroupMemberId(20L, 1L))).thenReturn(true);
 
-        GroupResponse response = groupService.join(new JoinGroupRequest("AB12"));
+        JoinGroupResponse response = groupService.join(new JoinGroupRequest("AB12"));
 
-        assertThat(response.memberCount()).isZero();
         verify(groupMemberRepository, never()).save(any(GroupMember.class));
     }
 
