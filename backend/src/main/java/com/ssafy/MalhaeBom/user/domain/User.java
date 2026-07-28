@@ -6,6 +6,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "users")
@@ -30,6 +31,12 @@ public class User {
 
     @Column(name = "profile_image_id")
     private Integer profileImageId;
+
+    @Column(name = "refresh_token_hash")
+    private String refreshTokenHash;
+
+    @Column(name = "refresh_token_expires_at")
+    private LocalDateTime refreshTokenExpiresAt;
 
     protected User() {}
 
@@ -65,5 +72,21 @@ public class User {
 
     public Integer getProfileImageId() {
         return profileImageId;
+    }
+
+    public Long getKakaoId() {
+        return kakaoId;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getRefreshTokenHash() {
+        return refreshTokenHash;
+    }
+
+    public LocalDateTime getRefreshTokenExpiresAt() {
+        return refreshTokenExpiresAt;
     }
 }

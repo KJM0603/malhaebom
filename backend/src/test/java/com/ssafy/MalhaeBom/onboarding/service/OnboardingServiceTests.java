@@ -8,9 +8,11 @@ import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.onboarding.domain.TeacherInviteCode;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRequest;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRole;
+import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusRole;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusResponse;
 import com.ssafy.MalhaeBom.onboarding.repository.TeacherInviteCodeRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
+import com.ssafy.MalhaeBom.user.domain.UserRole;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +44,7 @@ class OnboardingServiceTests {
         assertThat(response.completed()).isTrue();
         assertThat(response.realName()).isEqualTo("홍길동");
         assertThat(response.profileImageId()).isEqualTo(3);
-        assertThat(response.role()).isEqualTo(OnboardingRole.STUDENT);
+        assertThat(response.role()).isEqualTo(OnboardingStatusRole.STUDENT);
     }
 
     @Test
@@ -54,7 +56,7 @@ class OnboardingServiceTests {
         OnboardingStatusResponse response = onboardingService.complete(
                 TEST_USER_ID, new OnboardingRequest("김교사", 8, OnboardingRole.TEACHER, "TST01"));
 
-        assertThat(response.role()).isEqualTo(OnboardingRole.TEACHER);
+        assertThat(response.role()).isEqualTo(OnboardingStatusRole.TEACHER);
         assertThat(teacherInviteCodeRepository.findById(code.getId()).orElseThrow().getUsedCount())
                 .isEqualTo(1);
     }
@@ -100,5 +102,16 @@ class OnboardingServiceTests {
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.errorCode())
                                 .isEqualTo(ErrorCode.ONBOARDING_ALREADY_COMPLETED));
+    }
+
+    @Test
+    void adminRoleIsReturnedOnlyByStatusResponse() {
+        User admin = userRepository.findById(TEST_USER_ID).orElseThrow();
+        admin.completeOnboarding("관리자", 1, UserRole.ROLE_ADMIN);
+
+        OnboardingStatusResponse response = onboardingService.getStatus(TEST_USER_ID);
+
+        assertThat(response.completed()).isTrue();
+        assertThat(response.role()).isEqualTo(OnboardingStatusRole.ADMIN);
     }
 }

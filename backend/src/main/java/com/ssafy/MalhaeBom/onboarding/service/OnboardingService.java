@@ -6,6 +6,7 @@ import com.ssafy.MalhaeBom.onboarding.domain.TeacherInviteCode;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRequest;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRole;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusResponse;
+import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusRole;
 import com.ssafy.MalhaeBom.onboarding.repository.TeacherInviteCodeRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
@@ -83,9 +84,10 @@ public class OnboardingService {
     }
 
     private OnboardingStatusResponse toStatus(User user) {
-        OnboardingRole role = switch (user.getRole()) {
-            case ROLE_STUDENT -> OnboardingRole.STUDENT;
-            case ROLE_TEACHER -> OnboardingRole.TEACHER;
+        OnboardingStatusRole role = switch (user.getRole()) {
+            case ROLE_STUDENT -> OnboardingStatusRole.STUDENT;
+            case ROLE_TEACHER -> OnboardingStatusRole.TEACHER;
+            case ROLE_ADMIN -> OnboardingStatusRole.ADMIN;
             case ROLE_NO_INFO -> null;
         };
         return new OnboardingStatusResponse(

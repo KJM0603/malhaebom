@@ -4,4 +4,4 @@ public record OnboardingStatusResponse(
         boolean completed,
         String realName,
         Integer profileImageId,
-        OnboardingRole role) {}
+        OnboardingStatusRole role) {}
