@@ -1,0 +1,908 @@
+import { useMemo, useState } from 'react';
+import styled, { css } from 'styled-components';
+import { AppHeader } from '../components/AppHeader';
+import { Button } from '../components/Button';
+import { Card } from '../components/Card';
+import { StatusBadge } from '../components/StatusBadge';
+import { AVATARS } from '../constants/avatars';
+import { useCurrentUser } from '../hooks/useCurrentUser';
+
+type TeamSide = 'pro' | 'con';
+
+interface LobbyParticipant {
+  id: string;
+  name: string;
+  avatarId: string;
+  status: 'ready' | 'waiting';
+}
+
+interface DebateRoleSlot {
+  id: string;
+  side: TeamSide;
+  order: number;
+  title: string;
+  description: string;
+  seconds: number;
+  assignedUserId?: string;
+}
+
+const MOCK_PARTICIPANTS: LobbyParticipant[] = [
+  { id: 'u1', name: '최유나', avatarId: 'panda', status: 'waiting' },
+  { id: 'u2', name: '김민준', avatarId: 'fox', status: 'ready' },
+  { id: 'u3', name: '이서연', avatarId: 'cat', status: 'waiting' },
+  { id: 'u4', name: '박지호', avatarId: 'rabbit', status: 'ready' },
+  { id: 'u5', name: '정하윤', avatarId: 'dog', status: 'waiting' },
+  { id: 'u6', name: '문하람', avatarId: 'hamster', status: 'waiting' },
+];
+
+const MOCK_SPECTATORS: LobbyParticipant[] = [
+  { id: 's1', name: '오지훈 선생님', avatarId: 'tiger', status: 'ready' },
+  { id: 's2', name: '서준우', avatarId: 'wolf', status: 'waiting' },
+  { id: 's3', name: '한지우', avatarId: 'rabbit', status: 'waiting' },
+  { id: 's4', name: '강태오', avatarId: 'panda', status: 'waiting' },
+  { id: 's5', name: '윤서안', avatarId: 'dog', status: 'waiting' },
+];
+
+const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
+  {
+    id: 'pro-opening',
+    side: 'pro',
+    order: 1,
+    title: '찬성 입론',
+    description: '입장과 핵심 근거를 먼저 제시해요',
+    seconds: 120,
+    assignedUserId: 'u2',
+  },
+  {
+    id: 'con-opening',
+    side: 'con',
+    order: 2,
+    title: '반대 입론',
+    description: '반대 입장과 기준을 분명히 말해요',
+    seconds: 120,
+    assignedUserId: 'u4',
+  },
+  {
+    id: 'pro-rebuttal',
+    side: 'pro',
+    order: 3,
+    title: '찬성 반론',
+    description: '반대 근거의 약한 부분을 짚어요',
+    seconds: 90,
+  },
+  {
+    id: 'con-rebuttal',
+    side: 'con',
+    order: 4,
+    title: '반대 반론',
+    description: '찬성 근거를 반박하고 대안을 말해요',
+    seconds: 90,
+  },
+  {
+    id: 'pro-final',
+    side: 'pro',
+    order: 5,
+    title: '찬성 2차 반론',
+    description: '앞선 논박과 예외 쟁점을 검토해요',
+    seconds: 120,
+  },
+  {
+    id: 'con-final',
+    side: 'con',
+    order: 6,
+    title: '반대 2차 반론',
+    description: '남은 쟁점과 전제를 다시 짚어요',
+    seconds: 120,
+  },
+  {
+    id: 'pro-closing',
+    side: 'pro',
+    order: 8,
+    title: '찬성 최종 발언',
+    description: '핵심 반론 답변과 최종 결론을 말해요',
+    seconds: 120,
+  },
+  {
+    id: 'con-closing',
+    side: 'con',
+    order: 7,
+    title: '반대 최종 발언',
+    description: '마지막 반박과 결론을 전달해요',
+    seconds: 120,
+  },
+];
+
+const MOCK_CHAT_MESSAGES = [
+  { id: 'c1', who: '오지훈 선생님', text: '역할을 고른 뒤 준비 버튼을 눌러 주세요.' },
+  { id: 'c2', who: '김민준', text: '저는 찬성 입론 맡을게요.' },
+  { id: 'c3', who: '박지호', text: '반대 입론 선택했습니다!' },
+];
+
+const ROOM_INFO = {
+  title: '일회용품 금지 토론',
+  topic: '교실에서 일회용품 사용을 금지해야 한다',
+  formatName: '칼 포퍼 토론',
+  participantLimit: 8,
+};
+
+const Page = styled.div`
+  min-height: 100svh;
+  background: #fbf6ec;
+  padding-bottom: 84px;
+`;
+
+const RoomHeader = styled.section`
+  border-bottom: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  background: ${({ theme }) => theme.colors.backwhite};
+`;
+
+const RoomHeaderInner = styled.div`
+  width: calc(100% - 48px);
+  margin: 0 auto;
+  padding: ${({ theme }) => theme.spacing.lg} 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.lg};
+
+  @media (max-width: 760px) {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+`;
+
+const RoomTitleGroup = styled.div`
+  min-width: 0;
+`;
+
+const RoomTitle = styled.h1`
+  margin: 0 0 ${({ theme }) => theme.spacing.xs};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes['2xl']};
+`;
+
+const RoomMeta = styled.p`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
+const HeaderChips = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+const Chip = styled.span<{ $tone?: 'green' | 'orange' }>`
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  background: ${({ theme }) => theme.colors.surface};
+
+  ${({ $tone, theme }) =>
+    $tone === 'green' &&
+    css`
+      color: ${theme.colors.secondaryPressed};
+      background: ${theme.colors.secondaryLight};
+    `}
+
+  ${({ $tone, theme }) =>
+    $tone === 'orange' &&
+    css`
+      color: ${theme.colors.accentHover};
+      background: ${theme.colors.primaryLight};
+    `}
+`;
+
+const Main = styled.main`
+  width: calc(100% - 48px);
+  margin: 0 auto;
+  padding: ${({ theme }) => theme.spacing.xl} 0;
+  height: calc(100svh - 254px);
+  min-height: 520px;
+  display: grid;
+  grid-template-columns: 230px minmax(720px, 1fr) 340px;
+  gap: ${({ theme }) => theme.spacing.lg};
+  align-items: stretch;
+  overflow: hidden;
+
+  @media (max-width: 1040px) {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  @media (max-width: 760px) {
+    height: auto;
+    min-height: 0;
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+`;
+
+const SideStack = styled.aside`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+  min-height: 0;
+`;
+
+const Panel = styled(Card)`
+  background: #fffbf3;
+`;
+
+const PeoplePanel = styled(Panel)`
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+`;
+
+const PanelTitleRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.sm};
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
+const PanelTitle = styled.h2`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+`;
+
+const CountText = styled.span`
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+`;
+
+const PersonList = styled.div`
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.sm};
+  overflow-y: auto;
+  padding-right: ${({ theme }) => theme.spacing['2xs']};
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.surface};
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid ${({ theme }) => theme.colors.surface};
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.borderStrong};
+  }
+`;
+
+const PersonRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+  min-width: 0;
+  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.sm};
+  background: ${({ theme }) => theme.colors.backwhite};
+`;
+
+const PersonAvatar = styled.img`
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: ${({ theme }) => theme.radii.full};
+  object-fit: cover;
+`;
+
+const PersonName = styled.span`
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const ReadyMark = styled.span<{ $ready: boolean }>`
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 3px 7px;
+  color: ${({ $ready, theme }) =>
+    $ready ? theme.colors.secondaryPressed : theme.colors.textMuted};
+  background: ${({ $ready, theme }) =>
+    $ready ? theme.colors.secondaryLight : theme.colors.surfaceMuted};
+  font-size: 11px;
+  white-space: nowrap;
+`;
+
+const RoleArea = styled.section`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  background: rgba(255, 251, 243, 0.72);
+  padding: ${({ theme }) => theme.spacing.md};
+  overflow: hidden;
+`;
+
+const TeamHeaderGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: ${({ theme }) => theme.spacing.md};
+
+  @media (max-width: 760px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const TeamHeading = styled.div<{ $side: TeamSide; $disabled: boolean }>`
+  border: 1px solid
+    ${({ $side, theme }) => ($side === 'pro' ? theme.colors.secondary : theme.colors.accent)};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing.md};
+  background: ${({ $side, theme }) =>
+    $side === 'pro' ? theme.colors.secondaryLight : theme.colors.accentLight};
+  color: ${({ $side, theme }) =>
+    $side === 'pro' ? theme.colors.secondaryPressed : theme.colors.accentHover};
+  text-align: center;
+  opacity: ${({ $disabled }) => ($disabled ? 0.45 : 1)};
+`;
+
+const TeamTitle = styled.h2`
+  margin: 0 0 ${({ theme }) => theme.spacing['2xs']};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+`;
+
+const TeamHint = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+`;
+
+const RoleRows = styled.div`
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+  overflow-y: auto;
+  padding-right: ${({ theme }) => theme.spacing.xs};
+
+  &::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  &::-webkit-scrollbar-track {
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.surface};
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid ${({ theme }) => theme.colors.surface};
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.borderStrong};
+  }
+
+  @media (max-width: 760px) {
+    max-height: 540px;
+  }
+`;
+
+const RolePair = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: ${({ theme }) => theme.spacing.md};
+
+  @media (max-width: 760px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const RoleButton = styled.button<{
+  $side: TeamSide;
+  $selected: boolean;
+  $occupied: boolean;
+}>`
+  min-height: 78px;
+  display: grid;
+  grid-template-columns: 34px 38px minmax(0, 1fr);
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.md};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  border: 2px solid ${({ theme }) => theme.colors.borderMuted};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  background: ${({ theme }) => theme.colors.backwhite};
+  color: ${({ theme }) => theme.colors.text};
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background ${({ theme }) => theme.transitions.fast},
+    border-color ${({ theme }) => theme.transitions.fast},
+    box-shadow ${({ theme }) => theme.transitions.fast},
+    opacity ${({ theme }) => theme.transitions.fast};
+
+  &:hover:not(:disabled) {
+    box-shadow: ${({ theme }) => theme.shadows.sm};
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: ${({ $occupied, theme }) => ($occupied ? 1 : theme.opacity.disabled)};
+  }
+
+  ${({ $side, $selected, theme }) =>
+    $selected &&
+    css`
+      border-color: ${$side === 'pro' ? theme.colors.secondary : theme.colors.primary};
+      background: ${$side === 'pro' ? theme.colors.secondaryLight : theme.colors.dangerLight};
+      box-shadow: ${theme.shadows.sm};
+    `}
+
+  ${({ $side, $occupied, theme }) =>
+    $occupied &&
+    css`
+      border-color: ${$side === 'pro' ? theme.colors.secondary : theme.colors.accent};
+      background: ${theme.colors.backwhite};
+    `}
+`;
+
+const OrderBadge = styled.span<{ $side: TeamSide; $selected: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  color: ${({ $selected, theme }) => ($selected ? theme.colors.white : theme.colors.textMuted)};
+  background: ${({ $side, $selected, theme }) => {
+    if ($selected) {
+      return $side === 'pro' ? theme.colors.secondary : theme.colors.primary;
+    }
+    return theme.colors.surfaceMuted;
+  }};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+`;
+
+const RoleContent = styled.div`
+  min-width: 0;
+`;
+
+const RoleAvatarSlot = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+`;
+
+const RoleAvatar = styled.img`
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: ${({ theme }) => theme.radii.full};
+  object-fit: cover;
+  background: ${({ theme }) => theme.colors.surfaceMuted};
+`;
+
+const AssigneeName = styled.div`
+  overflow: hidden;
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const RoleName = styled.div`
+  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+`;
+
+const RoleDescription = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing.xs};
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.tight};
+`;
+
+const RoleFooter = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.xs};
+`;
+
+const MiniBadge = styled.span<{ $selected?: boolean }>`
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 4px 8px;
+  color: ${({ $selected, theme }) =>
+    $selected ? theme.colors.secondaryPressed : theme.colors.textMuted};
+  background: ${({ $selected, theme }) =>
+    $selected ? theme.colors.secondaryLight : theme.colors.surfaceMuted};
+  font-size: 11px;
+`;
+
+const ChatPanel = styled(Panel)`
+  @media (max-width: 1040px) {
+    grid-column: 1 / -1;
+  }
+`;
+
+const ChatList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+const ChatBubble = styled.div`
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  background: ${({ theme }) => theme.colors.backwhite};
+`;
+
+const ChatWho = styled.div`
+  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
+  color: ${({ theme }) => theme.colors.textSubtle};
+  font-size: 11px;
+`;
+
+const ChatText = styled.div`
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
+const FooterBar = styled.section`
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: ${({ theme }) => theme.zIndex.sticky};
+  min-height: 84px;
+  border-top: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  background: ${({ theme }) => theme.colors.backwhite};
+`;
+
+const FooterInner = styled.div`
+  width: calc(100% - 48px);
+  margin: 0 auto;
+  min-height: 83px;
+  padding: ${({ theme }) => theme.spacing.md} 0;
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.md};
+
+  @media (max-width: 760px) {
+    align-items: stretch;
+    flex-direction: column;
+  }
+`;
+
+const DeviceStatusGroup = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+
+  @media (max-width: 760px) {
+    flex-wrap: wrap;
+  }
+`;
+
+const FooterStatus = styled.div`
+  flex: 1;
+  min-width: 0;
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
+const ActionGroup = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing.sm};
+
+  @media (max-width: 760px) {
+    flex-direction: column;
+  }
+`;
+
+function getAvatarSrc(avatarId: string) {
+  return AVATARS.find((avatar) => avatar.id === avatarId)?.icon ?? AVATARS[0].icon;
+}
+
+function formatSeconds(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest === 0 ? `${minutes}분` : `${minutes}분 ${rest}초`;
+}
+
+function sideLabel(side: TeamSide) {
+  return side === 'pro' ? '찬성팀' : '반대팀';
+}
+
+function sideEmoji(side: TeamSide) {
+  return side === 'pro' ? '👍' : '👎';
+}
+
+export function DiscussionLobbyPage() {
+  const { user } = useCurrentUser();
+  const currentUserId = user.id;
+  const participants = MOCK_PARTICIPANTS.map((participant) =>
+    participant.id === currentUserId
+      ? { ...participant, name: user.name, avatarId: user.avatarId }
+      : participant,
+  );
+  const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
+
+  const selectedSlots = useMemo(
+    () => MOCK_ROLE_SLOTS.filter((slot) => selectedRoleIds.includes(slot.id)),
+    [selectedRoleIds],
+  );
+  const selectedSide = selectedSlots[0]?.side;
+  const selectedTeamLabel = selectedSide ? sideLabel(selectedSide) : undefined;
+  const selectedSummary =
+    selectedSlots.length > 0
+      ? `${selectedTeamLabel} ${selectedSlots.map((slot) => slot.title).join(', ')} 선택됨`
+      : '아직 선택한 역할이 없어요. 한 팀의 역할을 골라 주세요.';
+  const assignedCount =
+    MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId).length + selectedRoleIds.length;
+
+  const participantRoleByUserId = useMemo(() => {
+    const map = new Map<string, DebateRoleSlot[]>();
+
+    MOCK_ROLE_SLOTS.forEach((slot) => {
+      const assignedUserId = selectedRoleIds.includes(slot.id)
+        ? currentUserId
+        : slot.assignedUserId;
+      if (!assignedUserId) {
+        return;
+      }
+      map.set(assignedUserId, [...(map.get(assignedUserId) ?? []), slot]);
+    });
+
+    return map;
+  }, [currentUserId, selectedRoleIds]);
+
+  const participantById = useMemo(
+    () => new Map(participants.map((participant) => [participant.id, participant])),
+    [participants],
+  );
+
+  const handleRoleClick = (slot: DebateRoleSlot) => {
+    const occupiedByOther = !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
+    const lockedByOppositeTeam = !!selectedSide && selectedSide !== slot.side;
+
+    if (occupiedByOther || lockedByOppositeTeam) {
+      return;
+    }
+
+    setReady(false);
+    setSelectedRoleIds((prev) =>
+      prev.includes(slot.id) ? prev.filter((roleId) => roleId !== slot.id) : [...prev, slot.id],
+    );
+  };
+
+  const resetRoles = () => {
+    setReady(false);
+    setSelectedRoleIds([]);
+  };
+
+  const roleRows = [];
+  for (let i = 0; i < MOCK_ROLE_SLOTS.length; i += 2) {
+    roleRows.push(MOCK_ROLE_SLOTS.slice(i, i + 2));
+  }
+
+  return (
+    <Page>
+      <AppHeader
+        title="토론 대기방"
+        role="student"
+        avatarSrc={getAvatarSrc(user.avatarId)}
+        avatarAlt={user.name}
+      />
+
+      <RoomHeader>
+        <RoomHeaderInner>
+          <RoomTitleGroup>
+            <RoomTitle>{ROOM_INFO.title}</RoomTitle>
+            <RoomMeta>
+              {ROOM_INFO.topic} · {ROOM_INFO.formatName}
+            </RoomMeta>
+          </RoomTitleGroup>
+          <HeaderChips>
+            <StatusBadge status="waiting" tone="solid" />
+            <Chip $tone="orange">
+              {assignedCount}/{ROOM_INFO.participantLimit} 역할 선택
+            </Chip>
+          </HeaderChips>
+        </RoomHeaderInner>
+      </RoomHeader>
+
+      <Main>
+        <SideStack>
+          <PeoplePanel size="md">
+            <PanelTitleRow>
+              <PanelTitle>참여자 목록</PanelTitle>
+              <CountText>{participants.length}명</CountText>
+            </PanelTitleRow>
+            <PersonList>
+              {participants.map((participant) => {
+                const participantRoles = participantRoleByUserId.get(participant.id) ?? [];
+                const tag =
+                  participantRoles.length > 0
+                    ? `${sideLabel(participantRoles[0].side)} ${participantRoles.length}`
+                    : participant.status === 'ready'
+                      ? '준비'
+                      : '대기';
+
+                return (
+                  <PersonRow key={participant.id}>
+                    <PersonAvatar src={getAvatarSrc(participant.avatarId)} alt="" />
+                    <PersonName>{participant.name}</PersonName>
+                    <ReadyMark
+                      $ready={participantRoles.length > 0 || participant.status === 'ready'}
+                    >
+                      {tag}
+                    </ReadyMark>
+                  </PersonRow>
+                );
+              })}
+            </PersonList>
+          </PeoplePanel>
+
+          <PeoplePanel size="md">
+            <PanelTitleRow>
+              <PanelTitle>관전자 목록</PanelTitle>
+              <CountText>{MOCK_SPECTATORS.length}명</CountText>
+            </PanelTitleRow>
+            <PersonList>
+              {MOCK_SPECTATORS.map((spectator) => (
+                <PersonRow key={spectator.id}>
+                  <PersonAvatar src={getAvatarSrc(spectator.avatarId)} alt="" />
+                  <PersonName>{spectator.name}</PersonName>
+                  <ReadyMark $ready={false}>관전</ReadyMark>
+                </PersonRow>
+              ))}
+            </PersonList>
+          </PeoplePanel>
+        </SideStack>
+
+        <RoleArea>
+          <TeamHeaderGrid>
+            {(['pro', 'con'] as TeamSide[]).map((side) => (
+              <TeamHeading
+                key={side}
+                $side={side}
+                $disabled={!!selectedSide && selectedSide !== side}
+              >
+                <TeamTitle>
+                  {sideEmoji(side)} {sideLabel(side)}
+                </TeamTitle>
+                <TeamHint>
+                  {selectedSide === side
+                    ? '이 팀 안에서 여러 발언 역할을 고를 수 있어요'
+                    : selectedSide
+                      ? '반대팀을 선택 중이라 잠시 비활성화됐어요'
+                      : '역할을 선택하면 다른팀 선택이 잠겨요'}
+                </TeamHint>
+              </TeamHeading>
+            ))}
+          </TeamHeaderGrid>
+
+          <RoleRows>
+            {roleRows.map((row) => (
+              <RolePair key={row.map((slot) => slot.id).join('-')}>
+                {row.map((slot) => {
+                  const selected = selectedRoleIds.includes(slot.id);
+                  const assignedUserId = selected ? currentUserId : slot.assignedUserId;
+                  const assignee = assignedUserId ? participantById.get(assignedUserId) : undefined;
+                  const assigneeLabel =
+                    assignedUserId === currentUserId ? '나' : (assignee?.name ?? '');
+                  const occupiedByOther =
+                    !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
+                  const disabled =
+                    occupiedByOther || (!!selectedSide && selectedSide !== slot.side);
+
+                  return (
+                    <RoleButton
+                      key={slot.id}
+                      type="button"
+                      $side={slot.side}
+                      $selected={selected}
+                      $occupied={!!assignee && !selected}
+                      disabled={disabled}
+                      aria-pressed={selected}
+                      onClick={() => handleRoleClick(slot)}
+                    >
+                      <OrderBadge $side={slot.side} $selected={selected}>
+                        {slot.order}
+                      </OrderBadge>
+                      <RoleAvatarSlot>
+                        {assignee && <RoleAvatar src={getAvatarSrc(assignee.avatarId)} alt="" />}
+                      </RoleAvatarSlot>
+                      <RoleContent>
+                        {assignee && <AssigneeName>{assigneeLabel}</AssigneeName>}
+                        <RoleName>{slot.title}</RoleName>
+                        <RoleDescription>{slot.description}</RoleDescription>
+                        <RoleFooter>
+                          <MiniBadge>{formatSeconds(slot.seconds)}</MiniBadge>
+                          {assignee ? (
+                            <MiniBadge $selected={selected}>
+                              {selected ? '클릭해 해제' : '참여 확정'}
+                            </MiniBadge>
+                          ) : null}
+                        </RoleFooter>
+                      </RoleContent>
+                    </RoleButton>
+                  );
+                })}
+              </RolePair>
+            ))}
+          </RoleRows>
+        </RoleArea>
+
+        <ChatPanel size="md">
+          <PanelTitleRow>
+            <PanelTitle>대기 메시지</PanelTitle>
+            <CountText>읽기 전용</CountText>
+          </PanelTitleRow>
+          <ChatList>
+            {MOCK_CHAT_MESSAGES.map((message) => (
+              <ChatBubble key={message.id}>
+                <ChatWho>{message.who}</ChatWho>
+                <ChatText>{message.text}</ChatText>
+              </ChatBubble>
+            ))}
+          </ChatList>
+        </ChatPanel>
+      </Main>
+
+      <FooterBar>
+        <FooterInner>
+          <DeviceStatusGroup>
+            <Chip $tone="green">카메라 OK</Chip>
+            <Chip $tone="green">마이크 OK</Chip>
+          </DeviceStatusGroup>
+          <FooterStatus>
+            {selectedSummary}
+            {ready && selectedRoleIds.length > 0 && ' · 준비 완료 상태예요.'}
+          </FooterStatus>
+          <ActionGroup>
+            {selectedRoleIds.length > 0 && (
+              <Button variant="outline" onClick={resetRoles}>
+                다시 선택하기
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              disabled={selectedRoleIds.length === 0}
+              onClick={() => setReady((prev) => !prev)}
+            >
+              {ready ? '준비 취소' : '준비 완료'}
+            </Button>
+          </ActionGroup>
+          {selectedRoleIds.length === 0}
+        </FooterInner>
+      </FooterBar>
+    </Page>
+  );
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { AppHeader } from './components/AppHeader';
 import { Button } from './components/Button';
@@ -9,6 +9,7 @@ import { Input } from './components/Input';
 import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
 import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
+import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
 import { MyPage } from './pages/MyPage';
 import { ResultPage } from './pages/ResultPage';
 import { TeacherDashboardPage } from './pages/TeacherDashboardPage';
@@ -139,6 +140,7 @@ const ModalBody = styled.p`
 `;
 
 function ComponentShowcase() {
+  const navigate = useNavigate();
   const [count, setCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -224,7 +226,11 @@ function ComponentShowcase() {
               <RoomTag>4/8</RoomTag>
               <RoomTag>관전 1</RoomTag>
             </RoomTags>
-            <Button variant="secondary" fullWidth>
+            <Button
+              variant="secondary"
+              fullWidth
+              onClick={() => navigate('/rooms/mock-room/lobby')}
+            >
               입장하기 →
             </Button>
           </RoomCard>
@@ -265,6 +271,7 @@ function App() {
       <Route path="/mypage/result/:discussionId" element={<ResultPage />} />
       <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
       <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
+      <Route path="/rooms/:roomId/lobby" element={<DiscussionLobbyPage />} />
     </Routes>
   );
 }

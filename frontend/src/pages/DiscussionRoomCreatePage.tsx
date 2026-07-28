@@ -1287,11 +1287,10 @@ export function DiscussionRoomCreatePage() {
               variant="primary"
               fullWidth
               onClick={() => {
-                setCreatedPayload(null);
-                setView('basic');
+                navigate('/rooms/mock-room/lobby');
               }}
             >
-              토론방 목록으로
+              대기방으로 이동하기
             </Button>
           </CompleteCard>
         </NarrowMain>
