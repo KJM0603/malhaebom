@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -351,6 +352,7 @@ const DeleteDescription = styled.div`
 `;
 
 export function MyPage() {
+  const navigate = useNavigate();
   const [studentAvatarIndex, setStudentAvatarIndex] = useState(1);
   const [isGearOpen, setIsGearOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -461,7 +463,11 @@ export function MyPage() {
           <DiscussionSidebar>
             <SidebarLabel>참여한 토론</SidebarLabel>
             {DISCUSSIONS.map((discussion) => (
-              <DiscussionItem key={discussion.id} size="sm" onClick={() => {}}>
+              <DiscussionItem
+                key={discussion.id}
+                size="sm"
+                onClick={() => navigate('/mypage/result')}
+              >
                 <DiscussionIcon>{discussion.icon}</DiscussionIcon>
                 <DiscussionInfo>
                   <DiscussionTitle>{discussion.title}</DiscussionTitle>
