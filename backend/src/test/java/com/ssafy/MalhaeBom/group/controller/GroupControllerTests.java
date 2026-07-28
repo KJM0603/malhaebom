@@ -65,7 +65,7 @@ class GroupControllerTests {
 
   @Test
   void joinsGroupWithApiResponse() throws Exception {
-    when(groupService.join(any())).thenReturn(new JoinGroupResponse(1L, "우리 반"));
+    when(groupService.join(any())).thenReturn(new JoinGroupResponse(1L, "우리 반", 1));
 
     mockMvc
         .perform(

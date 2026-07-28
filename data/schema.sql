@@ -11,6 +11,7 @@ CREATE TABLE users (
     real_name VARCHAR(255), email VARCHAR(255) NOT NULL,
     profile_image_id INTEGER, refresh_token_hash VARCHAR(255),
     refresh_token_expires_at TIMESTAMP(0),
+    withdrawn_at TIMESTAMP(0),
     CONSTRAINT pk_users PRIMARY KEY (user_id),
     CONSTRAINT uq_users_kakao_id UNIQUE (kakao_id)
 );
