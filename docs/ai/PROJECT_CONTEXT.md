@@ -26,11 +26,13 @@
 ## 현재 구현된 기능
 
 - `AI/main.py`: FastAPI 애플리케이션과 `/`, `/health` 엔드포인트
-- `backend`: Spring Boot 애플리케이션 엔트리포인트와 기본 context load 테스트
+- `backend`: Spring Boot 애플리케이션 엔트리포인트와 그룹·공통 계층 테스트
 - `backend`: 공통 API 응답 DTO, 전역 예외 처리, Swagger/OpenAPI와 환경변수 기반 실행 설정
+- `backend`: 교사 그룹 생성·학생 초대코드 가입 API와 그룹 저장 계층
+- `backend`: BE-003 OAuth 연동 전 `X-Dummy-User-Id` 기반 사용자 식별과 Swagger 요청자 전환, 온보딩·그룹 API
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
 - `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
-- `data/Dockerfile`: PostgreSQL 이미지에 초기 schema.sql을 포함하는 컨테이너 정의
+- `data/Dockerfile`: PostgreSQL 이미지에 초기 `schema.sql`을 포함하는 컨테이너 정의
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
 - `frontend`: React + TypeScript + Vite + styled-components 초기 골격. 실제 화면·도메인 컴포넌트는 아직 없다.
 
@@ -40,9 +42,9 @@
 - WebRTC 음성 수집·전송·signaling
 - Whisper 모델 로딩과 실시간 STT pipeline
 - Backend와 AI 서버 사이의 API 계약
-- 토론방·그룹·학생 도메인 기능
-- 실제 저장 로직, migration, Entity/Repository 계층
-- 인증·권한 동작 (현재 Security 설정은 BE-003 구현 전까지 모든 요청을 허용하는 초기 상태)
+- 토론방·학생 도메인 기능
+- 운영용 User 회원가입·저장 흐름과 migration
+- 운영용 User 저장·회원가입·OAuth 로그인 (현재는 개발용 `X-Dummy-User-Id` 헤더를 사용한다)
 - AI 피드백과 성장 분석 로직
 
 현재 브랜치의 사용자 제공 작업 범위는 GPU 서버에 Whisper 모델을 올려 WebRTC 기반 실시간 STT를 실험하는 것이다. 브라우저 음성 전송, STT 변환, 프론트 자막 표시라는 목표는 확인되지만 현재 저장소 코드에는 아직 구현되어 있지 않다.
@@ -60,7 +62,7 @@
 
 ## 현재 개발 상태
 
-AI와 Backend 모두 최소 실행 골격만 존재한다. `AI/requirements.txt`에는 FastAPI와 Uvicorn만 있고 Whisper·WebRTC 의존성은 저장소 의존성으로 등록되어 있지 않다. Backend는 Spring Boot 의존성과 기본 테스트가 있으나 실제 도메인 계층은 없다.
+AI는 최소 실행 골격만 존재한다. `AI/requirements.txt`에는 FastAPI와 Uvicorn만 있고 Whisper·WebRTC 의존성은 저장소 의존성으로 등록되어 있지 않다. Backend에는 개발용 `X-Dummy-User-Id` 사용자 식별과 그룹 생성·초대코드 가입 도메인, 공통 응답·예외 계층이 구현되어 있으며, User·토론방 도메인은 아직 구현되지 않았다.
 
 ## 주요 용어
 
@@ -96,4 +98,12 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 선생 역할은 5글자 교사 인증코드의 존재 여부, 만료 시각, 사용 한도를 검증한다.
 - 온보딩 상태 조회를 제공하고, 미완료 사용자의 일반 `/api/**` 접근을 차단한다.
 - BE-003 OAuth 연동 전까지 개발용 `X-Dummy-User-Id` 헤더로 사용자를 식별한다.
-- 개발용 더미 사용자는 `user_id=1`, 교사코드는 `TCH01`이며 환경변수로 더미 기능을 비활성화할 수 있다.
+- 개발용 더미 사용자는 `user_id=1` 교사와 `user_id=2` 학생이며, 새 DB에서는 온보딩 API로 역할을 설정한다. 교사코드는 `TCH01`이고 환경변수로 더미 기능을 비활성화할 수 있다.
+- `ROLE_ADMIN`은 온보딩 요청으로 선택할 수 없으며, 관리자 계정의 온보딩 상태 조회 응답에서만 `ADMIN`으로 표현한다.
+
+## ERD v1.1 JPA 모델 상태 (2026-07-28)
+
+- `data/schema.sql`은 ERD v1.1의 16개 테이블 구조로 동기화되었다.
+- Backend에는 기존 User·온보딩·그룹 모델과 함께 토론, AI 리포트, 알림, 도움 요청, 금칙어 JPA Entity·Repository 패키지가 추가되었다.
+- 모듈 간 참조는 기존 그룹 모델과 동일하게 FK 식별자 값을 저장하며, 실제 참조 무결성은 PostgreSQL FK로 보장한다.
+- ERD의 `banned.Field`는 이름·타입이 정해지지 않은 자리표시자이므로 구현에서 제외했다.

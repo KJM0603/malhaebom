@@ -1,0 +1,757 @@
+import { useState } from 'react';
+import { useParams } from 'react-router-dom';
+import styled, { css } from 'styled-components';
+import { AppHeader } from '../components/AppHeader';
+import { Button } from '../components/Button';
+import { Card } from '../components/Card';
+import { Modal } from '../components/Modal';
+import { AVATARS } from '../constants/avatars';
+import { useCurrentUser } from '../hooks/useCurrentUser';
+
+type Level = '개선 필요' | '부분 수행' | '잘함';
+
+interface PersonalEvalItem {
+  name: string;
+  level: Level;
+  overall: string;
+  improve: string;
+}
+
+interface TeamEvalItem {
+  name: string;
+  level: Level;
+  behavior: string;
+  improve: string;
+}
+
+interface TranscriptLine {
+  speaker: string;
+  team: '찬성' | '반대';
+  avatarId: string;
+  phase: string;
+  time: string;
+  text: string;
+  fb?: { type: 'good' | 'tip'; text: string };
+}
+
+interface DiscussionResult {
+  roomTitle: string;
+  roomDate: string;
+  personalEval: PersonalEvalItem[];
+  teamEvalSide: TeamEvalItem[];
+  transcript: TranscriptLine[];
+}
+
+const LEVEL_FILL: Record<Level, number> = {
+  '개선 필요': 1,
+  '부분 수행': 2,
+  잘함: 3,
+};
+
+const PERSONAL_EVAL: PersonalEvalItem[] = [
+  {
+    name: '주장·근거',
+    level: '개선 필요',
+    overall: '주장을 분명히 세우고 학교생활 사례로 뒷받침해 흐름이 잘 잡혔어요.',
+    improve: '근거가 왜 주장을 지지하는지 한 문장 더 설명하면 좋겠어요.',
+  },
+  {
+    name: '상대 이해·대응',
+    level: '잘함',
+    overall: '상대 주장을 정확히 요약한 뒤 사례로 되받아친 순발력이 돋보였어요.',
+    improve: '반박 뒤 우리 팀 근거를 한 번 더 강조하면 완성도가 높아져요.',
+  },
+  {
+    name: '역할·팀 기여',
+    level: '부분 수행',
+    overall: '맡은 발언 순서를 성실히 수행하며 팀 흐름을 지켰어요.',
+    improve: '팀원 발언을 이어받아 연결하면 기여도가 더 커질 거예요.',
+  },
+  {
+    name: '명료·존중',
+    level: '잘함',
+    overall: '또렷한 목소리로 예의를 지키며 끝까지 상대를 존중했어요.',
+    improve: '핵심 단어를 조금 더 천천히 강조하면 전달력이 좋아져요.',
+  },
+];
+
+const TEAM_EVAL_SIDE: TeamEvalItem[] = [
+  {
+    name: '입장과 논증 구성',
+    level: '잘함',
+    behavior: '상대의 핵심 주장을 정확히 짚어 대응했어요.',
+    improve: '주장과 근거의 연결을 한 문장 더 보완해봐요.',
+  },
+  {
+    name: '근거의 활용',
+    level: '부분 수행',
+    behavior: '근거를 사례와 함께 구체적으로 제시했어요.',
+    improve: '수치·출처를 덧붙이면 설득력이 커져요.',
+  },
+  {
+    name: '질문·답변·반론',
+    level: '잘함',
+    behavior: '질문 의도를 파악해 침착하게 답변했어요.',
+    improve: '반박 뒤 우리 근거를 다시 강조해봐요.',
+  },
+  {
+    name: '쟁점 종합과 팀 발전',
+    level: '부분 수행',
+    behavior: '토론 흐름을 정리하며 쟁점을 종합했어요.',
+    improve: '남은 쟁점을 끝까지 짚어주면 좋아요.',
+  },
+];
+
+const TRANSCRIPT: TranscriptLine[] = [
+  {
+    speaker: '이서연',
+    team: '찬성',
+    avatarId: 'cat',
+    phase: '입론',
+    time: '00:08',
+    text: '저희 찬성 측은 교실에서 일회용품 사용을 금지해야 한다고 주장합니다. 매일 버려지는 일회용 컵과 비닐이 교실 쓰레기의 절반을 차지합니다.',
+    fb: {
+      type: 'good',
+      text: '주장을 첫 문장에 명확히 세우고 곧바로 근거(쓰레기 절반)로 연결한 점이 좋아요. 숫자 출처를 덧붙이면 더 탄탄해집니다.',
+    },
+  },
+  {
+    speaker: '박지호',
+    team: '반대',
+    avatarId: 'rabbit',
+    phase: '입론',
+    time: '01:20',
+    text: '저희 반대 측은 전면 금지가 현실적이지 않다고 봅니다. 급식이나 청소처럼 위생을 위해 일회용품이 꼭 필요한 상황도 있습니다.',
+  },
+  {
+    speaker: '최유나',
+    team: '반대',
+    avatarId: 'panda',
+    phase: '반론',
+    time: '02:45',
+    text: '상대측 주장처럼 쓰레기가 많은 건 사실이지만, 문제는 일회용품 자체가 아니라 분리배출이 안 되는 습관이라고 생각합니다.',
+    fb: {
+      type: 'good',
+      text: "상대 근거를 일부 인정한 뒤 원인을 '습관'으로 재정의한 반박 전략이 훌륭해요. 습관을 뒷받침할 사례가 있으면 완벽했겠습니다.",
+    },
+  },
+  {
+    speaker: '김민준',
+    team: '찬성',
+    avatarId: 'fox',
+    phase: '반론',
+    time: '03:52',
+    text: '분리배출을 잘하자는 말은 매년 나오지만 실천이 안 됩니다. 그래서 아예 쓰지 않도록 규칙으로 정하는 것이 더 효과적입니다.',
+  },
+  {
+    speaker: '이서연',
+    team: '찬성',
+    avatarId: 'cat',
+    phase: '교차질의',
+    time: '05:10',
+    text: '반대측에 묻겠습니다. 위생이 걱정된다면 개인 컵과 수저를 쓰면 되지 않나요?',
+    fb: {
+      type: 'good',
+      text: '상대 논리의 빈틈(대체재)을 정확히 겨냥한 좋은 질문이에요. 예/아니오로 답하기 어렵게 구성해 상대를 압박한 점이 인상적입니다.',
+    },
+  },
+  {
+    speaker: '박지호',
+    team: '반대',
+    avatarId: 'rabbit',
+    phase: '교차질의',
+    time: '06:02',
+    text: '개인 컵을 깜빡하는 학생도 많고, 관리가 어렵습니다. 강제보다는 단계적으로 줄여가는 방향이 맞습니다.',
+  },
+  {
+    speaker: '최유나',
+    team: '반대',
+    avatarId: 'panda',
+    phase: '최종발언',
+    time: '07:30',
+    text: '저희는 무조건 금지가 아니라 필요한 곳만 남기는 절충안을 제안합니다. 실천 가능한 규칙이 진짜 변화를 만듭니다.',
+  },
+  {
+    speaker: '김민준',
+    team: '찬성',
+    avatarId: 'fox',
+    phase: '최종발언',
+    time: '08:15',
+    text: '작은 불편을 감수할 때 환경은 지켜집니다. 우리 교실부터 일회용품 없는 하루를 시작하면 좋겠습니다.',
+  },
+];
+
+/**
+ * 실제로 결과 데이터가 준비된 토론은 프로토타입에 있는 "일회용품 금지 토론" 하나뿐이라
+ * discussionId 기준으로 조회하도록 맵으로 감싸뒀다. 백엔드 연동 시 이 맵 대신
+ * discussionId로 결과를 조회하는 API 호출로 교체한다.
+ */
+const RESULT_DATA: Record<string, DiscussionResult> = {
+  r1: {
+    roomTitle: '일회용품 금지 토론',
+    roomDate: '6월 12일',
+    personalEval: PERSONAL_EVAL,
+    teamEvalSide: TEAM_EVAL_SIDE,
+    transcript: TRANSCRIPT,
+  },
+};
+
+const Content = styled.div`
+  padding: ${({ theme }) => theme.spacing['2xl']} 28px;
+`;
+
+const RoomInfo = styled.div`
+  margin-bottom: ${({ theme }) => theme.spacing.xl};
+`;
+
+const RoomTopicLine = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.text};
+`;
+
+const MainGrid = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing.xl};
+
+  @media (max-width: ${({ theme }) => theme.breakpoints.tablet}) {
+    flex-direction: column;
+  }
+`;
+
+const Column = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const SectionHeaderRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.md};
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
+const PersonalAvatar = styled.div`
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.colors.surfaceMuted};
+  overflow: hidden;
+`;
+
+const PersonalAvatarImg = styled.img`
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+`;
+
+const SectionHeaderText = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const SectionTitle = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.lg};
+  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
+`;
+
+const SectionSubtitle = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const VisibilityTag = styled.span`
+  flex-shrink: 0;
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  background: ${({ theme }) => theme.colors.backwhite};
+  color: ${({ theme }) => theme.colors.accentHover};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.sm};
+`;
+
+const PlainSectionHeaderRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.md};
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
+const PlainSectionTitle = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.lg};
+  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
+`;
+
+const PlainSectionSubtitle = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const EvalCard = styled(Card)`
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
+`;
+
+const EvalCardHeader = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
+const EvalCardName = styled.span`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+`;
+
+const levelBadgeStyles: Record<Level, ReturnType<typeof css>> = {
+  '개선 필요': css`
+    background: ${({ theme }) => theme.colors.dangerLight};
+    color: ${({ theme }) => theme.colors.dangerHover};
+  `,
+  '부분 수행': css`
+    background: #fbedcf;
+    color: #9c6a12;
+  `,
+  잘함: css`
+    background: ${({ theme }) => theme.colors.secondaryLight};
+    color: ${({ theme }) => theme.colors.secondaryPressed};
+  `,
+};
+
+const LevelBadge = styled.span<{ $level: Level }>`
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.sm};
+  ${({ $level }) => levelBadgeStyles[$level]}
+`;
+
+const levelBarColor: Record<Level, ReturnType<typeof css>> = {
+  '개선 필요': css`
+    background: ${({ theme }) => theme.colors.danger};
+  `,
+  '부분 수행': css`
+    background: #e8a33d;
+  `,
+  잘함: css`
+    background: ${({ theme }) => theme.colors.secondary};
+  `,
+};
+
+const EvalBars = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing['2xs']};
+  margin-bottom: ${({ theme }) => theme.spacing.md};
+`;
+
+const EvalBar = styled.div<{ $filled: boolean; $level: Level }>`
+  flex: 1;
+  height: 10px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme }) => theme.colors.borderMuted};
+  ${({ $filled, $level }) => $filled && levelBarColor[$level]}
+`;
+
+const EvalNoteBox = styled.div<{ $tone: 'neutral' | 'positive' }>`
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: ${({ theme }) => theme.lineHeights.loose};
+  color: ${({ theme }) => theme.colors.text};
+
+  ${({ $tone, theme }) =>
+    $tone === 'positive'
+      ? css`
+          background: ${theme.colors.secondaryLight};
+        `
+      : css`
+          background: ${theme.colors.surface};
+          border: 1px solid ${theme.colors.borderMuted};
+        `}
+`;
+
+const EvalNoteLabel = styled.div<{ $tone: 'neutral' | 'positive' }>`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
+  color: ${({ $tone, theme }) => ($tone === 'positive' ? theme.colors.secondaryPressed : theme.colors.accentHover)};
+`;
+
+const EvalNoteStack = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+const TranscriptButton = styled(Button)`
+  flex-shrink: 0;
+  white-space: nowrap;
+`;
+
+const TranscriptHeader = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.md};
+  margin-bottom: ${({ theme }) => theme.spacing.lg};
+`;
+
+const TranscriptTitleBlock = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const TranscriptSubtitle = styled.div`
+  margin-top: 2px;
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const TranscriptCloseButton = styled.button`
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  background: ${({ theme }) => theme.colors.surface};
+  color: ${({ theme }) => theme.colors.textMuted};
+  cursor: pointer;
+  transition: background ${({ theme }) => theme.transitions.fast};
+
+  &:hover {
+    background: ${({ theme }) => theme.colors.accentLight};
+  }
+`;
+
+const TranscriptList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: ${({ theme }) => theme.spacing['2xs']};
+`;
+
+const teamRowStyle: Record<'찬성' | '반대', ReturnType<typeof css>> = {
+  찬성: css`
+    border: 1px solid #dcebc4;
+    background: #f7fbef;
+  `,
+  반대: css`
+    border: 1px solid #f3dec2;
+    background: #fef6ec;
+  `,
+};
+
+const TranscriptRow = styled.div<{ $team: '찬성' | '반대' }>`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing.md};
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  ${({ $team }) => teamRowStyle[$team]}
+`;
+
+const TranscriptAvatar = styled.div<{ $isMe: boolean }>`
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.colors.surfaceMuted};
+  overflow: hidden;
+  ${({ $isMe, theme }) =>
+    $isMe &&
+    css`
+      box-shadow: 0 0 0 3px ${theme.colors.primary};
+    `}
+`;
+
+const TranscriptAvatarImg = styled.img`
+  width: 135%;
+  height: 135%;
+  max-width: none;
+  object-fit: cover;
+`;
+
+const TranscriptBody = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const TranscriptMetaRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.xs};
+  flex-wrap: wrap;
+  margin-bottom: ${({ theme }) => theme.spacing.xs};
+`;
+
+const TranscriptSpeaker = styled.span<{ $isMe: boolean }>`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: 13.5px;
+  color: ${({ $isMe, theme }) => ($isMe ? theme.colors.primaryHover : theme.colors.text)};
+`;
+
+const teamTagStyle: Record<'찬성' | '반대', ReturnType<typeof css>> = {
+  찬성: css`
+    color: ${({ theme }) => theme.colors.secondaryPressed};
+    background: #e3f2cc;
+  `,
+  반대: css`
+    color: ${({ theme }) => theme.colors.accentHover};
+    background: #fce7c6;
+  `,
+};
+
+const TranscriptTeamTag = styled.span<{ $team: '찬성' | '반대' }>`
+  font-size: 11px;
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 3px ${({ theme }) => theme.spacing.sm};
+  ${({ $team }) => teamTagStyle[$team]}
+`;
+
+const TranscriptMeTag = styled.span`
+  font-size: 10.5px;
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 3px ${({ theme }) => theme.spacing.sm};
+  color: ${({ theme }) => theme.colors.white};
+  background: ${({ theme }) => theme.colors.primary};
+`;
+
+const TranscriptPhaseTag = styled.span`
+  font-size: 11px;
+  color: ${({ theme }) => theme.colors.textSubtle};
+  background: ${({ theme }) => theme.colors.borderMuted};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 3px ${({ theme }) => theme.spacing.sm};
+`;
+
+const TranscriptTime = styled.span`
+  margin-left: auto;
+  font-size: 11px;
+  color: ${({ theme }) => theme.colors.textSubtle};
+`;
+
+const TranscriptText = styled.div<{ $isMe: boolean }>`
+  font-size: 13px;
+  line-height: 1.7;
+  color: ${({ $isMe, theme }) => ($isMe ? '#4a3a28' : theme.colors.text)};
+  font-weight: ${({ $isMe, theme }) => ($isMe ? theme.fontWeights.bold : theme.fontWeights.regular)};
+`;
+
+const TranscriptFeedback = styled.div<{ $type: 'good' | 'tip' }>`
+  margin-top: ${({ theme }) => theme.spacing.sm};
+  font-size: 12px;
+  line-height: 1.6;
+  border-radius: 0 ${({ theme }) => theme.radii.sm} ${({ theme }) => theme.radii.sm} 0;
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  background: ${({ theme }) => theme.colors.backwhite};
+  border-left: 3px solid
+    ${({ $type, theme }) => ($type === 'good' ? theme.colors.secondary : theme.colors.accentHover)};
+  box-shadow: ${({ theme }) => theme.shadows.sm};
+  color: ${({ theme }) => theme.colors.text};
+`;
+
+const TranscriptFeedbackHead = styled.b<{ $type: 'good' | 'tip' }>`
+  color: ${({ $type, theme }) => ($type === 'good' ? theme.colors.secondaryPressed : theme.colors.accentHover)};
+`;
+
+const EmptyState = styled.div`
+  padding: ${({ theme }) => theme.spacing.xl};
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px dashed ${({ theme }) => theme.colors.border};
+  text-align: center;
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+export function ResultPage() {
+  const { discussionId } = useParams<{ discussionId: string }>();
+  const { user } = useCurrentUser();
+  const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
+  const studentAvatar = AVATARS.find((a) => a.id === user.avatarId) ?? AVATARS[0];
+  const data = discussionId ? RESULT_DATA[discussionId] : undefined;
+
+  if (!data) {
+    return (
+      <>
+        <AppHeader
+          title="토론 결과"
+          role="student"
+          avatarSrc={studentAvatar.icon}
+          avatarAlt={studentAvatar.label}
+        />
+        <Content>
+          <EmptyState>이 토론의 결과는 아직 준비되지 않았어요.</EmptyState>
+        </Content>
+      </>
+    );
+  }
+
+  const { roomTitle, roomDate, personalEval, teamEvalSide, transcript } = data;
+
+  return (
+    <>
+      <AppHeader
+        title="토론 끝! AI 평가 결과"
+        role="student"
+        avatarSrc={studentAvatar.icon}
+        avatarAlt={studentAvatar.label}
+      />
+      <Content>
+        <RoomInfo>
+          <RoomTopicLine>
+            {roomTitle} · {roomDate}
+          </RoomTopicLine>
+        </RoomInfo>
+
+        <MainGrid>
+          <Column>
+            <SectionHeaderRow>
+              <PersonalAvatar>
+                <PersonalAvatarImg src={studentAvatar.icon} alt={studentAvatar.label} />
+              </PersonalAvatar>
+              <SectionHeaderText>
+                <SectionTitle>{user.name}님의 개인 평가</SectionTitle>
+                <SectionSubtitle>이번 토론에서 관찰된 수행 수준</SectionSubtitle>
+              </SectionHeaderText>
+              <VisibilityTag>나와 선생님만</VisibilityTag>
+            </SectionHeaderRow>
+
+            {personalEval.map((item) => (
+              <EvalCard key={item.name} size="sm">
+                <EvalCardHeader>
+                  <EvalCardName>{item.name}</EvalCardName>
+                  <LevelBadge $level={item.level}>{item.level}</LevelBadge>
+                </EvalCardHeader>
+                <EvalBars>
+                  {[1, 2, 3].map((step) => (
+                    <EvalBar
+                      key={step}
+                      $filled={step <= LEVEL_FILL[item.level]}
+                      $level={item.level}
+                    />
+                  ))}
+                </EvalBars>
+                <EvalNoteStack>
+                  <EvalNoteBox $tone="positive">
+                    <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
+                    {item.overall}
+                  </EvalNoteBox>
+                  <EvalNoteBox $tone="neutral">
+                    <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
+                    {item.improve}
+                  </EvalNoteBox>
+                </EvalNoteStack>
+              </EvalCard>
+            ))}
+          </Column>
+
+          <Column>
+            <PlainSectionHeaderRow>
+              <div>
+                <PlainSectionTitle>팀별 결과</PlainSectionTitle>
+                <PlainSectionSubtitle>그룹 친구들 모두 공개</PlainSectionSubtitle>
+              </div>
+              <TranscriptButton
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsTranscriptOpen(true)}
+              >
+                토론 내역 다시보기
+              </TranscriptButton>
+            </PlainSectionHeaderRow>
+
+            {teamEvalSide.map((item) => (
+              <EvalCard key={item.name} size="sm">
+                <EvalCardHeader>
+                  <EvalCardName>{item.name}</EvalCardName>
+                  <LevelBadge $level={item.level}>{item.level}</LevelBadge>
+                </EvalCardHeader>
+                <EvalBars>
+                  {[1, 2, 3].map((step) => (
+                    <EvalBar
+                      key={step}
+                      $filled={step <= LEVEL_FILL[item.level]}
+                      $level={item.level}
+                    />
+                  ))}
+                </EvalBars>
+                <EvalNoteStack>
+                  <EvalNoteBox $tone="positive">
+                    <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
+                    {item.behavior}
+                  </EvalNoteBox>
+                  <EvalNoteBox $tone="neutral">
+                    <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
+                    {item.improve}
+                  </EvalNoteBox>
+                </EvalNoteStack>
+              </EvalCard>
+            ))}
+          </Column>
+        </MainGrid>
+      </Content>
+
+      <Modal isOpen={isTranscriptOpen} onClose={() => setIsTranscriptOpen(false)} maxWidth="600px">
+        <TranscriptHeader>
+          <TranscriptTitleBlock>
+            <SectionTitle>토론 내역 다시보기</SectionTitle>
+            <TranscriptSubtitle>
+              {roomTitle} · 음성이 자동으로 텍스트로 기록됐어요
+            </TranscriptSubtitle>
+          </TranscriptTitleBlock>
+          <TranscriptCloseButton
+            type="button"
+            onClick={() => setIsTranscriptOpen(false)}
+            title="닫기"
+            aria-label="닫기"
+          >
+            ✕
+          </TranscriptCloseButton>
+        </TranscriptHeader>
+        <TranscriptList>
+          {transcript.map((line, index) => {
+            const isMe = line.speaker === user.name;
+            const avatar = AVATARS.find((a) => a.id === line.avatarId) ?? AVATARS[0];
+            return (
+              <TranscriptRow key={index} $team={line.team}>
+                <TranscriptAvatar $isMe={isMe}>
+                  <TranscriptAvatarImg src={avatar.icon} alt={avatar.label} />
+                </TranscriptAvatar>
+                <TranscriptBody>
+                  <TranscriptMetaRow>
+                    <TranscriptSpeaker $isMe={isMe}>{line.speaker}</TranscriptSpeaker>
+                    {isMe && <TranscriptMeTag>나</TranscriptMeTag>}
+                    <TranscriptTeamTag $team={line.team}>
+                      {line.team === '찬성' ? '찬성' : '반대'}
+                    </TranscriptTeamTag>
+                    <TranscriptPhaseTag>{line.phase}</TranscriptPhaseTag>
+                    <TranscriptTime>⏱ {line.time}</TranscriptTime>
+                  </TranscriptMetaRow>
+                  <TranscriptText $isMe={isMe}>{line.text}</TranscriptText>
+                  {line.fb && (
+                    <TranscriptFeedback $type={line.fb.type}>
+                      <TranscriptFeedbackHead $type={line.fb.type}>
+                        {line.fb.type === 'good' ? '잘한 점 ·' : '이렇게 해봐요 ·'}
+                      </TranscriptFeedbackHead>{' '}
+                      {line.fb.text}
+                    </TranscriptFeedback>
+                  )}
+                </TranscriptBody>
+              </TranscriptRow>
+            );
+          })}
+        </TranscriptList>
+      </Modal>
+    </>
+  );
+}

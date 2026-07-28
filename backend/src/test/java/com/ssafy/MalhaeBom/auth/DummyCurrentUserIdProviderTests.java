@@ -10,21 +10,22 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 class DummyCurrentUserIdProviderTests {
 
-    @Test
-    void readsUserIdFromDevelopmentHeader() {
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(DummyCurrentUserIdProvider.USER_ID_HEADER, "42");
+  @Test
+  void readsUserIdFromDevelopmentHeader() {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.addHeader(DummyCurrentUserIdProvider.USER_ID_HEADER, "42");
 
-        assertThat(new DummyCurrentUserIdProvider(request).currentUserId()).isEqualTo(42L);
-    }
+    assertThat(new DummyCurrentUserIdProvider(request).currentUserId()).isEqualTo(42L);
+  }
 
-    @Test
-    void rejectsMissingHeader() {
-        DummyCurrentUserIdProvider provider =
-                new DummyCurrentUserIdProvider(new MockHttpServletRequest());
+  @Test
+  void rejectsMissingHeader() {
+    DummyCurrentUserIdProvider provider =
+        new DummyCurrentUserIdProvider(new MockHttpServletRequest());
 
-        assertThatThrownBy(provider::currentUserId)
-                .isInstanceOfSatisfying(BusinessException.class, exception ->
-                        assertThat(exception.errorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
-    }
+    assertThatThrownBy(provider::currentUserId)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
+  }
 }

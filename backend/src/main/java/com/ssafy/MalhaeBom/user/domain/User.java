@@ -6,64 +6,85 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "users")
 public class User {
 
-    @Id
-    @Column(name = "user_id")
-    private Long id;
+  @Id
+  @Column(name = "user_id")
+  private Long id;
 
-    @Column(name = "kakao_id", nullable = false, unique = true)
-    private Long kakaoId;
+  @Column(name = "kakao_id", nullable = false, unique = true)
+  private Long kakaoId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private UserRole role = UserRole.ROLE_NO_INFO;
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private UserRole role = UserRole.ROLE_NO_INFO;
 
-    @Column(name = "real_name")
-    private String realName;
+  @Column(name = "real_name")
+  private String realName;
 
-    @Column(nullable = false)
-    private String email;
+  @Column(nullable = false)
+  private String email;
 
-    @Column(name = "profile_image_id")
-    private Integer profileImageId;
+  @Column(name = "profile_image_id")
+  private Integer profileImageId;
 
-    protected User() {}
+  @Column(name = "refresh_token_hash")
+  private String refreshTokenHash;
 
-    public User(Long id, Long kakaoId, String email) {
-        this.id = id;
-        this.kakaoId = kakaoId;
-        this.email = email;
-    }
+  @Column(name = "refresh_token_expires_at")
+  private LocalDateTime refreshTokenExpiresAt;
 
-    public boolean isOnboardingCompleted() {
-        return realName != null
-                && profileImageId != null
-                && role != UserRole.ROLE_NO_INFO;
-    }
+  protected User() {}
 
-    public void completeOnboarding(String realName, Integer profileImageId, UserRole role) {
-        this.realName = realName;
-        this.profileImageId = profileImageId;
-        this.role = role;
-    }
+  public User(Long id, Long kakaoId, String email) {
+    this.id = id;
+    this.kakaoId = kakaoId;
+    this.email = email;
+  }
 
-    public Long getId() {
-        return id;
-    }
+  public boolean isOnboardingCompleted() {
+    return realName != null && profileImageId != null && role != UserRole.ROLE_NO_INFO;
+  }
 
-    public UserRole getRole() {
-        return role;
-    }
+  public void completeOnboarding(String realName, Integer profileImageId, UserRole role) {
+    this.realName = realName;
+    this.profileImageId = profileImageId;
+    this.role = role;
+  }
 
-    public String getRealName() {
-        return realName;
-    }
+  public Long getId() {
+    return id;
+  }
 
-    public Integer getProfileImageId() {
-        return profileImageId;
-    }
+  public UserRole getRole() {
+    return role;
+  }
+
+  public String getRealName() {
+    return realName;
+  }
+
+  public Integer getProfileImageId() {
+    return profileImageId;
+  }
+
+  public Long getKakaoId() {
+    return kakaoId;
+  }
+
+  public String getEmail() {
+    return email;
+  }
+
+  public String getRefreshTokenHash() {
+    return refreshTokenHash;
+  }
+
+  public LocalDateTime getRefreshTokenExpiresAt() {
+    return refreshTokenExpiresAt;
+  }
 }

@@ -36,6 +36,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-malhaebom}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-malhaebom-local}
+      DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-true}
+      DUMMY_AUTH_SEED_DATA: ${DUMMY_AUTH_SEED_DATA:-true}
     depends_on:
       postgres:
         condition: service_healthy

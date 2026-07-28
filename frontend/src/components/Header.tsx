@@ -12,7 +12,7 @@ export interface HeaderProps {
   onNotificationClick?: () => void;
   avatarSrc?: string;
   avatarAlt?: string;
-  onProfileClick?: () => void;
+  onMyPageClick?: () => void;
 }
 
 const Bar = styled.header`
@@ -164,7 +164,7 @@ export function Header({
   onNotificationClick,
   avatarSrc,
   avatarAlt,
-  onProfileClick,
+  onMyPageClick,
 }: HeaderProps) {
   return (
     <Bar>
@@ -206,7 +206,7 @@ export function Header({
             {!!notificationCount && <Badge>{notificationCount}</Badge>}
           </NotificationButton>
         )}
-        <Avatar type="button" onClick={onProfileClick} title="마이페이지" aria-label="마이페이지">
+        <Avatar type="button" onClick={onMyPageClick} title="마이페이지" aria-label="마이페이지">
           {avatarSrc && <AvatarImg src={avatarSrc} alt={avatarAlt ?? ''} />}
         </Avatar>
       </Actions>

@@ -11,7 +11,7 @@
 
 ## 배경
 
-이 결정 이전 저장소에는 AI용 Dockerfile만 있고 FE와 Backend는 로컬 명령으로 각각 실행해야 했다. Backend에는 JPA와 PostgreSQL JDBC 의존성이 선언되어 있으나 개발 환경의 datasource 설정과 PostgreSQL 실행 방법은 제공되지 않았다.
+이 결정 이전 저장소에는 AI용 Dockerfile만 있고 FE와 Backend는 로컬 명령으로 각각 실행해야 했다. Backend에는 PostgreSQL JDBC 의존성이 선언되어 있으나 개발 환경의 datasource 설정과 PostgreSQL 실행 방법은 제공되지 않았다.
 
 개발자가 저장소 루트에서 하나의 명령으로 현재 애플리케이션 서비스와 개발용 데이터베이스를 실행할 수 있도록 통합 실행 구성이 필요하다.
 
@@ -39,7 +39,7 @@ PostgreSQL은 Backend 기동에 필요한 개발 인프라로 제공하며, 빈 
 - 현재 FE는 React + Vite 개발 서버를 사용한다.
 - 현재 AI Dockerfile은 FastAPI health endpoint 실행을 지원한다.
 - 현재 Backend는 Java 17과 Gradle Wrapper를 사용한다.
-- Backend에는 JPA와 PostgreSQL JDBC 의존성이 선언되어 있다.
+- Backend에는 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다.
 - 운영용 HTTPS, STUN/TURN, 인증, API 계약은 현재 저장소에서 확정되지 않았다.
 
 ## 영향
