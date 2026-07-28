@@ -63,7 +63,7 @@ Issue 템플릿을 새로 도입할 때는 문제 상황, 작업 내용, 참고 
 - 함수에는 타입 힌트를 사용한다.
 - 비동기 FastAPI endpoint는 `async def`로 작성되어 있다.
 - 함수와 모듈에 설명용 docstring이 사용되어 있다.
-- 응답은 현재 `dict[str, str]` 타입의 단순 JSON으로 반환된다.
+- AI는 Pydantic schema 기반의 AI-001 공통 success/error envelope를 사용하며, GMS 전사 결과도 `TranscriptionResponse` schema로 제한한다.
 
 ### Java
 

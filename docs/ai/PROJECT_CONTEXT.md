@@ -40,21 +40,21 @@
 
 - FE 화면과 도메인 컴포넌트 (디렉터리 자체는 생성됨, 아래 참고)
 - WebRTC 음성 수집·전송·signaling
-- Whisper 모델 로딩과 실시간 STT pipeline
-- Backend와 AI 서버 사이의 API 계약
-- 토론방·학생 도메인 기능
+- durable 작업 큐와 실시간 STT pipeline
+- Backend의 실제 AI HTTP client와 durable 작업 처리
+- FE의 실제 WebRTC 음성·자막 연동
 - 운영용 User 회원가입·저장 흐름과 migration
 - 운영용 User 저장·회원가입·OAuth 로그인 (현재는 개발용 `X-Dummy-User-Id` 헤더를 사용한다)
 - AI 피드백과 성장 분석 로직
 
-현재 브랜치의 사용자 제공 작업 범위는 GPU 서버에 Whisper 모델을 올려 WebRTC 기반 실시간 STT를 실험하는 것이다. 브라우저 음성 전송, STT 변환, 프론트 자막 표시라는 목표는 확인되지만 현재 저장소 코드에는 아직 구현되어 있지 않다.
+현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_url`을 다운로드해 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
 
 ## 명시적으로 제외하거나 아직 확인할 수 없는 범위
 
 - 운영용 FE·Backend·AI 배포 구조
 - DBMS와 데이터 보관 정책
 - STT 운영 모델과 평가 기준
-- Backend-AI 통신 방식
+- Backend의 실제 AI HTTP client 연동 방식
 - 인증·권한 정책
 - 동시 사용자 20명 처리 가능 여부
 
@@ -62,7 +62,7 @@
 
 ## 현재 개발 상태
 
-AI는 최소 실행 골격만 존재한다. `AI/requirements.txt`에는 FastAPI와 Uvicorn만 있고 Whisper·WebRTC 의존성은 저장소 의존성으로 등록되어 있지 않다. Backend에는 개발용 `X-Dummy-User-Id` 사용자 식별과 그룹 생성·초대코드 가입 도메인, 공통 응답·예외 계층이 구현되어 있으며, User·토론방 도메인은 아직 구현되지 않았다.
+AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.1 기반 토론·리포트 Entity·Repository가 있다.
 
 ## 주요 용어
 
@@ -76,8 +76,8 @@ AI는 최소 실행 골격만 존재한다. `AI/requirements.txt`에는 FastAPI�
 
 - 현재 브랜치의 실험 목표를 공통 제품 아키텍처에 반영할지 여부
 - WebRTC signaling과 미디어 수신을 AI 서버에 둘지 Backend에 둘지
-- Whisper 실행 방식과 모델 저장·다운로드 정책
-- 외부 GPU 서버의 네트워크 노출, HTTPS, STUN/TURN 구성
+- GMS 외부 음성 데이터 보관·동의 정책
+- WebRTC signaling과 외부 네트워크 노출, HTTPS, STUN/TURN 구성
 - FE 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략 (아래 FE 기술 스택 참고)
 
 ## FE 기술 스택 (2026-07-23 확인)

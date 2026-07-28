@@ -473,9 +473,10 @@ docker compose down
 
 ## 11. 현재 구성에서 지원하지 않는 것
 
-현재 AI 서비스는 FastAPI의 기본 health endpoint 중심의 초기 골격이다. 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
+현재 AI 서비스는 FastAPI health endpoint와 AI-001 작업 API를 제공한다. 전사 요청은 `audio_url`을 통해 GMS Whisper로 전달되며, job 조회 API에서 결과를 확인한다. 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
 
-- Whisper 모델을 이용한 실제 STT
+- 로컬 Whisper 모델을 이용한 STT
+- durable 작업 큐와 서버 재시작 후 job 복구
 - WebRTC 음성 수집 및 signaling
 - FE-Backend 또는 FE-AI 실제 API 연동
 - 운영용 HTTPS, STUN/TURN, reverse proxy

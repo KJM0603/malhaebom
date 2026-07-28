@@ -80,6 +80,17 @@ services:
         "--reload",
       ]
     environment:
+      AI_APP_NAME: ${AI_APP_NAME:-malhaebom-ai}
+      AI_ENVIRONMENT: ${AI_ENVIRONMENT:-local}
+      AI_VERSION: ${AI_VERSION:-0.1.0}
+      AI_API_PREFIX: ${AI_API_PREFIX:-/internal/ai/v1}
+      AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-30}
+      AI_BACKEND_BASE_URL: ${AI_BACKEND_BASE_URL:-http://backend:8080}
+      GMS_KEY: ${GMS_KEY:-}
+      GMS_TRANSCRIPTION_URL: ${GMS_TRANSCRIPTION_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions}
+      GMS_MODEL: ${GMS_MODEL:-whisper-1}
+      GMS_TIMEOUT_SECONDS: ${GMS_TIMEOUT_SECONDS:-60}
+      MAX_AUDIO_BYTES: ${MAX_AUDIO_BYTES:-26214400}
       DATABASE_URL: postgresql://${POSTGRES_USER:-malhaebom}:${POSTGRES_PASSWORD:-malhaebom-local}@postgres:5432/${POSTGRES_DB:-malhaebom}
       REDIS_URL: redis://redis:6379/0
     depends_on:

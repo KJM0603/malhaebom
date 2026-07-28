@@ -1,10 +1,31 @@
 """AI-001 sample contract verification."""
 
+from uuid import UUID
+
+import pytest
 from fastapi.testclient import TestClient
 
+from app.api.jobs import get_transcription_job_runner
 from app.main import app
+from app.schemas.jobs import JobFailure, JobType
+from app.schemas.transcription import TranscriptionRequest
+from app.services.jobs import job_store
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolate_contract_jobs():
+    """계약 테스트가 실제 URL과 GMS를 호출하지 않도록 runner를 비운다."""
+
+    async def noop_runner(_job_id: UUID) -> None:
+        return None
+
+    job_store.clear()
+    app.dependency_overrides[get_transcription_job_runner] = lambda: noop_runner
+    yield
+    app.dependency_overrides.clear()
+    job_store.clear()
 
 
 def test_health() -> None:
@@ -154,3 +175,41 @@ def test_missing_job_error_contract() -> None:
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "JOB_NOT_FOUND"
+
+
+def test_transcription_retry_contract() -> None:
+    """A failed transcription job can be requeued through the public contract."""
+
+    payload = TranscriptionRequest(
+        debate_id="D-001",
+        utterance_id="U001",
+        speaker_id="AFF1",
+        team_id="AFF",
+        format="modified_karl_popper_3v3",
+        stage="opening",
+        role="입론자",
+        sequence=1,
+        audio_url="https://example.com/audio/sample.wav",
+        language="ko",
+    )
+    job = job_store.create(
+        job_type=JobType.TRANSCRIPTION,
+        debate_id=payload.debate_id,
+        utterance_id=payload.utterance_id,
+        transcription_request=payload,
+    )
+    job_store.fail(
+        job.job_id,
+        JobFailure(code="GMS_TIMEOUT", message="전사 요청 시간이 초과되었습니다."),
+    )
+
+    response = client.post(
+        f"/internal/ai/v1/jobs/{job.job_id}/retry",
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["jobId"] == str(job.job_id)
+    assert body["data"]["status"] == "PENDING"
+    assert body["data"]["retryCount"] == 1

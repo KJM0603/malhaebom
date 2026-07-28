@@ -32,3 +32,11 @@ class TranscriptionRequest(BaseModel):
     time_limit_seconds: int | None = Field(default=None, gt=0)
     audio_url: AnyHttpUrl
     language: str = Field(default="ko", min_length=2, max_length=10)
+
+
+class TranscriptionResponse(BaseModel):
+    """Job result returned after GMS Whisper transcription."""
+
+    text: str
+    language: str
+    model: str

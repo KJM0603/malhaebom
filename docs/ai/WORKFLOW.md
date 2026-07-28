@@ -41,7 +41,7 @@ refactor/S15P11A605-125-components
 ^(feat|fix|refactor)/S15P11A605-([0-9]+)-(.+)$
 ```
 
-현재 브랜치 `feat/MH-3-AI-agent-harness-init`는 이 규칙에 맞지 않는다. 따라서 이 브랜치에서 `S15P11A605-3` 같은 Jira 식별자를 자동으로 확정하지 않는다.
+현재 브랜치가 규칙에 맞는지는 `git branch --show-current`로 확인한다. 브랜치명에서 Jira 번호를 추측하지 않고, 실제 작업 티켓과 커밋 기록을 기준으로 작성한다.
 
 ## 커밋과 PR
 
