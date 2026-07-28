@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
 import { AVATARS } from '../constants/avatars';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type Level = '개선 필요' | '부분 수행' | '잘함';
 
@@ -30,6 +32,14 @@ interface TranscriptLine {
   time: string;
   text: string;
   fb?: { type: 'good' | 'tip'; text: string };
+}
+
+interface DiscussionResult {
+  roomTitle: string;
+  roomDate: string;
+  personalEval: PersonalEvalItem[];
+  teamEvalSide: TeamEvalItem[];
+  transcript: TranscriptLine[];
 }
 
 const LEVEL_FILL: Record<Level, number> = {
@@ -170,6 +180,21 @@ const TRANSCRIPT: TranscriptLine[] = [
     text: '작은 불편을 감수할 때 환경은 지켜집니다. 우리 교실부터 일회용품 없는 하루를 시작하면 좋겠습니다.',
   },
 ];
+
+/**
+ * 실제로 결과 데이터가 준비된 토론은 프로토타입에 있는 "일회용품 금지 토론" 하나뿐이라
+ * discussionId 기준으로 조회하도록 맵으로 감싸뒀다. 백엔드 연동 시 이 맵 대신
+ * discussionId로 결과를 조회하는 API 호출로 교체한다.
+ */
+const RESULT_DATA: Record<string, DiscussionResult> = {
+  r1: {
+    roomTitle: '일회용품 금지 토론',
+    roomDate: '6월 12일',
+    personalEval: PERSONAL_EVAL,
+    teamEvalSide: TEAM_EVAL_SIDE,
+    transcript: TRANSCRIPT,
+  },
+};
 
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
@@ -531,9 +556,39 @@ const TranscriptFeedbackHead = styled.b<{ $type: 'good' | 'tip' }>`
   color: ${({ $type, theme }) => ($type === 'good' ? theme.colors.secondaryPressed : theme.colors.accentHover)};
 `;
 
+const EmptyState = styled.div`
+  padding: ${({ theme }) => theme.spacing.xl};
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px dashed ${({ theme }) => theme.colors.border};
+  text-align: center;
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
 export function ResultPage() {
+  const { discussionId } = useParams<{ discussionId: string }>();
+  const { user } = useCurrentUser();
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
-  const studentAvatar = AVATARS.find((a) => a.id === 'panda') ?? AVATARS[0];
+  const studentAvatar = AVATARS.find((a) => a.id === user.avatarId) ?? AVATARS[0];
+  const data = discussionId ? RESULT_DATA[discussionId] : undefined;
+
+  if (!data) {
+    return (
+      <>
+        <AppHeader
+          title="토론 결과"
+          role="student"
+          avatarSrc={studentAvatar.icon}
+          avatarAlt={studentAvatar.label}
+        />
+        <Content>
+          <EmptyState>이 토론의 결과는 아직 준비되지 않았어요.</EmptyState>
+        </Content>
+      </>
+    );
+  }
+
+  const { roomTitle, roomDate, personalEval, teamEvalSide, transcript } = data;
 
   return (
     <>
@@ -545,7 +600,9 @@ export function ResultPage() {
       />
       <Content>
         <RoomInfo>
-          <RoomTopicLine>일회용품 금지 토론 · 6월 12일</RoomTopicLine>
+          <RoomTopicLine>
+            {roomTitle} · {roomDate}
+          </RoomTopicLine>
         </RoomInfo>
 
         <MainGrid>
@@ -555,13 +612,13 @@ export function ResultPage() {
                 <PersonalAvatarImg src={studentAvatar.icon} alt={studentAvatar.label} />
               </PersonalAvatar>
               <SectionHeaderText>
-                <SectionTitle>최유나님의 개인 평가</SectionTitle>
+                <SectionTitle>{user.name}님의 개인 평가</SectionTitle>
                 <SectionSubtitle>이번 토론에서 관찰된 수행 수준</SectionSubtitle>
               </SectionHeaderText>
               <VisibilityTag>나와 선생님만</VisibilityTag>
             </SectionHeaderRow>
 
-            {PERSONAL_EVAL.map((item) => (
+            {personalEval.map((item) => (
               <EvalCard key={item.name} size="sm">
                 <EvalCardHeader>
                   <EvalCardName>{item.name}</EvalCardName>
@@ -594,7 +651,7 @@ export function ResultPage() {
             <PlainSectionTitle>팀별 결과</PlainSectionTitle>
             <PlainSectionSubtitle>그룹 친구들 모두 공개</PlainSectionSubtitle>
 
-            {TEAM_EVAL_SIDE.map((item) => (
+            {teamEvalSide.map((item) => (
               <EvalCard key={item.name} size="sm">
                 <EvalCardHeader>
                   <EvalCardName>{item.name}</EvalCardName>
@@ -634,7 +691,7 @@ export function ResultPage() {
           <TranscriptTitleBlock>
             <SectionTitle>토론 내역 다시보기</SectionTitle>
             <TranscriptSubtitle>
-              일회용품 금지 토론 · 음성이 자동으로 텍스트로 기록됐어요
+              {roomTitle} · 음성이 자동으로 텍스트로 기록됐어요
             </TranscriptSubtitle>
           </TranscriptTitleBlock>
           <TranscriptCloseButton
@@ -647,8 +704,8 @@ export function ResultPage() {
           </TranscriptCloseButton>
         </TranscriptHeader>
         <TranscriptList>
-          {TRANSCRIPT.map((line, index) => {
-            const isMe = line.speaker === '최유나';
+          {transcript.map((line, index) => {
+            const isMe = line.speaker === user.name;
             const avatar = AVATARS.find((a) => a.id === line.avatarId) ?? AVATARS[0];
             return (
               <TranscriptRow key={index} $team={line.team}>

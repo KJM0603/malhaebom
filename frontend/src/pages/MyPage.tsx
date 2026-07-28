@@ -6,6 +6,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
 import { AVATARS } from '../constants/avatars';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 
 interface FeedbackPoint {
   label: string;
@@ -351,13 +352,22 @@ const DeleteDescription = styled.div`
   margin-bottom: ${({ theme }) => theme.spacing.xl};
 `;
 
+const EmptyState = styled.div`
+  padding: ${({ theme }) => theme.spacing.xl};
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px dashed ${({ theme }) => theme.colors.border};
+  text-align: center;
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
 export function MyPage() {
   const navigate = useNavigate();
-  const [studentAvatarIndex, setStudentAvatarIndex] = useState(1);
+  const { user, setAvatarId } = useCurrentUser();
   const [isGearOpen, setIsGearOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [pendingAvatarIndex, setPendingAvatarIndex] = useState(studentAvatarIndex);
+  const [pendingAvatarId, setPendingAvatarId] = useState(user.avatarId);
   const gearRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -374,17 +384,17 @@ export function MyPage() {
   }, [isGearOpen]);
 
   const openEditModal = () => {
-    setPendingAvatarIndex(studentAvatarIndex);
+    setPendingAvatarId(user.avatarId);
     setIsGearOpen(false);
     setIsEditOpen(true);
   };
 
   const saveEdit = () => {
-    setStudentAvatarIndex(pendingAvatarIndex);
+    setAvatarId(pendingAvatarId);
     setIsEditOpen(false);
   };
 
-  const studentAvatar = AVATARS[studentAvatarIndex];
+  const studentAvatar = AVATARS.find((avatar) => avatar.id === user.avatarId) ?? AVATARS[0];
 
   return (
     <>
@@ -401,8 +411,10 @@ export function MyPage() {
             <EditBadge>✏️</EditBadge>
           </AvatarWrapper>
           <NameBlock>
-            <StudentName>김하은</StudentName>
-            <StudentMeta>토론 3회 참여 · 4학년 2반 토론반</StudentMeta>
+            <StudentName>{user.name}</StudentName>
+            <StudentMeta>
+              토론 {user.discussionCount}회 참여 · {user.groupName}
+            </StudentMeta>
           </NameBlock>
           <GearWrapper ref={gearRef}>
             <GearButton
@@ -443,39 +455,51 @@ export function MyPage() {
           <FeedbackCard size="lg">
             <FeedbackHeader>
               <FeedbackTitle>누적 종합 피드백</FeedbackTitle>
-              <FeedbackSubtitle>지금까지 토론 3회</FeedbackSubtitle>
+              <FeedbackSubtitle>지금까지 토론 {user.discussionCount}회</FeedbackSubtitle>
             </FeedbackHeader>
-            <FeedbackList>
-              {FEEDBACK_POINTS.map((point) => (
-                <div key={point.label}>
-                  <FeedbackLabel $color={point.color}>{point.label}</FeedbackLabel>
-                  <FeedbackDescription>{point.description}</FeedbackDescription>
-                </div>
-              ))}
-            </FeedbackList>
-            <SummaryBox>
-              <b>종합 총평</b> — 세 번의 토론을 거치며 반론 능력이 1단계에서 3단계로 꾸준히
-              성장했어요. 이제 근거에 구체적 수치·출처를 더하고 발언 시간을 조금 더 길게 가져가면
-              한층 탄탄한 토론자가 될 거예요!
-            </SummaryBox>
+            {user.discussionCount === 0 ? (
+              <EmptyState>
+                아직 참여한 토론이 없어요. 첫 토론을 마치면 피드백이 여기에 쌓여요.
+              </EmptyState>
+            ) : (
+              <>
+                <FeedbackList>
+                  {FEEDBACK_POINTS.map((point) => (
+                    <div key={point.label}>
+                      <FeedbackLabel $color={point.color}>{point.label}</FeedbackLabel>
+                      <FeedbackDescription>{point.description}</FeedbackDescription>
+                    </div>
+                  ))}
+                </FeedbackList>
+                <SummaryBox>
+                  <b>종합 총평</b> — 세 번의 토론을 거치며 반론 능력이 1단계에서 3단계로 꾸준히
+                  성장했어요. 이제 근거에 구체적 수치·출처를 더하고 발언 시간을 조금 더 길게
+                  가져가면 한층 탄탄한 토론자가 될 거예요!
+                </SummaryBox>
+              </>
+            )}
           </FeedbackCard>
 
           <DiscussionSidebar>
             <SidebarLabel>참여한 토론</SidebarLabel>
-            {DISCUSSIONS.map((discussion) => (
-              <DiscussionItem
-                key={discussion.id}
-                size="sm"
-                onClick={() => navigate('/mypage/result')}
-              >
-                <DiscussionIcon>{discussion.icon}</DiscussionIcon>
-                <DiscussionInfo>
-                  <DiscussionTitle>{discussion.title}</DiscussionTitle>
-                  <DiscussionMeta>{discussion.meta}</DiscussionMeta>
-                </DiscussionInfo>
-                <DiscussionLink>결과 ›</DiscussionLink>
-              </DiscussionItem>
-            ))}
+            {DISCUSSIONS.length === 0 ? (
+              <EmptyState>아직 참여한 토론이 없어요.</EmptyState>
+            ) : (
+              DISCUSSIONS.map((discussion) => (
+                <DiscussionItem
+                  key={discussion.id}
+                  size="sm"
+                  onClick={() => navigate(`/mypage/result/${discussion.id}`)}
+                >
+                  <DiscussionIcon>{discussion.icon}</DiscussionIcon>
+                  <DiscussionInfo>
+                    <DiscussionTitle>{discussion.title}</DiscussionTitle>
+                    <DiscussionMeta>{discussion.meta}</DiscussionMeta>
+                  </DiscussionInfo>
+                  <DiscussionLink>결과 ›</DiscussionLink>
+                </DiscussionItem>
+              ))
+            )}
           </DiscussionSidebar>
         </MainGrid>
       </Content>
@@ -484,12 +508,12 @@ export function MyPage() {
         <ModalTitle>프로필 수정</ModalTitle>
         <ModalDescription>닉네임과 프로필 이미지를 바꿀 수 있어요</ModalDescription>
         <AvatarGrid>
-          {AVATARS.map((avatar, index) => (
+          {AVATARS.map((avatar) => (
             <AvatarOption
               key={avatar.id}
               type="button"
-              $selected={pendingAvatarIndex === index}
-              onClick={() => setPendingAvatarIndex(index)}
+              $selected={pendingAvatarId === avatar.id}
+              onClick={() => setPendingAvatarId(avatar.id)}
               title={avatar.label}
             >
               <AvatarOptionImg src={avatar.icon} alt={avatar.label} />

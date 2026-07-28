@@ -261,7 +261,7 @@ function App() {
     <Routes>
       <Route path="/" element={<ComponentShowcase />} />
       <Route path="/mypage" element={<MyPage />} />
-      <Route path="/mypage/result" element={<ResultPage />} />
+      <Route path="/mypage/result/:discussionId" element={<ResultPage />} />
       <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
     </Routes>
   );
