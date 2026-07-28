@@ -26,13 +26,17 @@ def test_transcription_job_contract() -> None:
     response = client.post(
         "/internal/ai/v1/transcriptions",
         json={
-            "roomId": 101,
-            "transcriptId": 1001,
-            "speakerId": 12,
-            "team": "PRO",
-            "stage": "OPENING",
+            "debate_id": "D-001",
+            "utterance_id": "U001",
+            "speaker_id": "AFF1",
+            "team_id": "AFF",
+            "format": "modified_karl_popper_3v3",
+            "stage": "opening",
+            "role": "입론자",
             "sequence": 1,
-            "audioUrl": "https://example.com/audio/sample.wav",
+            "target_speaker_id": None,
+            "time_limit_seconds": 120,
+            "audio_url": "https://example.com/audio/sample.wav",
             "language": "ko",
         },
     )
@@ -42,8 +46,8 @@ def test_transcription_job_contract() -> None:
     assert body["success"] is True
     assert body["data"]["jobType"] == "TRANSCRIPTION"
     assert body["data"]["status"] == "PENDING"
-    assert body["data"]["roomId"] == 101
-    assert body["data"]["transcriptId"] == 1001
+    assert body["data"]["debate_id"] == "D-001"
+    assert body["data"]["utterance_id"] == "U001"
 
     job_response = client.get(
         f"/internal/ai/v1/jobs/{body['data']['jobId']}",
@@ -53,23 +57,34 @@ def test_transcription_job_contract() -> None:
 
 
 def test_evaluation_job_contract() -> None:
-    """A valid transcript collection creates an evaluation job."""
+    """The v1.5 evaluation input creates an evaluation job."""
 
     response = client.post(
         "/internal/ai/v1/evaluations",
         json={
-            "roomId": 101,
-            "topic": "학교 내 휴대전화 사용을 허용해야 한다.",
-            "transcripts": [
+            "debate": {
+                "debate_id": "D-001",
+                "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
+                "format": "modified_karl_popper_3v3",
+                "grade": "초등학교 5~6학년",
+                "teams": [
+                    {"team_id": "AFF", "stance": "찬성"},
+                    {"team_id": "NEG", "stance": "반대"},
+                ],
+            },
+            "speakers": [
+                {"speaker_id": "AFF1", "team_id": "AFF", "role": "입론자"},
+                {"speaker_id": "NEG1", "team_id": "NEG", "role": "입론자"},
+            ],
+            "transcript": [
                 {
-                    "transcriptId": 1001,
-                    "speakerId": 12,
-                    "team": "PRO",
-                    "stage": "OPENING",
-                    "sequence": 1,
-                    "originalText": "학생들이 휴대전화를 사용할 수 있어야 합니다.",
-                    "refinedText": "학생들이 휴대전화를 사용할 수 있어야 합니다.",
-                    "confidence": 0.92,
+                    "utterance_id": "U001",
+                    "speaker_id": "AFF1",
+                    "start": 70.2,
+                    "end": 75.8,
+                    "text": "저희는 학교에서 스마트폰 사용을 제한해야 한다고 생각합니다.",
+                    "stt_confidence": 0.94,
+                    "stage": "opening",
                 }
             ],
         },
@@ -84,7 +99,7 @@ def test_validation_error_contract() -> None:
 
     response = client.post(
         "/internal/ai/v1/transcriptions",
-        json={"roomId": 0},
+        json={"debate_id": ""},
         headers={"X-Request-ID": "sample-request-id"},
     )
 
@@ -92,6 +107,42 @@ def test_validation_error_contract() -> None:
     assert response.json()["success"] is False
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert response.json()["requestId"] == "sample-request-id"
+
+
+def test_evaluation_rejects_unknown_transcript_speaker() -> None:
+    """Transcript speaker references must resolve before personal evaluation."""
+
+    response = client.post(
+        "/internal/ai/v1/evaluations",
+        json={
+            "debate": {
+                "debate_id": "D-001",
+                "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
+                "format": "modified_karl_popper_3v3",
+                "grade": "초등학교 5~6학년",
+                "teams": [
+                    {"team_id": "AFF", "stance": "찬성"},
+                    {"team_id": "NEG", "stance": "반대"},
+                ],
+            },
+            "speakers": [
+                {"speaker_id": "AFF1", "team_id": "AFF", "role": "입론자"},
+                {"speaker_id": "NEG1", "team_id": "NEG", "role": "입론자"},
+            ],
+            "transcript": [
+                {
+                    "utterance_id": "U001",
+                    "speaker_id": "UNKNOWN",
+                    "start": 70.2,
+                    "end": 75.8,
+                    "text": "화자를 확인할 수 없는 발언입니다.",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_missing_job_error_contract() -> None:

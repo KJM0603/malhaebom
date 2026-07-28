@@ -36,8 +36,8 @@ async def request_transcription(
 
     job = job_store.create(
         job_type=JobType.TRANSCRIPTION,
-        room_id=payload.room_id,
-        transcript_id=payload.transcript_id,
+        debate_id=payload.debate_id,
+        utterance_id=payload.utterance_id,
     )
     return success(request, job)
 
@@ -56,7 +56,7 @@ async def request_evaluation(
 
     job = job_store.create(
         job_type=JobType.EVALUATION,
-        room_id=payload.room_id,
+        debate_id=payload.debate.debate_id,
     )
     return success(request, job)
 

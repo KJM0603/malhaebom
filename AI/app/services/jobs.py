@@ -16,8 +16,8 @@ class JobStore:
         self,
         *,
         job_type: JobType,
-        room_id: int,
-        transcript_id: int | None = None,
+        debate_id: str,
+        utterance_id: str | None = None,
     ) -> JobAccepted:
         """Create a pending job."""
 
@@ -25,8 +25,8 @@ class JobStore:
             jobId=uuid4(),
             jobType=job_type,
             status=JobStatus.PENDING,
-            roomId=room_id,
-            transcriptId=transcript_id,
+            debate_id=debate_id,
+            utterance_id=utterance_id,
             createdAt=datetime.now(timezone.utc),
         )
         self._jobs[job.job_id] = job

@@ -1,35 +1,34 @@
-"""Speech-to-text request contract."""
+"""Speech-to-text request contract derived from the debate operation guide."""
 
 from enum import StrEnum
 
 from pydantic import AnyHttpUrl, BaseModel, Field
 
 
-class DebateTeam(StrEnum):
-    """Debate side proposed for the Backend-AI contract."""
+class TeamId(StrEnum):
+    """Team identifiers used by the LLM evaluation specification v1.5."""
 
-    PRO = "PRO"
-    CON = "CON"
-
-
-class DebateStage(StrEnum):
-    """Debate stages proposed for the Backend-AI contract."""
-
-    OPENING = "OPENING"
-    QUESTION = "QUESTION"
-    ANSWER = "ANSWER"
-    REBUTTAL = "REBUTTAL"
-    CLOSING = "CLOSING"
+    AFF = "AFF"
+    NEG = "NEG"
 
 
 class TranscriptionRequest(BaseModel):
-    """Request an asynchronous Korean transcription."""
+    """Request transcription for one scheduled utterance.
 
-    room_id: int = Field(gt=0, alias="roomId")
-    transcript_id: int = Field(gt=0, alias="transcriptId")
-    speaker_id: int = Field(gt=0, alias="speakerId")
-    team: DebateTeam
-    stage: DebateStage
+    Stage and role are strings because the supported debate formats have
+    different stage sets. Constraining them to one common five-stage enum would
+    discard format-specific stages such as evidence review or issue summary.
+    """
+
+    debate_id: str = Field(min_length=1, max_length=100)
+    utterance_id: str = Field(min_length=1, max_length=100)
+    speaker_id: str = Field(min_length=1, max_length=100)
+    team_id: TeamId
+    format: str = Field(min_length=1, max_length=100)
+    stage: str = Field(min_length=1, max_length=100)
+    role: str = Field(min_length=1, max_length=100)
     sequence: int = Field(gt=0)
-    audio_url: AnyHttpUrl = Field(alias="audioUrl")
+    target_speaker_id: str | None = Field(default=None, max_length=100)
+    time_limit_seconds: int | None = Field(default=None, gt=0)
+    audio_url: AnyHttpUrl
     language: str = Field(default="ko", min_length=2, max_length=10)

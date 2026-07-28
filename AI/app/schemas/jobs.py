@@ -30,8 +30,8 @@ class JobAccepted(BaseModel):
     job_id: UUID = Field(alias="jobId")
     job_type: JobType = Field(alias="jobType")
     status: JobStatus
-    room_id: int = Field(alias="roomId")
-    transcript_id: int | None = Field(default=None, alias="transcriptId")
+    debate_id: str
+    utterance_id: str | None = None
     retry_count: int = Field(default=0, alias="retryCount")
     created_at: datetime = Field(alias="createdAt")
 
