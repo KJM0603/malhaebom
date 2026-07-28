@@ -145,3 +145,18 @@ flowchart LR
 현재 사용자 식별은 BE-003의 OAuth 구현을 기다리는 임시 경계인
 `CurrentUserIdProvider`를 통한다. 개발 환경 구현은 `X-Dummy-User-Id` 헤더를 읽으며,
 OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다.
+
+온보딩 완료 요청의 역할은 학생·교사만 허용한다. 관리자 역할은 운영 인증 또는 관리 경계에서 부여되는 값이므로 온보딩 요청 DTO에는 노출하지 않고, 상태 응답에서는 기존 관리자 계정을 표현할 수 있도록 `ADMIN`을 제공한다.
+
+## Backend ERD v1.1 도메인 구조 (2026-07-28)
+
+`data/schema.sql`과 Backend JPA 모델은 `v 1.1-snapshot.json`을 기준으로 다음 경계로 구성한다.
+
+- `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
+- `debate`: 토론방, 토론 역할 정의·배정, 토론 구간, 발언 기록
+- `report`: 토론 종합 리포트, 평가 기준, 발언별 AI 리포트, 사용자 AI 리포트
+- `notification`: 사용자 알림
+- `support`: 도움 요청 이력
+- `moderation`: 금칙어
+
+기존 그룹 모듈의 의사결정과 동일하게 모듈 간 FK는 JPA 객체 연관관계가 아닌 `Long` 식별자로 매핑한다. DB의 FK 제약은 `data/schema.sql`에서 유지한다. ERD의 `DATETIME`, `DATETIME(3)`, `LONGTEXT`는 PostgreSQL의 `TIMESTAMP(0)`, `TIMESTAMP(3)`, `TEXT`로 변환한다. `banned` 테이블에 남아 있는 이름과 타입이 없는 `Field` 자리표시자는 유효한 컬럼으로 해석할 수 없어 스키마와 엔티티에서 제외한다.

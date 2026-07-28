@@ -12,21 +12,21 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @Component
 public class OnboardingInterceptor implements HandlerInterceptor {
 
-    private final CurrentUserIdProvider currentUserIdProvider;
-    private final OnboardingService onboardingService;
+  private final CurrentUserIdProvider currentUserIdProvider;
+  private final OnboardingService onboardingService;
 
-    public OnboardingInterceptor(
-            CurrentUserIdProvider currentUserIdProvider, OnboardingService onboardingService) {
-        this.currentUserIdProvider = currentUserIdProvider;
-        this.onboardingService = onboardingService;
-    }
+  public OnboardingInterceptor(
+      CurrentUserIdProvider currentUserIdProvider, OnboardingService onboardingService) {
+    this.currentUserIdProvider = currentUserIdProvider;
+    this.onboardingService = onboardingService;
+  }
 
-    @Override
-    public boolean preHandle(
-            HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if (!onboardingService.isCompleted(currentUserIdProvider.currentUserId())) {
-            throw new BusinessException(ErrorCode.ONBOARDING_REQUIRED);
-        }
-        return true;
+  @Override
+  public boolean preHandle(
+      HttpServletRequest request, HttpServletResponse response, Object handler) {
+    if (!onboardingService.isCompleted(currentUserIdProvider.currentUserId())) {
+      throw new BusinessException(ErrorCode.ONBOARDING_REQUIRED);
     }
+    return true;
+  }
 }

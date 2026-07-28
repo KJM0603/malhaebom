@@ -1,0 +1,45 @@
+package com.ssafy.MalhaeBom.report.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Entity
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Table(name = "transcript_ai_report")
+public class TranscriptAiReport {
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  @Column(name = "transcript_report_id")
+  private Long id;
+
+  @Column(name = "quoted_text", nullable = false, columnDefinition = "TEXT")
+  private String quotedText;
+
+  @Column(name = "observation", nullable = false, columnDefinition = "TEXT")
+  private String observation;
+
+  @Column(name = "improvement", nullable = false, columnDefinition = "TEXT")
+  private String improvement;
+
+  @Column(name = "suggested_phrase", columnDefinition = "TEXT")
+  private String suggestedPhrase;
+
+  @Column(name = "created_at", nullable = false)
+  private LocalDateTime createdAt;
+
+  @Column(name = "transcript_id", nullable = false)
+  private Long transcriptId;
+
+  @Column(name = "report_criterion_id", nullable = false)
+  private Long reportCriterionId;
+}

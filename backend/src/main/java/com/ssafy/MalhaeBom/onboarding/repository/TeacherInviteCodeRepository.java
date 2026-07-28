@@ -8,8 +8,8 @@ import org.springframework.data.jpa.repository.Lock;
 
 public interface TeacherInviteCodeRepository extends JpaRepository<TeacherInviteCode, Long> {
 
-    boolean existsByCode(String code);
+  boolean existsByCode(String code);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<TeacherInviteCode> findByCode(String code);
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<TeacherInviteCode> findByCode(String code);
 }

@@ -12,56 +12,44 @@ import org.springframework.http.server.ServerHttpRequest;
 
 class ApiResponseBodyAdviceTests {
 
-    private final ApiResponseBodyAdvice advice = new ApiResponseBodyAdvice();
+  private final ApiResponseBodyAdvice advice = new ApiResponseBodyAdvice();
 
-    @Test
-    void wrapsControllerResponse() {
-        Map<String, String> body = Map.of("message", "ok");
+  @Test
+  void wrapsControllerResponse() {
+    Map<String, String> body = Map.of("message", "ok");
 
-        Object result = advice.beforeBodyWrite(
-                body,
-                null,
-                MediaType.APPLICATION_JSON,
-                null,
-                request("/api/groups"),
-                null);
+    Object result =
+        advice.beforeBodyWrite(
+            body, null, MediaType.APPLICATION_JSON, null, request("/api/groups"), null);
 
-        assertThat(result).isEqualTo(ApiResponse.success(body));
-    }
+    assertThat(result).isEqualTo(ApiResponse.success(body));
+  }
 
-    @Test
-    void doesNotWrapSwaggerResponse() {
-        Map<String, Object> body = Map.of("openapi", "3.0.0");
+  @Test
+  void doesNotWrapSwaggerResponse() {
+    Map<String, Object> body = Map.of("openapi", "3.0.0");
 
-        Object result = advice.beforeBodyWrite(
-                body,
-                null,
-                MediaType.APPLICATION_JSON,
-                null,
-                request("/api-docs"),
-                null);
+    Object result =
+        advice.beforeBodyWrite(
+            body, null, MediaType.APPLICATION_JSON, null, request("/api-docs"), null);
 
-        assertThat(result).isSameAs(body);
-    }
+    assertThat(result).isSameAs(body);
+  }
 
-    @Test
-    void doesNotWrapExistingApiResponse() {
-        ApiResponse<String> body = ApiResponse.success("already wrapped");
+  @Test
+  void doesNotWrapExistingApiResponse() {
+    ApiResponse<String> body = ApiResponse.success("already wrapped");
 
-        Object result = advice.beforeBodyWrite(
-                body,
-                null,
-                MediaType.APPLICATION_JSON,
-                null,
-                request("/api/groups"),
-                null);
+    Object result =
+        advice.beforeBodyWrite(
+            body, null, MediaType.APPLICATION_JSON, null, request("/api/groups"), null);
 
-        assertThat(result).isSameAs(body);
-    }
+    assertThat(result).isSameAs(body);
+  }
 
-    private ServerHttpRequest request(String path) {
-        ServerHttpRequest request = mock(ServerHttpRequest.class);
-        when(request.getURI()).thenReturn(URI.create(path));
-        return request;
-    }
+  private ServerHttpRequest request(String path) {
+    ServerHttpRequest request = mock(ServerHttpRequest.class);
+    when(request.getURI()).thenReturn(URI.create(path));
+    return request;
+  }
 }
