@@ -78,9 +78,14 @@ public class OnboardingService {
   }
 
   private User findUser(Long userId) {
-    return userRepository
+    User user =
+        userRepository
         .findById(userId)
         .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+    if (user.isWithdrawn()) {
+      throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
+    }
+    return user;
   }
 
   private OnboardingStatusResponse toStatus(User user) {
