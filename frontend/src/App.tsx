@@ -270,6 +270,7 @@ function App() {
       <Route path="/mypage" element={<MyPage />} />
       <Route path="/mypage/result/:discussionId" element={<ResultPage />} />
       <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
+      <Route path="/teacher/mypage/result/:discussionId" element={<ResultPage role="teacher" />} />
       <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
       <Route path="/rooms/:roomId/lobby" element={<DiscussionLobbyPage />} />
     </Routes>

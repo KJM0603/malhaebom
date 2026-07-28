@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
   INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),
   UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "사용자 인증 정보가 필요합니다."),
+  ACCOUNT_WITHDRAWN(HttpStatus.UNAUTHORIZED, "탈퇴한 계정입니다."),
   INVALID_INVITE_CODE(HttpStatus.BAD_REQUEST, "초대코드 형식이 올바르지 않습니다."),
   FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
   ONBOARDING_REQUIRED(HttpStatus.FORBIDDEN, "온보딩을 완료해야 서비스를 이용할 수 있습니다."),

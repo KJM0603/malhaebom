@@ -57,7 +57,10 @@ public class GroupService {
       try {
         LearningGroup group =
             learningGroupCreator.create(
-                currentUser.getId(), request.groupName(), "", inviteCodeGenerator.generate());
+                currentUser.getId(),
+                request.groupName(),
+                request.groupDescription(),
+                inviteCodeGenerator.generate());
         return CreateGroupResponse.from(group);
       } catch (InviteCodeCollisionException exception) {
         // Generate another code in a new transaction.
@@ -71,7 +74,7 @@ public class GroupService {
   public JoinGroupResponse join(JoinGroupRequest request) {
     User currentUser = getCurrentUser();
     requireRole(currentUser, UserRole.ROLE_STUDENT);
-    String inviteCode = normalizeInviteCode(request.groupCode());
+    String inviteCode = normalizeInviteCode(request.inviteCode());
 
     LearningGroup group =
         learningGroupRepository
@@ -89,9 +92,14 @@ public class GroupService {
 
   private User getCurrentUser() {
     Long currentUserId = currentUserIdProvider.currentUserId();
-    return userRepository
+    User currentUser =
+        userRepository
         .findById(currentUserId)
         .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+    if (currentUser.isWithdrawn()) {
+      throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
+    }
+    return currentUser;
   }
 
   private String normalizeInviteCode(String inviteCode) {
