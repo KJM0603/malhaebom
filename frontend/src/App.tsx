@@ -1,12 +1,15 @@
 import { useState } from 'react';
+import { Route, Routes } from 'react-router-dom';
 import styled from 'styled-components';
-import { Header } from './components/Header';
+import { AppHeader } from './components/AppHeader';
 import { Button } from './components/Button';
 import { StatusBadge } from './components/StatusBadge';
 import { Modal } from './components/Modal';
 import { Input } from './components/Input';
 import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
+import { MyPage } from './pages/MyPage';
+import { TeacherDashboardPage } from './pages/TeacherDashboardPage';
 import { theme } from './styles/theme';
 
 const Container = styled.main`
@@ -133,7 +136,7 @@ const ModalBody = styled.p`
   margin-bottom: ${({ theme }) => theme.spacing.lg};
 `;
 
-function App() {
+function ComponentShowcase() {
   const [count, setCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -141,19 +144,16 @@ function App() {
 
   return (
     <>
-      <Header
+      <AppHeader
         title="말해봄"
         role="teacher"
-        onBack={() => {}}
-        onForward={() => {}}
         notificationCount={3}
         avatarSrc={AVATARS[0].icon}
         avatarAlt={AVATARS[0].label}
       />
-      <Header
-        title="마이페이지"
+      <AppHeader
+        title="말해봄 (학생)"
         role="student"
-        onBack={() => {}}
         avatarSrc={AVATARS[1].icon}
         avatarAlt={AVATARS[1].label}
       />
@@ -252,6 +252,16 @@ function App() {
         <Button onClick={() => setIsModalOpen(false)}>닫기</Button>
       </Modal>
     </>
+  );
+}
+
+function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<ComponentShowcase />} />
+      <Route path="/mypage" element={<MyPage />} />
+      <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
+    </Routes>
   );
 }
 
