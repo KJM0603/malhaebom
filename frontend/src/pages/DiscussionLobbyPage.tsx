@@ -127,7 +127,7 @@ const ROOM_INFO = {
 
 const Page = styled.div`
   min-height: 100svh;
-  background: #fbf6ec;
+  background: ${({ theme }) => theme.colors.background};
   padding-bottom: 84px;
 `;
 

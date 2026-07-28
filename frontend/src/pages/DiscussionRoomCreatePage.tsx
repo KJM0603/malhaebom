@@ -117,7 +117,7 @@ const MAX_PREP_FINAL_SECONDS = 60;
 
 const Page = styled.div`
   min-height: 100%;
-  background: #fbf6ec;
+  background: ${({ theme }) => theme.colors.background};
 `;
 
 const Main = styled.main`
