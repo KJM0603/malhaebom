@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { ThemeProvider } from 'styled-components';
 import App from './App.tsx';
+import { CurrentUserProvider } from './hooks/useCurrentUser';
 import { GlobalStyle } from './styles/GlobalStyle';
 import { theme } from './styles/theme';
 
@@ -11,7 +12,9 @@ createRoot(document.getElementById('root')!).render(
     <ThemeProvider theme={theme}>
       <GlobalStyle />
       <BrowserRouter>
-        <App />
+        <CurrentUserProvider>
+          <App />
+        </CurrentUserProvider>
       </BrowserRouter>
     </ThemeProvider>
   </StrictMode>,
