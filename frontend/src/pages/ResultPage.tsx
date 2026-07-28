@@ -206,7 +206,7 @@ const RoomInfo = styled.div`
 
 const RoomTopicLine = styled.div`
   font-size: ${({ theme }) => theme.fontSizes.sm};
-  color: ${({ theme }) => theme.colors.textMuted};
+  color: ${({ theme }) => theme.colors.text};
 `;
 
 const MainGrid = styled.div`
@@ -367,7 +367,7 @@ const EvalNoteBox = styled.div<{ $tone: 'neutral' | 'positive' }>`
 `;
 
 const EvalNoteLabel = styled.div<{ $tone: 'neutral' | 'positive' }>`
-  font-size: ${({ theme }) => theme.fontSizes.xs};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
   margin-bottom: ${({ theme }) => theme.spacing['2xs']};
   color: ${({ $tone, theme }) => ($tone === 'positive' ? theme.colors.secondaryPressed : theme.colors.accentHover)};

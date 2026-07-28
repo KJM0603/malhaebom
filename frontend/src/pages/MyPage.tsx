@@ -219,7 +219,7 @@ const FeedbackList = styled.div`
 
 const FeedbackLabel = styled.div<{ $color: string }>`
   margin-bottom: ${({ theme }) => theme.spacing['2xs']};
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-size: ${({ theme }) => theme.fontSizes.md};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
   color: ${({ $color, theme }) => theme.colors[$color as keyof typeof theme.colors]};
 `;
@@ -236,7 +236,7 @@ const SummaryBox = styled.div`
   border-radius: ${({ theme }) => theme.radii.md};
   background: ${({ theme }) => theme.colors.secondaryLight};
   color: ${({ theme }) => theme.colors.secondaryPressed};
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-size: ${({ theme }) => theme.fontSizes.md};
   line-height: ${({ theme }) => theme.lineHeights.loose};
 `;
 
