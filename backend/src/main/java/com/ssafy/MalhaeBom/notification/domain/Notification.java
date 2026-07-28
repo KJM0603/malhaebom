@@ -16,12 +16,26 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "notifications")
 public class Notification {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "notification_id") private Long id;
-    @Column(nullable = false, length = 30) private String type;
-    @Column(name = "reference_id") private Long referenceId;
-    @Column(nullable = false, length = 255) private String message;
-    @Column(name = "is_read", nullable = false) private boolean read;
-    @Column(name = "created_at", nullable = false) private LocalDateTime createdAt;
-    @Column(name = "recipient_user_id", nullable = false) private Long recipientUserId;
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  @Column(name = "notification_id")
+  private Long id;
+
+  @Column(nullable = false, length = 30)
+  private String type;
+
+  @Column(name = "reference_id")
+  private Long referenceId;
+
+  @Column(nullable = false, length = 255)
+  private String message;
+
+  @Column(name = "is_read", nullable = false)
+  private boolean read;
+
+  @Column(name = "created_at", nullable = false)
+  private LocalDateTime createdAt;
+
+  @Column(name = "recipient_user_id", nullable = false)
+  private Long recipientUserId;
 }

@@ -18,24 +18,24 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = "dummyUser")
 public class OnboardingController {
 
-    private final OnboardingService onboardingService;
-    private final CurrentUserIdProvider currentUserIdProvider;
+  private final OnboardingService onboardingService;
+  private final CurrentUserIdProvider currentUserIdProvider;
 
-    public OnboardingController(
-            OnboardingService onboardingService, CurrentUserIdProvider currentUserIdProvider) {
-        this.onboardingService = onboardingService;
-        this.currentUserIdProvider = currentUserIdProvider;
-    }
+  public OnboardingController(
+      OnboardingService onboardingService, CurrentUserIdProvider currentUserIdProvider) {
+    this.onboardingService = onboardingService;
+    this.currentUserIdProvider = currentUserIdProvider;
+  }
 
-    @GetMapping("/status")
-    public ApiResponse<OnboardingStatusResponse> getStatus() {
-        return ApiResponse.success(onboardingService.getStatus(currentUserIdProvider.currentUserId()));
-    }
+  @GetMapping("/status")
+  public ApiResponse<OnboardingStatusResponse> getStatus() {
+    return ApiResponse.success(onboardingService.getStatus(currentUserIdProvider.currentUserId()));
+  }
 
-    @PostMapping
-    public ApiResponse<OnboardingStatusResponse> complete(
-            @Valid @RequestBody OnboardingRequest request) {
-        return ApiResponse.success(
-                onboardingService.complete(currentUserIdProvider.currentUserId(), request));
-    }
+  @PostMapping
+  public ApiResponse<OnboardingStatusResponse> complete(
+      @Valid @RequestBody OnboardingRequest request) {
+    return ApiResponse.success(
+        onboardingService.complete(currentUserIdProvider.currentUserId(), request));
+  }
 }

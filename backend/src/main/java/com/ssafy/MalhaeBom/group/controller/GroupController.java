@@ -21,18 +21,16 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = "dummyUser")
 public class GroupController {
 
-    private final GroupService groupService;
+  private final GroupService groupService;
 
-    @PostMapping
-    public ResponseEntity<CreateGroupResponse> create(
-            @Valid @RequestBody CreateGroupRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(groupService.create(request));
-    }
+  @PostMapping
+  public ResponseEntity<CreateGroupResponse> create(
+      @Valid @RequestBody CreateGroupRequest request) {
+    return ResponseEntity.status(HttpStatus.CREATED).body(groupService.create(request));
+  }
 
-    @PostMapping("/join")
-    public ResponseEntity<JoinGroupResponse> join(
-            @Valid @RequestBody JoinGroupRequest request) {
-        return ResponseEntity.ok(groupService.join(request));
-    }
+  @PostMapping("/join")
+  public ResponseEntity<JoinGroupResponse> join(@Valid @RequestBody JoinGroupRequest request) {
+    return ResponseEntity.ok(groupService.join(request));
+  }
 }

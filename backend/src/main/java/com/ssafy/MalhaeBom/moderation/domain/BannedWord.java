@@ -15,7 +15,11 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "banned")
 public class BannedWord {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "banned_id") private Long id;
-    @Column(name = "banned_word", length = 30) private String word;
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  @Column(name = "banned_id")
+  private Long id;
+
+  @Column(name = "banned_word", length = 30)
+  private String word;
 }

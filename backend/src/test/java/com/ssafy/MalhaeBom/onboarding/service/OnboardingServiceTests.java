@@ -8,8 +8,8 @@ import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.onboarding.domain.TeacherInviteCode;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRequest;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRole;
-import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusRole;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusResponse;
+import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusRole;
 import com.ssafy.MalhaeBom.onboarding.repository.TeacherInviteCodeRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
@@ -25,93 +25,103 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class OnboardingServiceTests {
 
-    private static final long TEST_USER_ID = 980000001L;
+  private static final long TEST_USER_ID = 980000001L;
 
-    @Autowired private UserRepository userRepository;
-    @Autowired private TeacherInviteCodeRepository teacherInviteCodeRepository;
-    @Autowired private OnboardingService onboardingService;
+  @Autowired private UserRepository userRepository;
+  @Autowired private TeacherInviteCodeRepository teacherInviteCodeRepository;
+  @Autowired private OnboardingService onboardingService;
 
-    @BeforeEach
-    void setUp() {
-        userRepository.save(new User(TEST_USER_ID, 980000002L, "onboarding-test@example.com"));
-    }
+  @BeforeEach
+  void setUp() {
+    userRepository.save(new User(TEST_USER_ID, 980000002L, "onboarding-test@example.com"));
+  }
 
-    @Test
-    void studentCanCompleteWithoutTeacherCode() {
-        OnboardingStatusResponse response = onboardingService.complete(
-                TEST_USER_ID, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
-
-        assertThat(response.completed()).isTrue();
-        assertThat(response.realName()).isEqualTo("홍길동");
-        assertThat(response.profileImageId()).isEqualTo(3);
-        assertThat(response.role()).isEqualTo(OnboardingStatusRole.STUDENT);
-    }
-
-    @Test
-    void teacherUsesValidFiveCharacterInviteCode() {
-        LocalDateTime now = LocalDateTime.now();
-        TeacherInviteCode code = teacherInviteCodeRepository.save(
-                new TeacherInviteCode(980000001L, "TST01", "학교", 1, now.minusDays(1), now.plusDays(1)));
-
-        OnboardingStatusResponse response = onboardingService.complete(
-                TEST_USER_ID, new OnboardingRequest("김교사", 8, OnboardingRole.TEACHER, "TST01"));
-
-        assertThat(response.role()).isEqualTo(OnboardingStatusRole.TEACHER);
-        assertThat(teacherInviteCodeRepository.findById(code.getId()).orElseThrow().getUsedCount())
-                .isEqualTo(1);
-    }
-
-    @Test
-    void expiredTeacherCodeIsRejected() {
-        LocalDateTime now = LocalDateTime.now();
-        teacherInviteCodeRepository.save(
-                new TeacherInviteCode(980000002L, "OLD01", "학교", 10, now.minusDays(2), now.minusDays(1)));
-
-        assertThatThrownBy(() -> onboardingService.complete(
-                        TEST_USER_ID,
-                        new OnboardingRequest("김교사", 1, OnboardingRole.TEACHER, "OLD01")))
-                .isInstanceOfSatisfying(BusinessException.class, exception ->
-                        assertThat(exception.errorCode())
-                                .isEqualTo(ErrorCode.INVALID_TEACHER_INVITE_CODE));
-    }
-
-    @Test
-    void exhaustedTeacherCodeIsRejected() {
-        LocalDateTime now = LocalDateTime.now();
-        TeacherInviteCode code = new TeacherInviteCode(
-                980000003L, "MAX01", "학교", 1, now.minusDays(1), now.plusDays(1));
-        code.use();
-        teacherInviteCodeRepository.save(code);
-
-        assertThatThrownBy(() -> onboardingService.complete(
-                        TEST_USER_ID,
-                        new OnboardingRequest("김교사", 1, OnboardingRole.TEACHER, "MAX01")))
-                .isInstanceOfSatisfying(BusinessException.class, exception ->
-                        assertThat(exception.errorCode())
-                                .isEqualTo(ErrorCode.INVALID_TEACHER_INVITE_CODE));
-    }
-
-    @Test
-    void completedOnboardingCannotBeSubmittedAgain() {
+  @Test
+  void studentCanCompleteWithoutTeacherCode() {
+    OnboardingStatusResponse response =
         onboardingService.complete(
-                TEST_USER_ID, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
+            TEST_USER_ID, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
 
-        assertThatThrownBy(() -> onboardingService.complete(
-                        TEST_USER_ID,
-                        new OnboardingRequest("홍길동", 4, OnboardingRole.STUDENT, null)))
-                .isInstanceOfSatisfying(BusinessException.class, exception ->
-                        assertThat(exception.errorCode())
-                                .isEqualTo(ErrorCode.ONBOARDING_ALREADY_COMPLETED));
-    }
+    assertThat(response.completed()).isTrue();
+    assertThat(response.realName()).isEqualTo("홍길동");
+    assertThat(response.profileImageId()).isEqualTo(3);
+    assertThat(response.role()).isEqualTo(OnboardingStatusRole.STUDENT);
+  }
 
-    @Test
-    void adminRoleIsReturnedOnlyByStatusResponse() {
-        User admin = userRepository.findById(TEST_USER_ID).orElseThrow();
-        admin.completeOnboarding("관리자", 1, UserRole.ROLE_ADMIN);
+  @Test
+  void teacherUsesValidFiveCharacterInviteCode() {
+    LocalDateTime now = LocalDateTime.now();
+    TeacherInviteCode code =
+        teacherInviteCodeRepository.save(
+            new TeacherInviteCode(980000001L, "TST01", "학교", 1, now.minusDays(1), now.plusDays(1)));
 
-        OnboardingStatusResponse response = onboardingService.getStatus(TEST_USER_ID);
+    OnboardingStatusResponse response =
+        onboardingService.complete(
+            TEST_USER_ID, new OnboardingRequest("김교사", 8, OnboardingRole.TEACHER, "TST01"));
 
-        assertThat(response.completed()).isTrue();
-        assertThat(response.role()).isEqualTo(OnboardingStatusRole.ADMIN);
-    }
+    assertThat(response.role()).isEqualTo(OnboardingStatusRole.TEACHER);
+    assertThat(teacherInviteCodeRepository.findById(code.getId()).orElseThrow().getUsedCount())
+        .isEqualTo(1);
+  }
+
+  @Test
+  void expiredTeacherCodeIsRejected() {
+    LocalDateTime now = LocalDateTime.now();
+    teacherInviteCodeRepository.save(
+        new TeacherInviteCode(980000002L, "OLD01", "학교", 10, now.minusDays(2), now.minusDays(1)));
+
+    assertThatThrownBy(
+            () ->
+                onboardingService.complete(
+                    TEST_USER_ID, new OnboardingRequest("김교사", 1, OnboardingRole.TEACHER, "OLD01")))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.errorCode()).isEqualTo(ErrorCode.INVALID_TEACHER_INVITE_CODE));
+  }
+
+  @Test
+  void exhaustedTeacherCodeIsRejected() {
+    LocalDateTime now = LocalDateTime.now();
+    TeacherInviteCode code =
+        new TeacherInviteCode(980000003L, "MAX01", "학교", 1, now.minusDays(1), now.plusDays(1));
+    code.use();
+    teacherInviteCodeRepository.save(code);
+
+    assertThatThrownBy(
+            () ->
+                onboardingService.complete(
+                    TEST_USER_ID, new OnboardingRequest("김교사", 1, OnboardingRole.TEACHER, "MAX01")))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.errorCode()).isEqualTo(ErrorCode.INVALID_TEACHER_INVITE_CODE));
+  }
+
+  @Test
+  void completedOnboardingCannotBeSubmittedAgain() {
+    onboardingService.complete(
+        TEST_USER_ID, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
+
+    assertThatThrownBy(
+            () ->
+                onboardingService.complete(
+                    TEST_USER_ID, new OnboardingRequest("홍길동", 4, OnboardingRole.STUDENT, null)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.errorCode())
+                    .isEqualTo(ErrorCode.ONBOARDING_ALREADY_COMPLETED));
+  }
+
+  @Test
+  void adminRoleIsReturnedOnlyByStatusResponse() {
+    User admin = userRepository.findById(TEST_USER_ID).orElseThrow();
+    admin.completeOnboarding("관리자", 1, UserRole.ROLE_ADMIN);
+
+    OnboardingStatusResponse response = onboardingService.getStatus(TEST_USER_ID);
+
+    assertThat(response.completed()).isTrue();
+    assertThat(response.role()).isEqualTo(OnboardingStatusRole.ADMIN);
+  }
 }

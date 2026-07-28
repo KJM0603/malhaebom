@@ -12,81 +12,79 @@ import java.time.LocalDateTime;
 @Table(name = "users")
 public class User {
 
-    @Id
-    @Column(name = "user_id")
-    private Long id;
+  @Id
+  @Column(name = "user_id")
+  private Long id;
 
-    @Column(name = "kakao_id", nullable = false, unique = true)
-    private Long kakaoId;
+  @Column(name = "kakao_id", nullable = false, unique = true)
+  private Long kakaoId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private UserRole role = UserRole.ROLE_NO_INFO;
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private UserRole role = UserRole.ROLE_NO_INFO;
 
-    @Column(name = "real_name")
-    private String realName;
+  @Column(name = "real_name")
+  private String realName;
 
-    @Column(nullable = false)
-    private String email;
+  @Column(nullable = false)
+  private String email;
 
-    @Column(name = "profile_image_id")
-    private Integer profileImageId;
+  @Column(name = "profile_image_id")
+  private Integer profileImageId;
 
-    @Column(name = "refresh_token_hash")
-    private String refreshTokenHash;
+  @Column(name = "refresh_token_hash")
+  private String refreshTokenHash;
 
-    @Column(name = "refresh_token_expires_at")
-    private LocalDateTime refreshTokenExpiresAt;
+  @Column(name = "refresh_token_expires_at")
+  private LocalDateTime refreshTokenExpiresAt;
 
-    protected User() {}
+  protected User() {}
 
-    public User(Long id, Long kakaoId, String email) {
-        this.id = id;
-        this.kakaoId = kakaoId;
-        this.email = email;
-    }
+  public User(Long id, Long kakaoId, String email) {
+    this.id = id;
+    this.kakaoId = kakaoId;
+    this.email = email;
+  }
 
-    public boolean isOnboardingCompleted() {
-        return realName != null
-                && profileImageId != null
-                && role != UserRole.ROLE_NO_INFO;
-    }
+  public boolean isOnboardingCompleted() {
+    return realName != null && profileImageId != null && role != UserRole.ROLE_NO_INFO;
+  }
 
-    public void completeOnboarding(String realName, Integer profileImageId, UserRole role) {
-        this.realName = realName;
-        this.profileImageId = profileImageId;
-        this.role = role;
-    }
+  public void completeOnboarding(String realName, Integer profileImageId, UserRole role) {
+    this.realName = realName;
+    this.profileImageId = profileImageId;
+    this.role = role;
+  }
 
-    public Long getId() {
-        return id;
-    }
+  public Long getId() {
+    return id;
+  }
 
-    public UserRole getRole() {
-        return role;
-    }
+  public UserRole getRole() {
+    return role;
+  }
 
-    public String getRealName() {
-        return realName;
-    }
+  public String getRealName() {
+    return realName;
+  }
 
-    public Integer getProfileImageId() {
-        return profileImageId;
-    }
+  public Integer getProfileImageId() {
+    return profileImageId;
+  }
 
-    public Long getKakaoId() {
-        return kakaoId;
-    }
+  public Long getKakaoId() {
+    return kakaoId;
+  }
 
-    public String getEmail() {
-        return email;
-    }
+  public String getEmail() {
+    return email;
+  }
 
-    public String getRefreshTokenHash() {
-        return refreshTokenHash;
-    }
+  public String getRefreshTokenHash() {
+    return refreshTokenHash;
+  }
 
-    public LocalDateTime getRefreshTokenExpiresAt() {
-        return refreshTokenExpiresAt;
-    }
+  public LocalDateTime getRefreshTokenExpiresAt() {
+    return refreshTokenExpiresAt;
+  }
 }
