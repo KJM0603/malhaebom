@@ -7,9 +7,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.health import router as health_router
+from app.api.debate_contexts import router as debate_contexts_router
 from app.api.jobs import router as jobs_router
 from app.core.config import get_settings
-from app.errors import TranscriptionError
+from app.errors import DebateContextError, TranscriptionError
 
 
 def error_response(
@@ -91,6 +92,18 @@ def create_app() -> FastAPI:
             message=exc.message,
         )
 
+    @application.exception_handler(DebateContextError)
+    async def handle_debate_context_error(
+        request: Request,
+        exc: DebateContextError,
+    ) -> JSONResponse:
+        return error_response(
+            request,
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+        )
+
     @application.exception_handler(HTTPException)
     async def handle_http_error(
         request: Request,
@@ -109,6 +122,7 @@ def create_app() -> FastAPI:
         return {"message": "MalhaeBom AI Internal API is running."}
 
     application.include_router(health_router)
+    application.include_router(debate_contexts_router, prefix=settings.api_prefix)
     application.include_router(jobs_router, prefix=settings.api_prefix)
     return application
 

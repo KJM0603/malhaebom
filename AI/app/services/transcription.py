@@ -1,10 +1,10 @@
-"""audio_url 기반 GMS Whisper 전사 서비스."""
+"""MinIO audio_key 기반 GMS Whisper 전사 서비스."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from app.clients.audio_source import AudioSourceClient
+from app.clients.audio_source import MinioAudioSourceClient
 from app.clients.gms import (
     GmsConfigurationError,
     GmsProviderError,
@@ -134,15 +134,15 @@ class TranscriptionService:
     def __init__(
         self,
         settings: Settings,
-        source_client: AudioSourceClient | None = None,
+        source_client: MinioAudioSourceClient | None = None,
         gms_client: GmsTranscriptionClient | None = None,
     ) -> None:
         self.settings = settings
-        self.source_client = source_client or AudioSourceClient(settings)
+        self.source_client = source_client or MinioAudioSourceClient(settings)
         self.gms_client = gms_client or GmsTranscriptionClient(settings)
 
     async def transcribe(self, payload: TranscriptionRequest) -> TranscriptionResponse:
-        """audio_url을 읽고 Whisper text만 내부 결과로 반환한다."""
+        """MinIO object를 읽고 Whisper text만 내부 결과로 반환한다."""
 
         normalized_language = normalize_language(payload.language)
         if not self.settings.gms_key:
@@ -152,7 +152,7 @@ class TranscriptionService:
                 status_code=503,
             )
 
-        downloaded = await self.source_client.download(str(payload.audio_url))
+        downloaded = await self.source_client.download(payload.audio_key)
         filename = _normalize_filename(downloaded.filename, downloaded.content_type)
         validate_audio(
             filename=filename,

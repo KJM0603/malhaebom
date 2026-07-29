@@ -7,11 +7,46 @@ from fastapi.testclient import TestClient
 
 from app.api.jobs import get_transcription_job_runner
 from app.main import app
+from app.schemas.debate_context import (
+    DebateContextCreateRequest,
+    TeamContextCreateRequest,
+    UserContextCreateRequest,
+    UtteranceContextCreateRequest,
+)
 from app.schemas.jobs import JobFailure, JobType
 from app.schemas.transcription import TranscriptionRequest
 from app.services.jobs import job_store
+from app.stores.debate_context import debate_context_store
 
 client = TestClient(app)
+
+
+def create_contract_context() -> None:
+    debate_context_store.create(
+        DebateContextCreateRequest(
+            debate_id="D-001",
+            topic="테스트 주제",
+            teams=[
+                TeamContextCreateRequest(
+                    team_id="AFF",
+                    stance="AFF",
+                    users=[
+                        UserContextCreateRequest(
+                            user_id="AFF1",
+                            utterances=[
+                                UtteranceContextCreateRequest(
+                                    utterance_id="U001",
+                                    order=1,
+                                    role="입론자",
+                                )
+                            ],
+                        )
+                    ],
+                ),
+                TeamContextCreateRequest(team_id="NEG", stance="NEG"),
+            ],
+        )
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -22,10 +57,13 @@ def isolate_contract_jobs():
         return None
 
     job_store.clear()
+    debate_context_store.clear()
+    create_contract_context()
     app.dependency_overrides[get_transcription_job_runner] = lambda: noop_runner
     yield
     app.dependency_overrides.clear()
     job_store.clear()
+    debate_context_store.clear()
 
 
 def test_health() -> None:
@@ -39,6 +77,74 @@ def test_health() -> None:
         "service": "malhaebom-ai",
         "version": "0.1.0",
     }
+
+
+def test_debate_context_contract_precreates_utterance() -> None:
+    response = client.post(
+        "/internal/ai/v1/debate-contexts",
+        json={
+            "debate_id": "D-002",
+            "topic": "테스트 주제 2",
+            "teams": [
+                {
+                    "team_id": "AFF",
+                    "stance": "AFF",
+                    "users": [
+                        {
+                            "user_id": "AFF2",
+                            "utterances": [
+                                {
+                                    "utterance_id": "U002",
+                                    "order": 1,
+                                    "role": "입론자",
+                                    "stage": "opening",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {"team_id": "NEG", "stance": "NEG", "users": []},
+            ],
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["data"]["status"] == "IN_PROGRESS"
+    assert response.json()["data"]["teams"]["AFF"]["users"]["AFF2"][
+        "utterances"
+    ]["U002"]["content"] is None
+
+    status_response = client.patch(
+        "/internal/ai/v1/debate-contexts/D-002/status",
+        json={"status": "ENDED"},
+    )
+    assert status_response.status_code == 200
+    assert status_response.json()["data"]["status"] == "ENDED"
+
+    get_response = client.get("/internal/ai/v1/debate-contexts/D-002")
+    assert get_response.status_code == 200
+    assert get_response.json()["data"]["debate_id"] == "D-002"
+
+
+def test_transcription_rejects_unregistered_utterance() -> None:
+    response = client.post(
+        "/internal/ai/v1/transcriptions",
+        json={
+            "debate_id": "D-001",
+            "utterance_id": "U999",
+            "speaker_id": "AFF1",
+            "team_id": "AFF",
+            "format": "modified_karl_popper_3v3",
+            "stage": "opening",
+            "role": "입론자",
+            "sequence": 1,
+            "audio_key": "samples/U999.wav",
+            "language": "ko",
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "UTTERANCE_NOT_FOUND"
 
 
 def test_transcription_job_contract() -> None:
@@ -57,7 +163,7 @@ def test_transcription_job_contract() -> None:
             "sequence": 1,
             "target_speaker_id": None,
             "time_limit_seconds": 120,
-            "audio_url": "https://example.com/audio/sample.wav",
+            "audio_key": "samples/sample.wav",
             "language": "ko",
         },
     )
@@ -189,7 +295,7 @@ def test_transcription_retry_contract() -> None:
         stage="opening",
         role="입론자",
         sequence=1,
-        audio_url="https://example.com/audio/sample.wav",
+        audio_key="samples/sample.wav",
         language="ko",
     )
     job = job_store.create(
