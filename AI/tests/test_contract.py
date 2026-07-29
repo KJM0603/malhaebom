@@ -38,7 +38,6 @@ def create_contract_context() -> None:
                                     utterance_id="U001",
                                     order=1,
                                     role="입론자",
-                                    stage="opening",
                                 )
                             ],
                         )

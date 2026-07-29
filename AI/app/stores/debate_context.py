@@ -107,7 +107,6 @@ class UtteranceContext(BaseModel):
     utterance_id: str
     order: int
     role: str
-    stage: str | None = None
     criterion_ids: list[str] = Field(default_factory=list)
     # 컨텍스트 생성 시에는 비어 있고 STT 성공 시에만 채워진다.
     content: str | None = None
@@ -150,7 +149,6 @@ class UtteranceContextCreateRequest(BaseModel):
     utterance_id: str = Field(min_length=1, max_length=100)
     order: int = Field(gt=0)
     role: str = Field(min_length=1, max_length=100)
-    stage: str | None = Field(default=None, max_length=100)
     criterion_ids: list[str] = Field(default_factory=list)
     start_time: float | None = Field(default=None, alias="startTime", ge=0)
     end_time: float | None = Field(default=None, alias="endTime", gt=0)
@@ -344,10 +342,6 @@ class DebateContextStore:
         if (
             utterance.order != payload.sequence
             or utterance.role != payload.role
-            or (
-                utterance.stage is not None
-                and utterance.stage != payload.stage
-            )
         ):
             raise DebateContextError(
                 code="UTTERANCE_METADATA_MISMATCH",

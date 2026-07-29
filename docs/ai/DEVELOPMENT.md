@@ -77,7 +77,7 @@ Content-Type: application/json
         {
           "user_id":"AFF1",
           "utterances":[
-            {"utterance_id":"U001","order":1,"role":"입론자","stage":"opening"}
+            {"utterance_id":"U001","order":1,"role":"입론자"}
           ]
         }
       ]

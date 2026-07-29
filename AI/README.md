@@ -39,7 +39,6 @@ Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에 대해�
               "utterance_id": "U001",
               "order": 1,
               "role": "입론자",
-              "stage": "opening",
               "startTime": 0,
               "endTime": 120
             }
@@ -97,7 +96,7 @@ debate_id
         └── utterances[utterance_id]
 ```
 
-팀 리포트와 사용자 개별 리포트는 각각 팀 기준 `T1~T4`, 개인 기준 `P1~P4`가 들어 있는 `criteria` 배열로 생성하고, 평가 단계에서 rating·observation·improvement를 채운다. 발언도 order·role·stage·시간·criterion_ids를 먼저 만들며 `content`만 비워 둔다. 동일한 `utterance_id`가 다시 처리되면 기존 발언의 content와 STT 상태만 갱신한다. 전사 요청은 `user_id`를 우선 사용하고, 기존 AI-001 요청에는 `speaker_id`를 호환용으로 사용할 수 있다.
+팀 리포트와 사용자 개별 리포트는 각각 팀 기준 `T1~T4`, 개인 기준 `P1~P4`가 들어 있는 `criteria` 배열로 생성하고, 평가 단계에서 rating·observation·improvement를 채운다. 발언도 order·role·시간·criterion_ids를 먼저 만들며 `content`만 비워 둔다. 동일한 `utterance_id`가 다시 처리되면 기존 발언의 content와 STT 상태만 갱신한다. 전사 요청은 `user_id`를 우선 사용하고, 기존 AI-001 요청에는 `speaker_id`를 호환용으로 사용할 수 있다.
 
 이 map은 현재 프로세스 메모리에만 존재하며 서버 재시작·다중 AI 인스턴스 간 공유는 지원하지 않는다.
 

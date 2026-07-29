@@ -64,7 +64,6 @@ def create_context_for_payload(payload: TranscriptionRequest) -> None:
                                     utterance_id=payload.utterance_id,
                                     order=payload.sequence,
                                     role=payload.role,
-                                    stage=payload.stage,
                                 )
                             ],
                         )

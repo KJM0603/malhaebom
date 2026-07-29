@@ -59,7 +59,6 @@ def create_context() -> None:
                                     utterance_id="U001",
                                     order=1,
                                     role="찬성 입론",
-                                    stage="opening",
                                     criterion_ids=["P1"],
                                     startTime=0,
                                     endTime=120,
