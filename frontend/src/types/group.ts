@@ -22,3 +22,12 @@ export interface JoinGroupResult {
   groupName: string;
   memberCount: number;
 }
+
+/** 메인 페이지 상단 그룹 필터에 필요한 요약 정보. API 연동 전이라 목업 데이터로 다룬다. */
+export interface MyGroupSummary {
+  id: string;
+  name: string;
+  inviteCode: string;
+  memberCount: number;
+  icon: string;
+}
