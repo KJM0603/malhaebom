@@ -4,7 +4,7 @@ import styled, { css } from 'styled-components';
 export type HeaderRole = 'teacher' | 'student';
 
 export interface HeaderProps {
-  title: string;
+  title: ReactNode;
   role: HeaderRole;
   onLogoClick?: () => void;
   onBack?: () => void;
@@ -22,7 +22,8 @@ const Bar = styled.header`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing.md};
-  padding: ${({ theme }) => theme.spacing.lg} 28px;
+  height: 76px;
+  padding: 0 28px;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
   background: ${({ theme }) => theme.colors.backwhite};
 `;

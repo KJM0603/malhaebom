@@ -11,7 +11,7 @@
 
 ## 배경
 
-현재 AI 서버는 AI-001 전사 작업 계약을 통해 받은 `audio_url`을 다운로드해, 별도 Whisper 모델을 GPU에 설치하지 않고 SSAFY가 제공하는 GMS OpenAI 호환 API로 전사한다.
+현재 AI 서버는 AI-001 전사 작업 계약을 통해 받은 `audio_key`로 MinIO object를 읽어, 별도 Whisper 모델을 GPU에 설치하지 않고 SSAFY가 제공하는 GMS OpenAI 호환 API로 전사한다.
 
 ## 고려한 선택지
 
@@ -29,7 +29,7 @@
 
 ## 결정
 
-현재 티켓에서는 선택지 1을 제안한다. FastAPI background task가 `audio_url`의 오디오를 검증한 뒤 GMS의 `/v1/audio/transcriptions` endpoint로 전달하고, `whisper-1`의 text 결과를 job result에 저장한다.
+현재 티켓에서는 선택지 1을 제안한다. FastAPI background task가 MinIO의 `audio_key` 오디오를 검증한 뒤 GMS의 `/v1/audio/transcriptions` endpoint로 전달하고, `whisper-1`의 text 결과를 job result에 저장한다. MinIO는 개발 Compose에서 예시 음성 object를 제공하며, AI는 SDK로 제한된 크기만 읽는다.
 
 ## 근거
 

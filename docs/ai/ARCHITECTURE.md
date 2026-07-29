@@ -29,7 +29,9 @@ flowchart LR
     AI -->|multipart audio + whisper-1| GMS
 ```
 
-현재 AI의 전사 흐름은 `Backend JSON request -> 202 job -> audio_url download -> GMS Whisper -> job result`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다.
+현재 AI의 전사 흐름은 `Backend JSON request -> 202 job -> MinIO audio_key read -> GMS Whisper -> job result`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다.
+
+Backend가 `POST /debate-contexts`로 토론·팀·사용자·발언 메타데이터를 먼저 등록하면 process-local `debate_context_store`가 이를 보관한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. STT 성공 시 기존 발언의 `content`와 `transcription_status`만 갱신하며, order·role·시간 정보는 사전 등록값을 유지한다. 팀 기준 T1~T4, 개인 기준 P1~P4는 컨텍스트 생성 시 기본 생성하고 평가 단계에서 채운다. 요청에 `user_id`가 있으면 이를 사용하고 없으면 AI-001 호환용 `speaker_id`를 사용한다.
 
 ## 주요 디렉터리
 
@@ -37,10 +39,11 @@ flowchart LR
 AI/
 ├── main.py
 ├── app/
-│   ├── api/health.py, jobs.py
+│   ├── api/health.py, jobs.py, debate_contexts.py
 │   ├── clients/audio_source.py, gms.py
 │   ├── core/config.py
 │   ├── services/jobs.py, transcription.py
+│   ├── stores/debate_context.py
 │   └── schemas/
 ├── requirements.txt
 ├── requirements-dev.txt
@@ -88,10 +91,12 @@ docs/ai/
 - AI `app/main.py`: canonical FastAPI app, 공통 응답·오류 처리와 router 등록을 담당한다.
 - AI `main.py`: Uvicorn·Docker Compose 호환 진입점으로 `app.main.app`을 노출한다.
 - AI `app/api/jobs.py`: AI-001 전사·평가 작업 접수와 job 조회·재시도를 담당한다.
-- AI `app/clients/audio_source.py`: `audio_url`에서 제한된 크기의 오디오를 다운로드한다.
+- AI `app/clients/audio_source.py`: MinIO의 `audio_key` object를 제한된 크기로 읽는다.
 - AI `app/clients/gms.py`: GMS API 호출과 provider 응답을 내부 text 결과로 변환한다.
 - AI `app/services/transcription.py`: 오디오 검증과 GMS 전사 pipeline을 담당한다.
 - AI `app/services/jobs.py`: in-memory job 상태 전이와 background 전사 실행을 담당한다.
+- AI `app/api/debate_contexts.py`: 토론 컨텍스트 사전 생성·조회·상태 전이를 담당한다.
+- AI `app/stores/debate_context.py`: 토론 세션별 전사·리포트·feedback context를 process-local map으로 보관한다.
 - Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
 - FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
 - 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
@@ -129,6 +134,9 @@ S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의
 AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 
 - `POST /internal/ai/v1/transcriptions`
+- `POST /internal/ai/v1/debate-contexts`
+- `GET /internal/ai/v1/debate-contexts/{debate_id}`
+- `PATCH /internal/ai/v1/debate-contexts/{debate_id}/status`
 - `POST /internal/ai/v1/evaluations`
 - `GET /internal/ai/v1/jobs/{jobId}`
 - `POST /internal/ai/v1/jobs/{jobId}/retry`
@@ -139,13 +147,13 @@ AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-전사 job은 presigned `audio_url`을 읽어 다음 GMS endpoint로 전달한다.
+전사 job은 MinIO bucket의 `audio_key` object를 읽어 다음 GMS endpoint로 전달한다.
 
 ```text
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·presigned URL·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
+GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·MinIO credential·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
 
 ## 변경 시 주의할 경계
 
@@ -177,7 +185,7 @@ flowchart LR
     Browser -. Swagger 헤더 사용자 식별·그룹 API .-> BE
     Browser -. Swagger·health 확인 .-> AI
     BE -->|postgres:5432| DB
-    AI -->|HTTPS audio download| ObjectStorage[Audio Object Storage]
+    AI -->|MinIO object read| ObjectStorage[MinIO]
     AI -->|HTTPS multipart + whisper-1| GMS
 ```
 
