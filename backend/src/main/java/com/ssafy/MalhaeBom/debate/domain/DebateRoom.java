@@ -45,6 +45,18 @@ public class DebateRoom {
   @Column(name = "ended_at", columnDefinition = "TIMESTAMP(0)")
   private LocalDateTime endedAt;
 
+  @Column(name = "prerp_between_enable")
+  private Boolean prepBetweenEnabled;
+
+  @Column(name = "prep_between_seconds")
+  private Long prepBetweenSeconds;
+
+  @Column(name = "prep_final_enabled")
+  private Boolean prepFinalEnabled;
+
+  @Column(name = "prep_final_seconds")
+  private Long prepFinalSeconds;
+
   @Column(name = "host_user_id", nullable = false)
   private Long hostUserId;
 

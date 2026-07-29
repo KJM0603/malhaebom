@@ -1,0 +1,1742 @@
+{
+  "entityData": [
+    {
+      "_id": "NjwMbgRyJkRR5DarJ",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1690,
+        "y": 1190
+      },
+      "name": "팀 리포트",
+      "pName": "team_report",
+      "fields": [
+        {
+          "_id": "W5AtAJkEvAxmzbtbB",
+          "name": "팀 이름",
+          "pName": "team_name",
+          "domain": "",
+          "type": "VARCHAR(20)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "reportSide202607",
+          "name": "대상 진영",
+          "pName": "side",
+          "domain": "",
+          "type": "VARCHAR(10)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "TEAM 리포트에서 필수",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "reportStrategy26",
+          "name": "전략 요약",
+          "pName": "strategy_summary",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "reportPriority26",
+          "name": "우선 개선점",
+          "pName": "priority_improvement",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "teamReportPkFk2026",
+            "name": "리포트 ID",
+            "pName": "report_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "AI 리포트 ID를 참조하는 공유 PK",
+            "relEntity": "ngKob43DqZZxHLSx3",
+            "relFieldId": "B9hf6N9jSmzewtBaY",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ],
+        "fks": []
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "ngKob43DqZZxHLSx3",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1860,
+        "y": 1000
+      },
+      "name": "AI 리포트",
+      "pName": "ai_report",
+      "fields": [
+        {
+          "_id": "CR3KwxCM46r9EHqJ5",
+          "name": "생성 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "B9hf6N9jSmzewtBaY",
+            "name": "리포트 ID",
+            "pName": "report_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "aiReportRoomFk2026",
+            "name": "토론방 ID",
+            "pName": "debate_room_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "hj2zb2tSt335yGuyS",
+            "relFieldId": "Enydx9qWCA79ISjs8",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "86n7Z8dRQNRb4owxH",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 560,
+        "y": 1220
+      },
+      "name": "발언 기록 AI 리포트",
+      "pName": "transcript_ai_report",
+      "fields": [
+        {
+          "_id": "trQuotedText2026",
+          "name": "근거 인용문",
+          "pName": "quoted_text",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "trObservation26",
+          "name": "관찰 내용",
+          "pName": "observation",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "trImprovement26",
+          "name": "개선점",
+          "pName": "improvement",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "trSuggestion2026",
+          "name": "개선 발언 예시",
+          "pName": "suggested_phrase",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "trCreatedAt2026",
+          "name": "생성 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "KyRd2x7q3ifl6GQGw",
+            "name": "발언 기록 AI 리포트 ID",
+            "pName": "transcript_report_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "trTranscriptFk26",
+            "name": "발언 기록 ID",
+            "pName": "transcript_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "i7RgTsQYSqELXNpsH",
+            "relFieldId": "KMzKG5mSoyPstUeC9",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          },
+          {
+            "_id": "trCriterionFk206",
+            "name": "리포트 기준 평가 ID",
+            "pName": "report_criterion_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "f6mDrvAumxopGxPTy",
+            "relFieldId": "criterionPk2026A",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "f6mDrvAumxopGxPTy",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1050,
+        "y": 1250
+      },
+      "name": "AI 리포트 기준별 평가",
+      "pName": "ai_report_criterion",
+      "fields": [
+        {
+          "_id": "criterionCode26A",
+          "name": "평가 기준 코드",
+          "pName": "criterion_code",
+          "domain": "",
+          "type": "VARCHAR(10)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "팀 T1~T4 또는 개인 P1~P4",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "criterionScore2A",
+          "name": "기준별 발언 판정",
+          "pName": "speech_score",
+          "domain": "",
+          "type": "ENUM('잘함','부분수행','개선필요','판단불가')",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "종합점수가 아닌 개별 기준 판정",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "criterionObserve",
+          "name": "관찰점",
+          "pName": "observation",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "criterionImprove",
+          "name": "개선점",
+          "pName": "improvement",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "criterionPk2026A",
+            "name": "리포트 기준 평가 ID",
+            "pName": "report_criterion_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "criterionAiReportFk2026",
+            "name": "AI 리포트 ID",
+            "pName": "report_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "ngKob43DqZZxHLSx3",
+            "relFieldId": "B9hf6N9jSmzewtBaY",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "Yvvjcb5EnzWr39rfh",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1410,
+        "y": 980
+      },
+      "name": "최종 리포트",
+      "pName": "final_report",
+      "fields": [
+        {
+          "_id": "SsE2XAX93Gpcx89Sv",
+          "name": "리포트 전문",
+          "pName": "total_report",
+          "domain": "",
+          "type": "JSON",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "zeTMJy4jNMLE4Yi9o",
+          "name": "생성 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "finalReportRoomFk2026",
+            "name": "토론방 ID",
+            "pName": "debate_room_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "토론방 FK이자 공유 PK",
+            "relEntity": "hj2zb2tSt335yGuyS",
+            "relFieldId": "Enydx9qWCA79ISjs8",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ],
+        "fks": []
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "yGHKw3RsKG3QgPqzN",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 550,
+        "y": 620
+      },
+      "name": "유저 그룹",
+      "pName": "group_member",
+      "fields": [],
+      "keys": {
+        "pks": [
+          {
+            "_id": "KDGAUuRqphlhHVlnE",
+            "name": "유저 ID",
+            "pName": "user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "유저 FK이자 복합 PK",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          },
+          {
+            "_id": "S8GrgmolaHr8IRh1E",
+            "name": "그룹 ID",
+            "pName": "group_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "그룹 FK이자 복합 PK",
+            "relEntity": "XiWZGQgiozM9ff7ZL",
+            "relFieldId": "plBArp5B1Id9Z850k",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ],
+        "fks": []
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "TR7Kfam9ZRaRBuuSy",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1560,
+        "y": 20
+      },
+      "name": "교사 인증 코드",
+      "pName": "teacher_invite_code",
+      "fields": [
+        {
+          "_id": "pOaUVgAk7Gdp0CXP9",
+          "name": "코드",
+          "pName": "code",
+          "domain": "",
+          "type": "VARCHAR(20)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "공문에 적히는 값, UNIQUE",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "K63LSFZH3UDqpNVGM",
+          "name": "학교/기관명",
+          "pName": "school_name",
+          "domain": "",
+          "type": "VARCHAR(255)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "어느 학교에 발급했는지, 관리·검색용",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "rerqtHioRRdzHzmA4",
+          "name": "최대 사용 인원",
+          "pName": "max_uses",
+          "domain": "",
+          "type": "INT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "null이면 무제한",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "KR1VxavU07zUHLnnB",
+          "name": "사용된 인원",
+          "pName": "used_count",
+          "domain": "",
+          "type": "INT",
+          "defaultValue": "0",
+          "isAllowNull": false,
+          "comment": "가입 완료 시마다 +1, max_uses와 비교해 유효성 검증",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "buQzkChMbyIbNiCdx",
+          "name": "발급 시각",
+          "pName": "issued_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "isAllowNull": false,
+          "comment": "코드 유효성 검증에 필요",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "nuVxUZpfbH9vOWOU6",
+          "name": "만료 시각",
+          "pName": "expires_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "공문에 유효기한이 있는 경우",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "6JDWYlgAACTP9gyv1",
+            "name": "코드 ID",
+            "pName": "code_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": []
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "my8BaAsbcBLHGRYYt",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1530,
+        "y": 710
+      },
+      "name": "선생님 호출 이력",
+      "pName": "help_request_log",
+      "fields": [
+        {
+          "_id": "dmQAtKCsXRpJG2Tr8",
+          "name": "사유",
+          "pName": "reason",
+          "domain": "",
+          "type": "VARCHAR(20)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "CONFLICT(친구와 다툼)/TECH_ISSUE(화면·소리 이상)/ETC(기타)",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "hzUjEcPVJ2tRKJC06",
+          "name": "기타 사유 내용",
+          "pName": "etc_text",
+          "domain": "",
+          "type": "VARCHAR(255)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "reason=ETC일 때만",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "DPdRO9YrxPbCkhdVi",
+          "name": "호출 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "isAllowNull": false,
+          "comment": "호출이 발생한 시각",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "ujOeHwdFcAefAZhnM",
+            "name": "호출 이력 ID",
+            "pName": "request_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "py2eBI2Y1rzw27jko",
+            "name": "토론방 ID",
+            "pName": "debate_room_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "호출이 발생한 토론방",
+            "relEntity": "hj2zb2tSt335yGuyS",
+            "relFieldId": "Enydx9qWCA79ISjs8",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          },
+          {
+            "_id": "oEKqazwJ7QFMPd3W2",
+            "name": "요청 유저 ID",
+            "pName": "requester_user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "호출한 학생",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          },
+          {
+            "_id": "XyygNdemkvdajgwb2",
+            "name": "처리 유저 ID",
+            "pName": "handled_by_user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": true,
+            "comment": "응답(처리)한 선생님, 미처리 시 NULL",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "S8hpZeBGKfAdnhEnZ",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 2110,
+        "y": 1190
+      },
+      "name": "개인 리포트",
+      "pName": "individual_report",
+      "fields": [
+        {
+          "_id": "reportPriority26",
+          "name": "우선 개선점",
+          "pName": "priority_improvement",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "individualReportPkFk2026",
+            "name": "리포트 ID",
+            "pName": "report_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "AI 리포트 ID를 참조하는 공유 PK",
+            "relEntity": "ngKob43DqZZxHLSx3",
+            "relFieldId": "B9hf6N9jSmzewtBaY",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "reportRoomRoleF",
+            "name": "토론방 역할 ID",
+            "pName": "debate_room_role_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": true,
+            "comment": "INDIVIDUAL 리포트에서 필수",
+            "relEntity": "ghPz9ifF9RYdJDudX",
+            "relFieldId": "JHUdKF0j7elKPoh3p",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "hj2zb2tSt335yGuyS",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1020,
+        "y": 670
+      },
+      "name": "토론방",
+      "pName": "debate_room",
+      "fields": [
+        {
+          "_id": "2JDBld6DYyeNdjIs9",
+          "name": "방 이름",
+          "pName": "room_name",
+          "domain": "",
+          "type": "VARCHAR(100)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "hVLXnGBB19sMLT6mn",
+          "name": "토론 주제",
+          "pName": "debate_topic",
+          "domain": "",
+          "type": "VARCHAR(500)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "OjkeaBKsoRRCQ5WMO",
+          "name": "토론 종류",
+          "pName": "debate_type",
+          "domain": "",
+          "type": "VARCHAR(30)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "5AHO4ZektUJrhQR6F",
+          "name": "생성 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "isAllowNull": false,
+          "comment": "목록 정렬·완료방 자동 정리 기준",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "EecAtpf7ZJ69PqcUD",
+          "name": "종료 시각",
+          "pName": "ended_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "실시간 status는 Redis, 이건 영구 이력용",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "nkeomRcFQZxJHschZ",
+          "name": "사이사이 준비시간 사용여부",
+          "pName": "prerp_between_enable",
+          "domain": "",
+          "type": "BOOLEAN",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "WMBNmKxqaJH4BuC2Y",
+          "name": "사이사이 준비시간",
+          "pName": "prep_between_seconds",
+          "domain": "",
+          "type": "BIGINT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "BT6ujbGGRAQwmuCi9",
+          "name": "최종발언 준비시간 사용여부",
+          "pName": "prep_final_enabled",
+          "domain": "",
+          "type": "BOOLEAN",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "uctMaTG5HuA7mr5D2",
+          "name": "최종발언 준비시간",
+          "pName": "prep_final_seconds",
+          "domain": "",
+          "type": "BIGINT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "Enydx9qWCA79ISjs8",
+            "name": "토론방 ID",
+            "pName": "debate_room_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "O4lKNEfvuP1uRr6YI",
+            "name": "방장 유저 ID",
+            "pName": "host_user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "토론방 방장",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          },
+          {
+            "_id": "Ctu8zF9OHzlwUMVmI",
+            "name": "그룹 ID",
+            "pName": "group_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "XiWZGQgiozM9ff7ZL",
+            "relFieldId": "plBArp5B1Id9Z850k",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "Ew6r5ETMynP5RuKAd",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1000,
+        "y": 70
+      },
+      "name": "유저 AI 리포트",
+      "pName": "user_ai_report",
+      "fields": [
+        {
+          "_id": "0fPk47ozfmPPQr7kK",
+          "name": "내용",
+          "pName": "content",
+          "domain": "",
+          "type": "TEXT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "AI가 생성한 발언 기록 분석 리포트 원문",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "gqXaYM6EXPxmOB6u7",
+          "name": "생성 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "isAllowNull": false,
+          "comment": "리포트 생성 시각",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "user_report_pk",
+            "name": "유저 AI 리포트 ID",
+            "pName": "user_report_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "user_fk",
+            "name": "유저 ID",
+            "pName": "user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "분석 대상 유저",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "ghPz9ifF9RYdJDudX",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1540,
+        "y": 520
+      },
+      "name": "토론방 역할 설정",
+      "pName": "debate_room_role",
+      "fields": [],
+      "keys": {
+        "pks": [
+          {
+            "_id": "JHUdKF0j7elKPoh3p",
+            "name": "토론방 역할 ID",
+            "pName": "debate_room_role_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "CSzOjD8uQO001xtSV",
+            "name": "토론방 ID",
+            "pName": "debate_room_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "같은 토론방 내 역할 번호는 중복 불가",
+            "relEntity": "hj2zb2tSt335yGuyS",
+            "relFieldId": "Enydx9qWCA79ISjs8",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          },
+          {
+            "_id": "2ceN59UAgN2BR4cXs",
+            "name": "유저 ID",
+            "pName": "user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": true,
+            "comment": "역할 배정 전에는 NULL 가능",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          },
+          {
+            "_id": "roomRoleDefFk26A",
+            "name": "토론 역할 정의 ID",
+            "pName": "debate_role_definition_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "apDgc2Mh7H7ibue9G",
+            "relFieldId": "roleDefPk202607A",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "PeSZCNygrgwjjJoC2",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 510,
+        "y": 330
+      },
+      "name": "알림 내역",
+      "pName": "notifications",
+      "fields": [
+        {
+          "_id": "Cr990RtoreVy0x70a",
+          "name": "알림 유형",
+          "pName": "type",
+          "domain": "",
+          "type": "VARCHAR(30)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "HELP_REQUEST(선생님 호출)/GROWTH_INSIGHT(학생 성장 알림)",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "n4D8yeNWqfu7Uhpgd",
+          "name": "참조 ID",
+          "pName": "reference_id",
+          "domain": "",
+          "type": "BIGINT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "type=HELP_REQUEST면 help_request_log.request_id. 타입별 참조 테이블이 달라 DB FK로 강제하지 않고 애플리케이션에서 관리",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "XlIBlTiNhAnq8Xs2n",
+          "name": "메시지",
+          "pName": "message",
+          "domain": "",
+          "type": "VARCHAR(255)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "알림에 표시될 텍스트",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "y0Ng9nqVusefKpLxC",
+          "name": "읽음 여부",
+          "pName": "is_read",
+          "domain": "",
+          "type": "BOOLEAN",
+          "defaultValue": "false",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "7DJ1lj4YplT6m62LA",
+          "name": "생성 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "CI5CFKlFNXfsfYQc8",
+            "name": "알림 ID",
+            "pName": "notification_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "gc7oRpZKskSeoI0Mr",
+            "name": "수신자 유저 ID",
+            "pName": "recipient_user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "알림 받는 사람(선생님)",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "i7RgTsQYSqELXNpsH",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 980,
+        "y": 980
+      },
+      "name": "토론 발언 기록",
+      "pName": "debate_transcript",
+      "fields": [
+        {
+          "_id": "transcriptText26",
+          "name": "발언 내용",
+          "pName": "transcript_content",
+          "domain": "",
+          "type": "LONGTEXT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "transcriptStart2",
+          "name": "발화 시작 시각",
+          "pName": "spoken_at",
+          "domain": "",
+          "type": "DATETIME(3)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "transcriptEnd202",
+          "name": "발화 종료 시각",
+          "pName": "ended_at",
+          "domain": "",
+          "type": "DATETIME(3)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "transcriptCreate",
+          "name": "생성 시각",
+          "pName": "created_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "CURRENT_TIMESTAMP",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "KMzKG5mSoyPstUeC9",
+            "name": "발언 기록 ID",
+            "pName": "transcript_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "transcriptRoomRFA",
+            "name": "토론방 역할 ID",
+            "pName": "debate_room_role_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "ghPz9ifF9RYdJDudX",
+            "relFieldId": "JHUdKF0j7elKPoh3p",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "Hagi4Krwwd6efmJEw",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 950,
+        "y": 320
+      },
+      "name": "유저",
+      "pName": "users",
+      "fields": [
+        {
+          "_id": "P6ihgIqLSmNqE40fA",
+          "name": "카카오 ID",
+          "pName": "kakao_id",
+          "domain": "",
+          "type": "BIGINT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "카카오 OAuth2.0에서 받아옴, 중복 가입 방지용 UNIQUE",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "raVNqTIAae24HZKjh",
+          "name": "유저 역할",
+          "pName": "role",
+          "domain": "",
+          "type": "VARCHAR(255)",
+          "defaultValue": "ROLE_NO_INFO",
+          "isAllowNull": false,
+          "comment": "ROLE_NO_INFO/ROLE_STUDENT/ROLE_TEACHER/ROLE_ADMIN",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "t3X13npgW2zMj518Y",
+          "name": "실명",
+          "pName": "real_name",
+          "domain": "",
+          "type": "VARCHAR(255)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "온보딩 시 입력",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "Xoblu17rNy8H6h8l7",
+          "name": "이메일",
+          "pName": "email",
+          "domain": "",
+          "type": "VARCHAR(255)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "카카오 OAuth2.0에서 받아옴",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "wePut0SstzyshA6P3",
+          "name": "프로필 이미지 ID",
+          "pName": "profile_image_id",
+          "domain": "",
+          "type": "INT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "프리셋 캐릭터 이미지 8종 중 선택(1~8)",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "MsHarAJOCBnD3XkfF",
+          "name": "리프레시 토큰 해시",
+          "pName": "refresh_token_hash",
+          "domain": "",
+          "type": "VARCHAR(255)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "원문이 아닌 해시값 저장, 재로그인 시 덮어씀(1:1)",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "NuYUPnmbpD0ezNmRE",
+          "name": "리프레시 토큰 만료 시각",
+          "pName": "refresh_token_expires_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "5sPHCFs7E2GPKRTNp",
+          "name": "탈퇴 시각",
+          "pName": "withdrawn_at",
+          "domain": "",
+          "type": "DATETIME",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "NULL이면 활성 계정, 값이 있으면 해당 시각에 탈퇴한 계정",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "GhnuKoneNo41eoPni",
+            "name": "유저 ID",
+            "pName": "user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": []
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "apDgc2Mh7H7ibue9G",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1500,
+        "y": 320
+      },
+      "name": "토론 역할 정의",
+      "pName": "debate_role_definition",
+      "fields": [
+        {
+          "_id": "roleDefType2026A",
+          "name": "토론 유형",
+          "pName": "debate_type",
+          "domain": "",
+          "type": "VARCHAR(30)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "토론 형식별 역할 정의",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "roleDefSide2026A",
+          "name": "진영",
+          "pName": "team_side",
+          "domain": "",
+          "type": "VARCHAR(10)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "PRO/CON/OBSERVER",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "roleDefName2026A",
+          "name": "역할명",
+          "pName": "role_name",
+          "domain": "",
+          "type": "VARCHAR(50)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "roleDefOrder2026",
+          "name": "진행 순서",
+          "pName": "stage_order",
+          "domain": "",
+          "type": "INT",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "토론 유형과 진영 안에서의 발언 단계 순서",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "roleDefSeconds26",
+          "name": "발언 제한 시간(초)",
+          "pName": "speech_seconds",
+          "domain": "",
+          "type": "INT",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "roleDefPk202607A",
+            "name": "토론 역할 정의 ID",
+            "pName": "debate_role_definition_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": []
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "CY9MhjjHf4yx9cKGK",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 1590,
+        "y": 200
+      },
+      "name": "금칙어",
+      "pName": "banned",
+      "fields": [
+        {
+          "_id": "oMu7kFiNh8ruaaNHK",
+          "name": "금칙어",
+          "pName": "banned_word",
+          "domain": "",
+          "type": "VARCHAR(30)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "HCjPvYJXCY9bA2jyH",
+            "name": "금칙어 id",
+            "pName": "banned_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": []
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    },
+    {
+      "_id": "XiWZGQgiozM9ff7ZL",
+      "_diagramId": "jmpGs8uqcKS52vo6x",
+      "position": {
+        "x": 550,
+        "y": 750
+      },
+      "name": "그룹",
+      "pName": "learning_group",
+      "fields": [
+        {
+          "_id": "mbjhPInRVkLUhY7gb",
+          "name": "참여용 코드",
+          "pName": "invite_code",
+          "domain": "",
+          "type": "VARCHAR(20)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "UNIQUE",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "tP7ySeQMgV0Lh8WvA",
+          "name": "그룹명",
+          "pName": "group_name",
+          "domain": "",
+          "type": "VARCHAR(100)",
+          "defaultValue": "",
+          "isAllowNull": false,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "wFv0Yg7NZRBT7qYHD",
+          "name": "그룹 설명",
+          "pName": "group_description",
+          "domain": "",
+          "type": "VARCHAR(500)",
+          "defaultValue": "",
+          "isAllowNull": true,
+          "comment": "",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        },
+        {
+          "_id": "BTq0Zf2pCLxb0lnXv",
+          "name": "그룹 인원",
+          "pName": "member_count",
+          "domain": "",
+          "type": "INT",
+          "defaultValue": "0",
+          "isAllowNull": false,
+          "comment": "참여/탈퇴 시 트랜잭션으로 갱신",
+          "relEntity": null,
+          "relFieldId": null,
+          "relType": null,
+          "relGroupId": null
+        }
+      ],
+      "keys": {
+        "pks": [
+          {
+            "_id": "plBArp5B1Id9Z850k",
+            "name": "그룹 ID",
+            "pName": "group_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": null,
+            "relFieldId": null,
+            "relType": null,
+            "relGroupId": null
+          }
+        ],
+        "fks": [
+          {
+            "_id": "2Rra6fSEVQOEXfnQs",
+            "name": "관리자 유저 ID",
+            "pName": "owner_user_id",
+            "domain": "",
+            "type": "BIGINT",
+            "defaultValue": "",
+            "isAllowNull": false,
+            "comment": "",
+            "relEntity": "Hagi4Krwwd6efmJEw",
+            "relFieldId": "GhnuKoneNo41eoPni",
+            "relType": "ZERO_OR_ONE_OR_MANY",
+            "relGroupId": null
+          }
+        ]
+      },
+      "color": "rgba(10, 10, 10, 0.5)"
+    }
+  ],
+  "memoData": [],
+  "domainData": [],
+  "createdAt": "2026-07-29T06:19:13.689Z",
+  "creatorName": "박정민",
+  "creatorThumb": "https://d2sqqdb3t4xrq5.cloudfront.net/images/no_img.jpg"
+}
