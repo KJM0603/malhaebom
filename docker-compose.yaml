@@ -41,6 +41,7 @@ services:
   livekit:
     image: livekit/livekit-server:v1.13.3
     container_name: malhaebom-livekit
+    network_mode: host
     environment:
       LIVEKIT_CONFIG: |
         port: 7880
@@ -53,10 +54,6 @@ services:
           node_ip: ${LIVEKIT_NODE_IP:-127.0.0.1}
         keys:
           ${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-dev-secret-please-change-1234567890}
-    ports:
-      - "${LIVEKIT_PORT:-7880}:7880"
-      - "${LIVEKIT_TCP_PORT:-7881}:7881"
-      - "${LIVEKIT_UDP_PORT:-7882}:7882/udp"
 
   minio:
     image: minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
