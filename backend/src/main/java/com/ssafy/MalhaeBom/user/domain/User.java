@@ -1,27 +1,30 @@
 package com.ssafy.MalhaeBom.user.domain;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 import java.util.Objects;
+import org.hibernate.annotations.ColumnDefault;
 
 @Entity
-@Table(name = "users")
+@Table(
+    name = "users",
+    uniqueConstraints = @jakarta.persistence.UniqueConstraint(name = "uq_users_kakao_id", columnNames = "kakao_id"))
 public class User {
 
   @Id
   @Column(name = "user_id")
   private Long id;
 
-  @Column(name = "kakao_id", nullable = false, unique = true)
+  @Column(name = "kakao_id", nullable = false)
   private Long kakaoId;
 
-  @Enumerated(EnumType.STRING)
+  @Convert(converter = UserRoleConverter.class)
   @Column(nullable = false)
+  @ColumnDefault("'ROLE_NO_INFO'")
   private UserRole role = UserRole.ROLE_NO_INFO;
 
   @Column(name = "real_name")
@@ -36,10 +39,10 @@ public class User {
   @Column(name = "refresh_token_hash")
   private String refreshTokenHash;
 
-  @Column(name = "refresh_token_expires_at")
+  @Column(name = "refresh_token_expires_at", columnDefinition = "TIMESTAMP(0)")
   private LocalDateTime refreshTokenExpiresAt;
 
-  @Column(name = "withdrawn_at")
+  @Column(name = "withdrawn_at", columnDefinition = "TIMESTAMP(0)")
   private LocalDateTime withdrawnAt;
 
   protected User() {}

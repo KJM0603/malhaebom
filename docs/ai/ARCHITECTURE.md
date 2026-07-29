@@ -101,7 +101,7 @@ docs/ai/
 
 ## 데이터베이스와 저장소
 
-Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 초기 데이터 모델은 `data/schema.sql`에 정의되어 있고 `data/Dockerfile`이 `schema.sql`을 PostgreSQL 초기화 스크립트로 포함한다. `learning_group.group_id`는 PostgreSQL Identity와 JPA `GenerationType.IDENTITY`로 생성된다. Compose 실행 시 datasource와 더미 사용자 식별 설정은 환경변수로 주입된다.
+Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. DB 스키마 기준 원본은 `data/schema.sql`이며, 공통 설정은 `ddl-auto=none`으로 DB 스키마에 관여하지 않는다. 개인 로컬 프로필은 반복 개발을 위해 `ddl-auto=create`로 Entity 기반 논리 스키마를 매번 재생성하고, Docker·공유·서버 환경은 환경변수로 `validate`를 명시해 기존 스키마와 Entity의 호환성을 검사한다. `data/Dockerfile`은 빈 PostgreSQL volume의 최초 초기화 스크립트로 `schema.sql`을 포함한다. 자세한 초기화·검증 절차는 `docs/DB_SCHEMA_GUIDE.md`를 따른다.
 
 ## 인증과 권한
 
@@ -169,7 +169,7 @@ flowchart LR
     AI -->|HTTPS multipart + whisper-1| GMS
 ```
 
-`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 그룹 모델·JPA Repository와 생성·가입 규칙은 Backend에 구현되어 있으며, 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 시드는 `user_id=1` 교사와 `user_id=2` 학생을 제공하고, 역할은 온보딩 API에서 설정한다.
+`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 같은 volume에는 초기화 스크립트가 다시 실행되지 않으며, Backend는 `validate`로 스키마를 검사한다. 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 사용자 ID는 `1`과 `2`를 사용하고 역할은 온보딩 API에서 설정한다.
 
 컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. AI의 job store는 프로세스 메모리 기반이므로 서버 재시작 후 작업 복구와 분산 worker는 제공하지 않는다.
 
@@ -185,9 +185,9 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 
 온보딩 완료 요청의 역할은 학생·교사만 허용한다. 관리자 역할은 운영 인증 또는 관리 경계에서 부여되는 값이므로 온보딩 요청 DTO에는 노출하지 않고, 상태 응답에서는 기존 관리자 계정을 표현할 수 있도록 `ADMIN`을 제공한다.
 
-## Backend ERD v1.1 도메인 구조 (2026-07-28)
+## Backend ERD v1.2 도메인 구조 (2026-07-28)
 
-`data/schema.sql`과 Backend JPA 모델은 `v 1.1-snapshot.json`을 기준으로 다음 경계로 구성한다.
+`data/schema.sql`과 Backend JPA 모델은 `1.2v-snapshot.json`을 기준으로 다음 경계로 구성한다.
 
 - `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
 - `debate`: 토론방, 토론 역할 정의·배정, 토론 구간, 발언 기록
@@ -196,4 +196,4 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 - `support`: 도움 요청 이력
 - `moderation`: 금칙어
 
-기존 그룹 모듈의 의사결정과 동일하게 모듈 간 FK는 JPA 객체 연관관계가 아닌 `Long` 식별자로 매핑한다. DB의 FK 제약은 `data/schema.sql`에서 유지한다. ERD의 `DATETIME`, `DATETIME(3)`, `LONGTEXT`는 PostgreSQL의 `TIMESTAMP(0)`, `TIMESTAMP(3)`, `TEXT`로 변환한다. `banned` 테이블에 남아 있는 이름과 타입이 없는 `Field` 자리표시자는 유효한 컬럼으로 해석할 수 없어 스키마와 엔티티에서 제외한다.
+모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 `@ManyToOne` 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이며 JPA 메타데이터도 ERD v1.2와 동기화한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`를 참고한다.

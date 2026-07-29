@@ -8,7 +8,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "true", matchIfMissing = true)
-public class DummyCurrentUserIdProvider implements CurrentUserIdProvider {
+public class DummyCurrentUserIdProvider
+    implements CurrentUserIdProvider, CurrentUserIdentityProvider {
 
   public static final String USER_ID_HEADER = "X-Dummy-User-Id";
 
@@ -29,5 +30,12 @@ public class DummyCurrentUserIdProvider implements CurrentUserIdProvider {
     } catch (NumberFormatException exception) {
       throw new BusinessException(ErrorCode.UNAUTHORIZED);
     }
+  }
+
+  @Override
+  public CurrentUserIdentity currentUserIdentity() {
+    Long userId = currentUserId();
+    return new CurrentUserIdentity(
+        userId, 9_000_000_000L + userId, "dummy-" + userId + "@example.com");
   }
 }
