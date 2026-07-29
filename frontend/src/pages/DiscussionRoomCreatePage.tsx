@@ -6,6 +6,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { AVATARS } from '../constants/avatars';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import type {
   CreateDiscussionRoomPayload,
   CustomDebateStep,
@@ -691,6 +692,8 @@ const initialFormat = getFormat('kp');
 
 export function DiscussionRoomCreatePage() {
   const navigate = useNavigate();
+  const { user } = useCurrentUser();
+  const avatar = AVATARS.find((candidate) => candidate.id === user.avatarId) ?? AVATARS[0];
   const stepRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [view, setView] = useState<'basic' | 'settings' | 'complete'>('basic');
   const [basicInfo, setBasicInfo] = useState<DiscussionRoomBasicInfo>({
@@ -893,10 +896,10 @@ export function DiscussionRoomCreatePage() {
     <Page>
       <AppHeader
         title={headerTitle}
-        role="teacher"
-        avatarSrc={AVATARS[0].icon}
-        avatarAlt={AVATARS[0].label}
-        notificationCount={3}
+        role={user.role}
+        avatarSrc={avatar.icon}
+        avatarAlt={avatar.label}
+        notificationCount={user.role === 'teacher' ? 3 : undefined}
       />
 
       {view === 'basic' && (
