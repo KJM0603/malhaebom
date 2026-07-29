@@ -596,6 +596,28 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
   const teacherAvatar = AVATARS.find((a) => a.id === teacherAvatarId) ?? AVATARS[0];
   const data = discussionId ? RESULT_DATA[discussionId] : undefined;
 
+  // 개인 평가는 토론 참여자 본인만 볼 수 있다. 관전자는 팀 결과 화면에서 이 페이지로
+  // 오는 경로 자체가 없지만, URL을 직접 입력해 들어오는 경우까지 막는다.
+  // TODO: 참여 여부를 서버에서 검증하기 전까지는 클라이언트 쿼리 파라미터에 의존하는
+  // 임시 가드라 URL을 조작하면 우회 가능하다. 실제 인증이 붙으면 교체해야 한다.
+  const isSpectator = role === 'student' && searchParams.get('spectator') === '1';
+
+  if (isSpectator) {
+    return (
+      <>
+        <AppHeader
+          title="토론 결과"
+          role={role}
+          avatarSrc={studentAvatar.icon}
+          avatarAlt={studentAvatar.label}
+        />
+        <Content>
+          <EmptyState>이 결과는 토론에 참여한 학생만 볼 수 있어요.</EmptyState>
+        </Content>
+      </>
+    );
+  }
+
   if (!data) {
     return (
       <>
