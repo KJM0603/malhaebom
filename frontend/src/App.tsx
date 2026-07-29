@@ -12,6 +12,7 @@ import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
 import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
 import { MyPage } from './pages/MyPage';
 import { ResultPage } from './pages/ResultPage';
+import { TeamResultPage } from './pages/TeamResultPage';
 import { TeacherDashboardPage } from './pages/TeacherDashboardPage';
 import { theme } from './styles/theme';
 
@@ -273,6 +274,9 @@ function App() {
       <Route path="/teacher/mypage/result/:discussionId" element={<ResultPage role="teacher" />} />
       <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
       <Route path="/rooms/:roomId/lobby" element={<DiscussionLobbyPage />} />
+      {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
+      <Route path="/rooms/:roomId/result" element={<TeamResultPage />} />
+      <Route path="/teacher/rooms/:roomId/result" element={<TeamResultPage role="teacher" />} />
     </Routes>
   );
 }
