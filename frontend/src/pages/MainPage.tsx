@@ -1182,7 +1182,7 @@ export function MainPage() {
                   <Button
                     variant="secondary"
                     fullWidth
-                    onClick={() => navigate(`/rooms/${room.id}/lobby`)}
+                    onClick={() => navigate(`/rooms/${room.id}/device-check`)}
                   >
                     입장하기
                   </Button>

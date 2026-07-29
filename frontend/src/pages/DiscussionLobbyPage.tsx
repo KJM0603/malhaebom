@@ -1015,11 +1015,14 @@ export function DiscussionLobbyPage() {
   const navigate = useNavigate();
   const { roomId = 'mock-room' } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
+  const deviceCheckComplete =
+    window.sessionStorage.getItem(`room:${roomId}:device-check`) === 'complete';
   const currentUserId = user.id;
   const [lobbyMode, setLobbyMode] = useState<LobbyMode>('participant');
   const [lobbyPhase, setLobbyPhase] = useState<LobbyPhase>('waiting');
   const [countdownRemaining, setCountdownRemaining] = useState(COUNTDOWN_SECONDS);
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
+  const [releasedRoleIds, setReleasedRoleIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(MOCK_CHAT_MESSAGES);
   const [chatText, setChatText] = useState('');
@@ -1064,9 +1067,11 @@ export function DiscussionLobbyPage() {
   const selectedSlots = useMemo(
     () =>
       MOCK_ROLE_SLOTS.filter(
-        (slot) => selectedRoleIds.includes(slot.id) || slot.assignedUserId === currentUserId,
+        (slot) =>
+          selectedRoleIds.includes(slot.id) ||
+          (slot.assignedUserId === currentUserId && !releasedRoleIds.includes(slot.id)),
       ),
-    [currentUserId, selectedRoleIds],
+    [currentUserId, releasedRoleIds, selectedRoleIds],
   );
   const selectedSide = selectedSlots[0]?.side;
   const selectedTeamLabel = selectedSide ? sideLabel(selectedSide) : undefined;
@@ -1075,7 +1080,9 @@ export function DiscussionLobbyPage() {
       ? `${selectedTeamLabel} ${selectedSlots.map((slot) => slot.title).join(', ')} 선택됨`
       : '아직 선택한 역할이 없어요. 한 팀의 역할을 골라 주세요.';
   const assignedCount = MOCK_ROLE_SLOTS.filter(
-    (slot) => slot.assignedUserId || selectedRoleIds.includes(slot.id),
+    (slot) =>
+      selectedRoleIds.includes(slot.id) ||
+      (!!slot.assignedUserId && !releasedRoleIds.includes(slot.id)),
   ).length;
   const footerSummary = isSpectating
     ? '관전 중입니다. 관전을 취소하면 토론 역할을 다시 선택할 수 있어요.'
@@ -1108,13 +1115,19 @@ export function DiscussionLobbyPage() {
   const allParticipantsReady =
     readyTargetParticipants.length > 0 && readyParticipantCount === readyTargetParticipants.length;
   const missingRoleSlotCount = MOCK_ROLE_SLOTS.filter(
-    (slot) => !slot.assignedUserId && !selectedRoleIds.includes(slot.id),
+    (slot) =>
+      !selectedRoleIds.includes(slot.id) &&
+      (!slot.assignedUserId || releasedRoleIds.includes(slot.id)),
   ).length;
   const allRoleSlotsAssigned = missingRoleSlotCount === 0;
   const assignedParticipantIds = new Set(
     MOCK_ROLE_SLOTS.flatMap((slot) => {
       if (selectedRoleIds.includes(slot.id)) {
         return [currentUserId];
+      }
+
+      if (releasedRoleIds.includes(slot.id)) {
+        return [];
       }
 
       return slot.assignedUserId ? [slot.assignedUserId] : [];
@@ -1141,7 +1154,9 @@ export function DiscussionLobbyPage() {
     MOCK_ROLE_SLOTS.forEach((slot) => {
       const assignedUserId = selectedRoleIds.includes(slot.id)
         ? currentUserId
-        : slot.assignedUserId;
+        : releasedRoleIds.includes(slot.id)
+          ? undefined
+          : slot.assignedUserId;
       if (!assignedUserId) {
         return;
       }
@@ -1149,7 +1164,7 @@ export function DiscussionLobbyPage() {
     });
 
     return map;
-  }, [currentUserId, selectedRoleIds]);
+  }, [currentUserId, releasedRoleIds, selectedRoleIds]);
 
   const participantById = useMemo(
     () => new Map(participants.map((participant) => [participant.id, participant])),
@@ -1168,7 +1183,9 @@ export function DiscussionLobbyPage() {
     MOCK_ROLE_SLOTS.forEach((slot) => {
       const assignedUserId = selectedRoleIds.includes(slot.id)
         ? currentUserId
-        : slot.assignedUserId;
+        : releasedRoleIds.includes(slot.id)
+          ? undefined
+          : slot.assignedUserId;
 
       if (!assignedUserId || seen[slot.side].has(assignedUserId)) {
         return;
@@ -1187,7 +1204,7 @@ export function DiscussionLobbyPage() {
     });
 
     return teamMembers;
-  }, [currentUserId, currentUserParticipant, participantById, selectedRoleIds]);
+  }, [currentUserId, currentUserParticipant, participantById, releasedRoleIds, selectedRoleIds]);
 
   useEffect(() => {
     const list = chatListRef.current;
@@ -1220,23 +1237,35 @@ export function DiscussionLobbyPage() {
 
   const handleRoleClick = (slot: DebateRoleSlot) => {
     const occupiedByOther = !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
-    const alreadyAssignedToMe = slot.assignedUserId === currentUserId;
+    const assignedToMe = slot.assignedUserId === currentUserId;
+    const selectedByMe =
+      selectedRoleIds.includes(slot.id) || (assignedToMe && !releasedRoleIds.includes(slot.id));
     const lockedByOppositeTeam = !!selectedSide && selectedSide !== slot.side;
 
     if (
       countdownActive ||
       isSpectating ||
       occupiedByOther ||
-      alreadyAssignedToMe ||
-      lockedByOppositeTeam
+      (!selectedByMe && lockedByOppositeTeam)
     ) {
       return;
     }
 
     setReady(false);
-    setSelectedRoleIds((prev) =>
-      prev.includes(slot.id) ? prev.filter((roleId) => roleId !== slot.id) : [...prev, slot.id],
-    );
+    setReleasedRoleIds((prev) => {
+      if (selectedByMe && assignedToMe) {
+        return prev.includes(slot.id) ? prev : [...prev, slot.id];
+      }
+
+      return prev.filter((roleId) => roleId !== slot.id);
+    });
+    setSelectedRoleIds((prev) => {
+      if (selectedByMe) {
+        return prev.filter((roleId) => roleId !== slot.id);
+      }
+
+      return [...prev, slot.id];
+    });
   };
 
   const resetRoles = () => {
@@ -1246,6 +1275,11 @@ export function DiscussionLobbyPage() {
 
     setReady(false);
     setSelectedRoleIds([]);
+    setReleasedRoleIds(
+      MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId === currentUserId).map(
+        (slot) => slot.id,
+      ),
+    );
   };
 
   const toggleSpectatorMode = () => {
@@ -1257,6 +1291,11 @@ export function DiscussionLobbyPage() {
       setLobbyMode('spectator');
       setReady(false);
       setSelectedRoleIds([]);
+      setReleasedRoleIds(
+        MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId === currentUserId).map(
+          (slot) => slot.id,
+        ),
+      );
       return;
     }
 
@@ -1266,6 +1305,7 @@ export function DiscussionLobbyPage() {
 
     setLobbyMode('participant');
     setReady(false);
+    setReleasedRoleIds([]);
   };
 
   const handleChatSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -1465,8 +1505,14 @@ export function DiscussionLobbyPage() {
               <RolePair key={row.map((slot) => slot.id).join('-')}>
                 {row.map((slot) => {
                   const assignedToMe = slot.assignedUserId === currentUserId;
-                  const selected = selectedRoleIds.includes(slot.id) || assignedToMe;
-                  const assignedUserId = selected ? currentUserId : slot.assignedUserId;
+                  const releasedByMe = releasedRoleIds.includes(slot.id);
+                  const selected =
+                    selectedRoleIds.includes(slot.id) || (assignedToMe && !releasedByMe);
+                  const assignedUserId = selected
+                    ? currentUserId
+                    : releasedByMe
+                      ? undefined
+                      : slot.assignedUserId;
                   const assignee = assignedUserId ? participantById.get(assignedUserId) : undefined;
                   const assigneeLabel =
                     assignedUserId === currentUserId ? '나' : (assignee?.name ?? '');
@@ -1503,7 +1549,7 @@ export function DiscussionLobbyPage() {
                           <MiniBadge>{formatSeconds(slot.seconds)}</MiniBadge>
                           {assignee ? (
                             <MiniBadge $selected={selected}>
-                              {selected && !assignedToMe ? '클릭해 해제' : '참여 확정'}
+                              {selected ? '클릭해 해제' : '참여 확정'}
                             </MiniBadge>
                           ) : null}
                         </RoleFooter>
@@ -1564,8 +1610,9 @@ export function DiscussionLobbyPage() {
       <FooterBar>
         <FooterInner>
           <DeviceStatusGroup>
-            <Chip $tone="green">카메라 OK</Chip>
-            <Chip $tone="green">마이크 OK</Chip>
+            <Chip $tone={deviceCheckComplete ? 'green' : 'orange'}>
+              {deviceCheckComplete ? '장치 확인 완료' : '장치 확인 전'}
+            </Chip>
           </DeviceStatusGroup>
           <FooterStatus>
             {countdownActive
@@ -1583,7 +1630,7 @@ export function DiscussionLobbyPage() {
               ` · 시작 조건: ${startBlockedReason}`}
           </FooterStatus>
           <ActionGroup>
-            {selectedRoleIds.length > 0 && !countdownActive && (
+            {selectedSlots.length > 0 && !countdownActive && (
               <Button variant="outline" onClick={resetRoles}>
                 다시 선택하기
               </Button>
