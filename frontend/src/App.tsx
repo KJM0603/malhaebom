@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { AppHeader } from './components/AppHeader';
 import { Button } from './components/Button';
@@ -8,9 +8,14 @@ import { Modal } from './components/Modal';
 import { Input } from './components/Input';
 import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
+import { useCurrentUser } from './hooks/useCurrentUser';
 import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
+import { DiscussionLivePage } from './pages/DiscussionLivePage';
+import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
+import { GroupEmptyStatePage } from './pages/GroupEmptyStatePage';
 import { MyPage } from './pages/MyPage';
 import { ResultPage } from './pages/ResultPage';
+import { TeamResultPage } from './pages/TeamResultPage';
 import { TeacherDashboardPage } from './pages/TeacherDashboardPage';
 import { theme } from './styles/theme';
 
@@ -139,6 +144,8 @@ const ModalBody = styled.p`
 `;
 
 function ComponentShowcase() {
+  const navigate = useNavigate();
+  const { user, setRole } = useCurrentUser();
   const [count, setCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -186,6 +193,17 @@ function ComponentShowcase() {
           <StatusBadge status="completed" />
         </ButtonRow>
         <Button onClick={() => setIsModalOpen(true)}>모달 열기</Button>
+        <ButtonRow>
+          <Button variant="outline" onClick={() => navigate('/groups')}>
+            그룹 빈 상태 ({user.role === 'teacher' ? '선생님' : '학생'} 계정으로 확인 중)
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setRole(user.role === 'teacher' ? 'student' : 'teacher')}
+          >
+            {user.role === 'teacher' ? '학생 계정으로 전환' : '선생님 계정으로 전환'}
+          </Button>
+        </ButtonRow>
         <FormRow>
           <Input
             label="실명"
@@ -224,7 +242,11 @@ function ComponentShowcase() {
               <RoomTag>4/8</RoomTag>
               <RoomTag>관전 1</RoomTag>
             </RoomTags>
-            <Button variant="secondary" fullWidth>
+            <Button
+              variant="secondary"
+              fullWidth
+              onClick={() => navigate('/rooms/mock-room/lobby')}
+            >
               입장하기 →
             </Button>
           </RoomCard>
@@ -266,7 +288,15 @@ function App() {
       <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
       <Route path="/teacher/mypage/result/:discussionId" element={<ResultPage role="teacher" />} />
       <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
-
+      <Route path="/groups" element={<GroupEmptyStatePage />} />
+      <Route path="/rooms/:roomId/lobby" element={<DiscussionLobbyPage />} />
+      <Route path="/rooms/:roomId/debate" element={<DiscussionLivePage />} />
+      {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
+      <Route path="/rooms/:roomId/result" element={<TeamResultPage />} />
+      <Route path="/teacher/rooms/:roomId/result" element={<TeamResultPage role="teacher" />} />
+      {/* 팀 평가 결과의 "다음 페이지"로 넘어오는 개인 결과 화면. 마이페이지 기록에서 보는
+          것과 같은 ResultPage를 그대로 재사용하되, /mypage 하위가 아닌 이 흐름 전용 경로로 둔다. */}
+      <Route path="/rooms/:discussionId/result/me" element={<ResultPage />} />
     </Routes>
   );
 }

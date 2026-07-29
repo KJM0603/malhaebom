@@ -1,6 +1,6 @@
 package com.ssafy.MalhaeBom.onboarding.controller;
 
-import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
+import com.ssafy.MalhaeBom.auth.CurrentUserIdentityProvider;
 import com.ssafy.MalhaeBom.common.response.ApiResponse;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRequest;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingStatusResponse;
@@ -15,27 +15,29 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/onboarding")
-@SecurityRequirement(name = "dummyUser")
+@SecurityRequirement(name = "bearerAuth")
 public class OnboardingController {
 
   private final OnboardingService onboardingService;
-  private final CurrentUserIdProvider currentUserIdProvider;
+  private final CurrentUserIdentityProvider currentUserIdentityProvider;
 
   public OnboardingController(
-      OnboardingService onboardingService, CurrentUserIdProvider currentUserIdProvider) {
+      OnboardingService onboardingService,
+      CurrentUserIdentityProvider currentUserIdentityProvider) {
     this.onboardingService = onboardingService;
-    this.currentUserIdProvider = currentUserIdProvider;
+    this.currentUserIdentityProvider = currentUserIdentityProvider;
   }
 
   @GetMapping("/status")
   public ApiResponse<OnboardingStatusResponse> getStatus() {
-    return ApiResponse.success(onboardingService.getStatus(currentUserIdProvider.currentUserId()));
+    return ApiResponse.success(
+        onboardingService.getStatus(currentUserIdentityProvider.currentUserIdentity().userId()));
   }
 
   @PostMapping
   public ApiResponse<OnboardingStatusResponse> complete(
       @Valid @RequestBody OnboardingRequest request) {
     return ApiResponse.success(
-        onboardingService.complete(currentUserIdProvider.currentUserId(), request));
+        onboardingService.complete(currentUserIdentityProvider.currentUserIdentity(), request));
   }
 }

@@ -19,6 +19,19 @@ class DummyCurrentUserIdProviderTests {
   }
 
   @Test
+  void providesDevelopmentOAuthIdentityWithoutPersistingUser() {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.addHeader(DummyCurrentUserIdProvider.USER_ID_HEADER, "42");
+
+    CurrentUserIdentity identity =
+        new DummyCurrentUserIdProvider(request).currentUserIdentity();
+
+    assertThat(identity.userId()).isEqualTo(42L);
+    assertThat(identity.kakaoId()).isEqualTo(9_000_000_042L);
+    assertThat(identity.email()).isEqualTo("dummy-42@example.com");
+  }
+
+  @Test
   void rejectsMissingHeader() {
     DummyCurrentUserIdProvider provider =
         new DummyCurrentUserIdProvider(new MockHttpServletRequest());

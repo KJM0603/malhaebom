@@ -1,5 +1,6 @@
 package com.ssafy.MalhaeBom.onboarding.service;
 
+import com.ssafy.MalhaeBom.auth.CurrentUserIdentity;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.onboarding.domain.TeacherInviteCode;
@@ -40,20 +41,32 @@ public class OnboardingService {
 
   @Transactional(readOnly = true)
   public OnboardingStatusResponse getStatus(Long userId) {
-    return toStatus(findUser(userId));
+    return userRepository
+        .findById(userId)
+        .map(this::requireActive)
+        .map(this::toStatus)
+        .orElseGet(OnboardingStatusResponse::incomplete);
   }
 
   @Transactional(readOnly = true)
   public boolean isCompleted(Long userId) {
-    return findUser(userId).isOnboardingCompleted();
+    return userRepository
+        .findById(userId)
+        .map(this::requireActive)
+        .map(User::isOnboardingCompleted)
+        .orElse(false);
   }
 
   @Transactional
-  public OnboardingStatusResponse complete(Long userId, OnboardingRequest request) {
-    User user = findUser(userId);
-    if (user.isOnboardingCompleted()) {
-      throw new BusinessException(ErrorCode.ONBOARDING_ALREADY_COMPLETED);
-    }
+  public OnboardingStatusResponse complete(
+      CurrentUserIdentity currentUser, OnboardingRequest request) {
+    User user =
+        userRepository
+            .findById(currentUser.userId())
+            .map(this::requireNotOnboarded)
+            .orElseGet(
+                () ->
+                    new User(currentUser.userId(), currentUser.kakaoId(), currentUser.email()));
 
     if (request.role() == OnboardingRole.TEACHER) {
       validateAndUseTeacherCode(request.teacherInviteCode());
@@ -61,7 +74,15 @@ public class OnboardingService {
 
     user.completeOnboarding(
         request.realName().trim(), request.profileImageId(), request.role().toUserRole());
-    return toStatus(user);
+    return toStatus(userRepository.save(user));
+  }
+
+  private User requireNotOnboarded(User user) {
+    requireActive(user);
+    if (user.isOnboardingCompleted()) {
+      throw new BusinessException(ErrorCode.ONBOARDING_ALREADY_COMPLETED);
+    }
+    return user;
   }
 
   private void validateAndUseTeacherCode(String code) {
@@ -77,11 +98,7 @@ public class OnboardingService {
     inviteCode.use();
   }
 
-  private User findUser(Long userId) {
-    User user =
-        userRepository
-        .findById(userId)
-        .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+  private User requireActive(User user) {
     if (user.isWithdrawn()) {
       throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
     }

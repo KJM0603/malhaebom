@@ -117,7 +117,7 @@ const MAX_PREP_FINAL_SECONDS = 60;
 
 const Page = styled.div`
   min-height: 100%;
-  background: #fbf6ec;
+  background: ${({ theme }) => theme.colors.background};
 `;
 
 const Main = styled.main`
@@ -1287,11 +1287,10 @@ export function DiscussionRoomCreatePage() {
               variant="primary"
               fullWidth
               onClick={() => {
-                setCreatedPayload(null);
-                setView('basic');
+                navigate('/rooms/mock-room/lobby');
               }}
             >
-              토론방 목록으로
+              대기방으로 이동하기
             </Button>
           </CompleteCard>
         </NarrowMain>

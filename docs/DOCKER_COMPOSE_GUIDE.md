@@ -254,7 +254,7 @@ curl http://localhost:8000/health
 
 ### PostgreSQL 접속
 
-PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`을 읽어 테이블을 만든다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
+PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`을 읽어 테이블을 만든다. Backend는 JPA `validate`로 이 스키마를 검사하며 직접 생성하거나 변경하지 않는다. Docker 외 환경의 초기화와 검증 절차는 [`DB_SCHEMA_GUIDE.md`](./DB_SCHEMA_GUIDE.md)를 참고한다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
 
 | 항목 | 값 |
 | --- | --- |
