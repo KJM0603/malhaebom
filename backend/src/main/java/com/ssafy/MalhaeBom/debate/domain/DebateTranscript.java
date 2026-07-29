@@ -42,9 +42,6 @@ public class DebateTranscript {
   @Column(name = "debate_room_role_id", nullable = false)
   private Long debateRoomRoleId;
 
-  @Column(name = "section_id", nullable = false)
-  private Long sectionId;
-
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(
       name = "debate_room_role_id",
@@ -53,11 +50,4 @@ public class DebateTranscript {
       foreignKey = @ForeignKey(name = "fk_debate_transcript_role"))
   private DebateRoomRole debateRoomRole;
 
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(
-      name = "section_id",
-      insertable = false,
-      updatable = false,
-      foreignKey = @ForeignKey(name = "fk_debate_transcript_section"))
-  private DebateSection section;
 }
