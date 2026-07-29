@@ -10,6 +10,7 @@ import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
 import { useCurrentUser } from './hooks/useCurrentUser';
 import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
+import { DiscussionLivePage } from './pages/DiscussionLivePage';
 import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
 import { GroupEmptyStatePage } from './pages/GroupEmptyStatePage';
 import { MyPage } from './pages/MyPage';
@@ -289,6 +290,7 @@ function App() {
       <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
       <Route path="/groups" element={<GroupEmptyStatePage />} />
       <Route path="/rooms/:roomId/lobby" element={<DiscussionLobbyPage />} />
+      <Route path="/rooms/:roomId/debate" element={<DiscussionLivePage />} />
       {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
       <Route path="/rooms/:roomId/result" element={<TeamResultPage />} />
       <Route path="/teacher/rooms/:roomId/result" element={<TeamResultPage role="teacher" />} />
