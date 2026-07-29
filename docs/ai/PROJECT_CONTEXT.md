@@ -31,11 +31,12 @@
 - `backend`: 교사 그룹 생성·학생 초대코드 가입 API와 그룹 저장 계층
 - `backend`: BE-003 OAuth 연동 전 `X-Dummy-User-Id` 기반 사용자 식별과 Swagger 요청자 전환, 온보딩·그룹 API
 - `backend`: 카카오 Authorization Code 로그인, 신규 사용자 생성, 서비스 JWT·Refresh Token 발급·갱신·로그아웃 기반
+- `backend`: LiveKit 접속 토큰 생성 Service, 더미 인증 기반 개발용 토큰 API와 로컬 LiveKit Compose 설정
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
 - `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
 - `data/Dockerfile`: PostgreSQL 이미지에 초기 `schema.sql`을 포함하는 컨테이너 정의
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
-- `frontend`: React + TypeScript + Vite + styled-components 초기 골격. 실제 화면·도메인 컴포넌트는 아직 없다.
+- `frontend`: React + TypeScript + Vite + styled-components 기반 앱과 `/dev/livekit` 개발용 직접 연결 테스트 페이지
 
 ## 아직 구현되지 않은 기능
 
@@ -43,12 +44,14 @@
 - WebRTC 음성 수집·전송·signaling
 - durable 작업 큐와 실시간 STT pipeline
 - Backend의 실제 AI HTTP client와 durable 작업 처리
-- FE의 실제 WebRTC 음성·자막 연동
+- 운영 토론 화면의 WebRTC 음성·자막 연동
 - 운영용 User 회원가입·저장 흐름과 migration
 - 운영 환경에서는 카카오 로그인과 Bearer JWT를 사용하며, 개발·테스트 호환을 위해 `X-Dummy-User-Id`를 설정으로 유지한다.
 - AI 피드백과 성장 분석 로직
 
 현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_key`로 MinIO object를 읽어 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
+
+Backend에는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑해 LiveKit join JWT를 생성하는 Service와 `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`이 추가되었다. 첫 참가자의 유효한 토큰 접속으로 LiveKit room이 자동 생성되며, Frontend의 `/dev/livekit` 페이지가 토큰으로 연결·publish·subscribe를 테스트한다. 실제 토론 화면의 LiveKit 통합과 토론방 권한 검증은 아직 구현하지 않았다.
 
 Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> user -> utterance` 구조와 발언 메타데이터를 먼저 등록한다. STT 전사 성공 시 기존 발언의 `content`와 상태만 갱신하며, 이는 피드백 생성 전 단계의 process-local context다. 실제 평가·피드백 생성 로직과 영속 저장은 아직 구현 범위가 아니다.
 
@@ -78,7 +81,7 @@ AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사�
 ## 미정 또는 추가 논의 필요
 
 - 현재 브랜치의 실험 목표를 공통 제품 아키텍처에 반영할지 여부
-- WebRTC signaling과 미디어 수신을 AI 서버에 둘지 Backend에 둘지
+- LiveKit signaling과 미디어 수신은 LiveKit SFU가 담당하고, Backend는 토큰 서명만 담당한다.
 - GMS 외부 음성 데이터 보관·동의 정책
 - WebRTC signaling과 외부 네트워크 노출, HTTPS, STUN/TURN 구성
 - FE 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략 (아래 FE 기술 스택 참고)

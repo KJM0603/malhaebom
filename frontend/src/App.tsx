@@ -14,6 +14,7 @@ import { DiscussionLivePage } from './pages/DiscussionLivePage';
 import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
 import { GroupEmptyStatePage } from './pages/GroupEmptyStatePage';
 import { MainPage } from './pages/MainPage';
+import { LiveKitDevPage } from './pages/LiveKitDevPage';
 import { MyPage } from './pages/MyPage';
 import { ResultPage } from './pages/ResultPage';
 import { TeamResultPage } from './pages/TeamResultPage';
@@ -286,6 +287,7 @@ function App() {
       <Route path="/" element={<MainPage />} />
       {/* 컴포넌트 개발용 쇼케이스 페이지. 실제 화면 흐름에는 포함되지 않는다. */}
       <Route path="/dev/showcase" element={<ComponentShowcase />} />
+      <Route path="/dev/livekit" element={<LiveKitDevPage />} />
       <Route path="/mypage" element={<MyPage />} />
       <Route path="/mypage/result/:discussionId" element={<ResultPage />} />
       <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
