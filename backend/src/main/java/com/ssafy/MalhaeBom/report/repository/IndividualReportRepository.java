@@ -9,4 +9,6 @@ public interface IndividualReportRepository extends JpaRepository<IndividualRepo
   Optional<IndividualReport>
       findFirstByDebateRoomRoleUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
           Long userId, Long groupId);
+
+  Optional<IndividualReport> findByDebateRoomRoleId(Long debateRoomRoleId);
 }

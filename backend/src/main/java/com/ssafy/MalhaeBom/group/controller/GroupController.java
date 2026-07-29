@@ -26,6 +26,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @RequestMapping("/api/groups")
 @SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "dummyUser")
 public class GroupController {
 
   private final GroupService groupService;

@@ -293,6 +293,18 @@ GET http://localhost:8080/api-docs
 GET http://localhost:8080/swagger-ui.html
 ```
 
+S15P11A605-195 학생 이력·호출 기록 조회:
+
+```text
+GET /api/users/me/student-profile
+GET /api/users/me/debates/{debateRoomId}
+GET /api/groups/{groupId}/students/{studentId}/profile
+GET /api/groups/{groupId}/students/{studentId}/debates/{debateRoomId}
+GET /api/groups/{groupId}/help-requests?page=0&size=10
+```
+
+앞의 두 API는 학생만 자신의 데이터에 접근할 수 있다. 뒤의 세 API는 교사가 소유한 그룹 범위에서만 접근할 수 있으며, 그룹원이 아니거나 해당 그룹 토론이 아닌 학생 데이터는 조회할 수 없다. 호출 기록은 `created_at` 내림차순으로 반환한다.
+
 그룹 생성 응답의 `data.inviteCode`를 복사하고 Swagger `Authorize`의 `dummyUser` 값을 `2`로 바꿔 `/api/groups/join`을 호출한다. 헤더가 없으면 `401`, 역할이 맞지 않으면 `403`이 반환된다.
 
 FE (저장소 루트에서 `cd frontend` 후 실행):
@@ -396,7 +408,7 @@ BE-003 OAuth 연동 전 개발용 온보딩 호출에는 다음 헤더를 사용
 X-Dummy-User-Id: 1
 ```
 
-개발용 더미 사용자는 `1`번 교사와 `2`번 학생이며, 교사 인증코드는 `TCH01`이다. 온보딩 API는 다음과 같다.
+개발용 더미 데이터가 활성화되면 `1`번 교사와 `2`번 학생은 각각 교사·학생 역할의 온보딩 완료 상태로 자동 생성되며, 교사 인증코드는 `TCH01`이다. 온보딩 API는 다음과 같다.
 
 ```text
 GET  /api/onboarding/status
