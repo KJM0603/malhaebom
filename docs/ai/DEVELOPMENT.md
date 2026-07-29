@@ -11,7 +11,22 @@
 
 ## 환경변수
 
-현재 코드에서 필수 환경변수는 확인되지 않았다. 공통 예시는 `.env.example`에 두며, 실제 비밀값은 `.env`에만 저장한다.
+AI 전사 기능은 다음 환경변수를 사용한다. 공통 예시는 `.env.example`에 두며, 실제 GMS key는 `.env`에만 저장한다.
+
+```text
+GMS_KEY=<로컬 전용 GMS key>
+GMS_TRANSCRIPTION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
+GMS_MODEL=whisper-1
+GMS_TIMEOUT_SECONDS=60
+MAX_AUDIO_BYTES=26214400
+
+AI_APP_NAME=malhaebom-ai
+AI_ENVIRONMENT=local
+AI_VERSION=0.1.0
+AI_API_PREFIX=/internal/ai/v1
+AI_REQUEST_TIMEOUT_SECONDS=30
+AI_BACKEND_BASE_URL=http://backend:8080
+```
 
 ## AI 실행
 
@@ -19,6 +34,7 @@
 
 ```text
 python -m pip install -r AI/requirements.txt
+python -m pip install -r AI/requirements-dev.txt
 python AI/main.py
 ```
 
@@ -36,7 +52,35 @@ GET http://localhost:8000/
 GET http://localhost:8000/health
 ```
 
-현재 AI requirements에는 Whisper, Transformers, aiortc, PyAV가 포함되어 있지 않다. 실시간 STT 실험을 구현할 때는 의존성과 실행 환경을 별도 결정하고 문서도 갱신한다.
+AI는 로컬 Whisper 모델을 실행하지 않고 `audio_url`의 오디오를 SSAFY GMS Whisper API로 전달한다. 요청은 `202`로 접수되고 job polling으로 결과를 확인한다.
+
+전사 작업 접수:
+
+```text
+curl.exe -X POST http://localhost:8000/internal/ai/v1/transcriptions `
+  -H "Content-Type: application/json" `
+  -d '{
+    "debate_id":"D-001",
+    "utterance_id":"U001",
+    "speaker_id":"AFF1",
+    "team_id":"AFF",
+    "format":"modified_karl_popper_3v3",
+    "stage":"opening",
+    "role":"입론자",
+    "sequence":1,
+    "audio_url":"https://storage.example.com/audio/U001.wav",
+    "language":"ko"
+  }'
+```
+
+응답의 `data.jobId`를 사용해 상태를 조회한다.
+
+```text
+curl.exe http://localhost:8000/internal/ai/v1/jobs/{jobId}
+curl.exe -X POST http://localhost:8000/internal/ai/v1/jobs/{jobId}/retry
+```
+
+GMS key가 없거나 GMS·오디오 원본 요청이 실패하면 job이 `FAILED`가 된다. GMS key와 오디오 원문은 로그나 job 결과에 저장하지 않는다.
 
 ## AI Docker 실행
 
@@ -93,6 +137,8 @@ AI:
 
 ```text
 python -m compileall -q AI
+python -m pip install -r AI/requirements-dev.txt
+python -m pytest AI/tests -q
 ```
 
 Backend:
@@ -202,20 +248,27 @@ npm run build
 
 `lint`는 oxlint, `format:check`는 Prettier를 사용한다. 현재 FE에는 단위·컴포넌트 테스트 도구가 없어 `npm run build`(타입 체크 포함)와 `npm run lint`만 검증 수단이다.
 
-현재 AI 테스트 디렉터리와 포맷·정적 분석 설정은 확인되지 않았다. 새 도구나 명령을 팀 표준으로 추가할 때는 실제 설정 파일과 실행 결과를 함께 기록한다.
+AI 테스트는 GMS 외부 호출을 mock으로 대체한다. 실제 GMS smoke test는 비식별 오디오와 로컬 `.env`의 key를 사용하며 key와 오디오 원문을 로그에 남기지 않는다.
+
+GMS 호출을 원인 분석할 때는 AI 컨테이너 로그에서 provider HTTP 상태 코드와 파일 크기·확장자·MIME type 같은 메타데이터를 확인할 수 있다. GMS key, 파일명, 오디오 원문, provider 응답 본문은 로그에 기록하지 않는다.
+
+```text
+docker compose logs -f ai
+```
 
 ## 테스트 사전 조건
 
 - AI 실행: Python과 `AI/requirements.txt` 의존성
+- AI 테스트: `AI/requirements-dev.txt` 의존성
 - Backend 테스트: Java 17과 Gradle Wrapper, 실행 중인 PostgreSQL 개발 DB, Maven Central 접근 또는 캐시된 의존성
 - FE 실행: Node.js와 `frontend` 디렉터리에서 `npm install`로 받은 의존성
 - Docker 실행: Docker CLI와 실행 가능한 Docker daemon
-- GPU STT 실험: 별도 GPU 서버, 모델 가중치, CUDA 호환 환경, 외부 접근 정책
+- GMS smoke test: GMS key, 외부 네트워크, 비식별 오디오 샘플
 
 ## 확인되지 않은 실행 문제
 
 - 현재 Windows 작업 환경에서 Python, Java, Docker 설치 여부는 별도 확인이 필요하다.
-- AI 모델 다운로드 경로와 GPU 서버 네트워크 구성은 저장소에 정의되어 있지 않다.
+- GMS key와 외부 GMS 네트워크 접근은 실행 환경에서 별도로 확인해야 한다.
 - WebRTC 외부 연결에는 HTTPS, ICE, STUN/TURN과 방화벽 정책이 필요할 수 있으나 현재 확정된 구성이 없다.
 
 ## Docker Compose 개발 환경

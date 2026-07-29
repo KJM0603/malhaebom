@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class JobType(StrEnum):
@@ -27,6 +27,8 @@ class JobStatus(StrEnum):
 class JobAccepted(BaseModel):
     """Response body returned when a job is accepted."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     job_id: UUID = Field(alias="jobId")
     job_type: JobType = Field(alias="jobType")
     status: JobStatus
@@ -39,12 +41,16 @@ class JobAccepted(BaseModel):
 class JobFailure(BaseModel):
     """Failure recorded for an asynchronous job."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     code: str
     message: str
 
 
 class JobRecord(JobAccepted):
     """Current state and optional result of a job."""
+
+    model_config = ConfigDict(populate_by_name=True)
 
     progress: int = Field(default=0, ge=0, le=100)
     result: dict[str, Any] | None = None

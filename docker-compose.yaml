@@ -25,10 +25,23 @@ services:
       retries: 10
       start_period: 5s
 
+  redis:
+    image: redis:7-alpine
+    container_name: malhaebom-redis
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build:
       context: ./backend
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.local
     working_dir: /app
     command: ["sh", "./gradlew", "bootRun", "--no-daemon"]
     environment:
@@ -36,10 +49,14 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-malhaebom}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-malhaebom-local}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
       DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-true}
       DUMMY_AUTH_SEED_DATA: ${DUMMY_AUTH_SEED_DATA:-true}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
@@ -62,6 +79,25 @@ services:
         "8000",
         "--reload",
       ]
+    environment:
+      AI_APP_NAME: ${AI_APP_NAME:-malhaebom-ai}
+      AI_ENVIRONMENT: ${AI_ENVIRONMENT:-local}
+      AI_VERSION: ${AI_VERSION:-0.1.0}
+      AI_API_PREFIX: ${AI_API_PREFIX:-/internal/ai/v1}
+      AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-30}
+      AI_BACKEND_BASE_URL: ${AI_BACKEND_BASE_URL:-http://backend:8080}
+      GMS_KEY: ${GMS_KEY:-}
+      GMS_TRANSCRIPTION_URL: ${GMS_TRANSCRIPTION_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions}
+      GMS_MODEL: ${GMS_MODEL:-whisper-1}
+      GMS_TIMEOUT_SECONDS: ${GMS_TIMEOUT_SECONDS:-60}
+      MAX_AUDIO_BYTES: ${MAX_AUDIO_BYTES:-26214400}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-malhaebom}:${POSTGRES_PASSWORD:-malhaebom-local}@postgres:5432/${POSTGRES_DB:-malhaebom}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${AI_PORT:-8000}:8000"
     volumes:
@@ -70,7 +106,7 @@ services:
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.local
     working_dir: /app
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
     environment:
@@ -85,3 +121,4 @@ volumes:
   postgres_data:
   backend_gradle_cache:
   frontend_node_modules:
+  redis_data:

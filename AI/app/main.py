@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.core.config import get_settings
+from app.errors import TranscriptionError
 
 
 def error_response(
@@ -43,8 +44,8 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="MalhaeBom AI Internal API",
         description=(
-            "Proposed Backend-AI contract for AI-001. "
-            "STT and evaluation execution are implemented in later tickets."
+            "Backend-AI contract with asynchronous GMS Whisper transcription. "
+            "Evaluation execution remains a contract sample."
         ),
         version=settings.version,
     )
@@ -74,6 +75,20 @@ def create_app() -> FastAPI:
             code="VALIDATION_ERROR",
             message="요청 값이 올바르지 않습니다.",
             details=details,
+        )
+
+    @application.exception_handler(TranscriptionError)
+    async def handle_transcription_error(
+        request: Request,
+        exc: TranscriptionError,
+    ) -> JSONResponse:
+        """전사 오류의 안전한 코드와 메시지만 공통 envelope로 반환한다."""
+
+        return error_response(
+            request,
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
         )
 
     @application.exception_handler(HTTPException)
