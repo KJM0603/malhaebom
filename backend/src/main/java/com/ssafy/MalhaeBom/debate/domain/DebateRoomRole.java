@@ -1,10 +1,15 @@
 package com.ssafy.MalhaeBom.debate.domain;
 
+import com.ssafy.MalhaeBom.user.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -28,4 +33,28 @@ public class DebateRoomRole {
 
   @Column(name = "debate_role_definition_id", nullable = false)
   private Long debateRoleDefinitionId;
+
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(
+      name = "debate_room_id",
+      insertable = false,
+      updatable = false,
+      foreignKey = @ForeignKey(name = "fk_debate_room_role_room"))
+  private DebateRoom debateRoom;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "user_id",
+      insertable = false,
+      updatable = false,
+      foreignKey = @ForeignKey(name = "fk_debate_room_role_user"))
+  private User user;
+
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(
+      name = "debate_role_definition_id",
+      insertable = false,
+      updatable = false,
+      foreignKey = @ForeignKey(name = "fk_debate_room_role_definition"))
+  private DebateRoleDefinition debateRoleDefinition;
 }
