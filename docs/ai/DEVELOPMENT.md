@@ -20,6 +20,12 @@ GMS_MODEL=whisper-1
 GMS_TIMEOUT_SECONDS=60
 MAX_AUDIO_BYTES=26214400
 
+MINIO_ENDPOINT=minio:9000
+MINIO_ACCESS_KEY=minioadmin
+MINIO_SECRET_KEY=minioadmin-local
+MINIO_BUCKET=stt-audio
+MINIO_SECURE=false
+
 AI_APP_NAME=malhaebom-ai
 AI_ENVIRONMENT=local
 AI_VERSION=0.1.0
@@ -52,7 +58,34 @@ GET http://localhost:8000/
 GET http://localhost:8000/health
 ```
 
-AI는 로컬 Whisper 모델을 실행하지 않고 `audio_url`의 오디오를 SSAFY GMS Whisper API로 전달한다. 요청은 `202`로 접수되고 job polling으로 결과를 확인한다.
+AI는 로컬 Whisper 모델을 실행하지 않고 `audio_key`로 MinIO object를 읽어 SSAFY GMS Whisper API로 전달한다. Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에서 들어오므로, 생성된 컨텍스트는 `IN_PROGRESS` 상태로 바로 시작한다. 이후 전사 요청은 `202`로 접수되고 job polling으로 결과를 확인한다.
+
+토론 컨텍스트 생성:
+
+```text
+POST http://localhost:8000/internal/ai/v1/debate-contexts
+Content-Type: application/json
+
+{
+  "debate_id":"D-001",
+  "topic":"학교 휴대폰 사용을 제한해야 한다",
+  "teams":[
+    {
+      "team_id":"AFF",
+      "stance":"AFF",
+      "users":[
+        {
+          "user_id":"AFF1",
+          "utterances":[
+            {"utterance_id":"U001","order":1,"role":"입론자","stage":"opening"}
+          ]
+        }
+      ]
+    },
+    {"team_id":"NEG","stance":"NEG","users":[]}
+  ]
+}
+```
 
 전사 작업 접수:
 
@@ -63,12 +96,13 @@ curl.exe -X POST http://localhost:8000/internal/ai/v1/transcriptions `
     "debate_id":"D-001",
     "utterance_id":"U001",
     "speaker_id":"AFF1",
+    "user_id":"AFF1",
     "team_id":"AFF",
     "format":"modified_karl_popper_3v3",
     "stage":"opening",
     "role":"입론자",
     "sequence":1,
-    "audio_url":"https://storage.example.com/audio/U001.wav",
+    "audio_key":"samples/U001.wav",
     "language":"ko"
   }'
 ```
@@ -80,7 +114,30 @@ curl.exe http://localhost:8000/internal/ai/v1/jobs/{jobId}
 curl.exe -X POST http://localhost:8000/internal/ai/v1/jobs/{jobId}/retry
 ```
 
+토론 종료:
+
+```text
+PATCH http://localhost:8000/internal/ai/v1/debate-contexts/D-001/status
+Content-Type: application/json
+
+{"status":"ENDED"}
+```
+
 GMS key가 없거나 GMS·오디오 원본 요청이 실패하면 job이 `FAILED`가 된다. GMS key와 오디오 원문은 로그나 job 결과에 저장하지 않는다.
+
+전사가 성공하면 사전에 생성한 피드백용 전역 map의 해당 발언 `content`가 갱신된다. map은 `debate_id`를 최상위 key로 사용하고, `teams[team_id].users[user_id].utterances[utterance_id]`에서 발언을 조회한다. 기존 요청처럼 `user_id`가 없으면 `speaker_id`가 호환용 사용자 key로 사용된다.
+
+## MinIO 샘플 업로드
+
+MinIO는 Compose의 `minio` 서비스로 실행되며, 예시 음성은 `AI/testdata/audio/samples/`에 둔다. `minio-seed` 서비스는 Compose 시작 시 샘플을 `stt-audio/samples/` 아래에 업로드한다.
+
+수동 업로드:
+
+```powershell
+docker compose run --rm ai python scripts/seed_minio.py
+```
+
+MinIO API는 `http://localhost:9000`, Console은 `http://localhost:9001`에서 확인한다. 기본 개발 계정은 `.env`의 `MINIO_ACCESS_KEY`와 `MINIO_SECRET_KEY`로 설정하며 실제 비밀번호는 커밋하지 않는다.
 
 ## AI Docker 실행
 

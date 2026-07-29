@@ -48,6 +48,27 @@ class Settings(BaseSettings):
         gt=0,
         validation_alias=AliasChoices("MAX_AUDIO_BYTES", "AI_MAX_AUDIO_BYTES"),
     )
+    # MinIO는 AI 컨테이너 내부에서 접근하므로 Compose 서비스 이름을 기본값으로 사용한다.
+    minio_endpoint: str = Field(
+        default="minio:9000",
+        validation_alias=AliasChoices("MINIO_ENDPOINT", "AI_MINIO_ENDPOINT"),
+    )
+    minio_access_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MINIO_ACCESS_KEY", "AI_MINIO_ACCESS_KEY"),
+    )
+    minio_secret_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MINIO_SECRET_KEY", "AI_MINIO_SECRET_KEY"),
+    )
+    minio_bucket: str = Field(
+        default="stt-audio",
+        validation_alias=AliasChoices("MINIO_BUCKET", "AI_MINIO_BUCKET"),
+    )
+    minio_secure: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("MINIO_SECURE", "AI_MINIO_SECURE"),
+    )
 
 
 @lru_cache

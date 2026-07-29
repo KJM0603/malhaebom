@@ -47,7 +47,9 @@
 - 운영용 User 저장·회원가입·OAuth 로그인 (현재는 개발용 `X-Dummy-User-Id` 헤더를 사용한다)
 - AI 피드백과 성장 분석 로직
 
-현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_url`을 다운로드해 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
+현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_key`로 MinIO object를 읽어 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
+
+Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> user -> utterance` 구조와 발언 메타데이터를 먼저 등록한다. STT 전사 성공 시 기존 발언의 `content`와 상태만 갱신하며, 이는 피드백 생성 전 단계의 process-local context다. 실제 평가·피드백 생성 로직과 영속 저장은 아직 구현 범위가 아니다.
 
 ## 명시적으로 제외하거나 아직 확인할 수 없는 범위
 

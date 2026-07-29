@@ -110,8 +110,9 @@ docker compose up --build
 1. `postgres:16-alpine`, Java 17, Node 24, Python 3.12 기반 이미지를 준비한다.
 2. FE, Backend, AI 이미지를 빌드한다.
 3. PostgreSQL 컨테이너를 시작하고 healthcheck를 수행한다.
-4. PostgreSQL이 준비되면 Backend를 시작한다.
-5. FE와 AI 개발 서버를 시작한다.
+4. PostgreSQL과 Redis가 준비되면 Backend를 시작한다.
+5. MinIO가 healthy가 되면 AI와 `minio-seed`를 시작한다.
+6. FE 개발 서버를 시작한다.
 
 처음에는 Gradle과 npm 의존성 다운로드 때문에 시간이 걸릴 수 있다. 오류가 없으면 터미널에 각 서비스의 실행 로그가 계속 출력된다.
 
@@ -136,6 +137,8 @@ frontend   Up
 backend    Up
 ai         Up (healthy)
 postgres   Up (healthy)
+minio      Up (healthy)
+minio-seed Exited (0)
 ```
 
 Backend에는 별도 health endpoint가 아직 없으므로 `Up`으로 확인하고, 최종 기동 여부는 Backend 로그의 `Started MalhaeBomApplication` 문장으로 확인한다.
@@ -371,7 +374,7 @@ docker compose up --build -d
 http://localhost:8081
 ```
 
-FE의 `5173`, AI의 `8000`, PostgreSQL의 `5432`도 같은 방식으로 변경할 수 있다.
+FE의 `5173`, AI의 `8000`, PostgreSQL의 `5432`, MinIO API의 `9000`, MinIO Console의 `9001`도 같은 방식으로 변경할 수 있다.
 
 ## 9. 자주 발생하는 문제
 
@@ -461,6 +464,7 @@ http://localhost:5173
 docker compose logs -f frontend
 docker compose logs -f backend
 docker compose logs -f ai
+docker compose logs -f minio
 ```
 
 개발을 마치면 컨테이너를 종료한다.
@@ -473,7 +477,7 @@ docker compose down
 
 ## 11. 현재 구성에서 지원하지 않는 것
 
-현재 AI 서비스는 FastAPI health endpoint와 AI-001 작업 API를 제공한다. 전사 요청은 `audio_url`을 통해 GMS Whisper로 전달되며, job 조회 API에서 결과를 확인한다. 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
+현재 AI 서비스는 FastAPI health endpoint와 AI-001 작업 API를 제공한다. 전사 요청은 `audio_key`로 MinIO의 예시 음성 object를 조회한 뒤 GMS Whisper로 전달되며, job 조회 API에서 결과를 확인한다. MinIO API와 Console도 Compose로 함께 실행된다. 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
 
 - 로컬 Whisper 모델을 이용한 STT
 - durable 작업 큐와 서버 재시작 후 job 복구
