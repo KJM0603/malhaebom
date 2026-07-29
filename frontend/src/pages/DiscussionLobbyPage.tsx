@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import styled, { css } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -25,6 +25,15 @@ interface DebateRoleSlot {
   description: string;
   seconds: number;
   assignedUserId?: string;
+}
+
+interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  createdAt: Date;
+  filterResult: 'clean' | 'masked';
 }
 
 const MOCK_PARTICIPANTS: LobbyParticipant[] = [
@@ -113,11 +122,34 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
   },
 ];
 
-const MOCK_CHAT_MESSAGES = [
-  { id: 'c1', who: '오지훈 선생님', text: '역할을 고른 뒤 준비 버튼을 눌러 주세요.' },
-  { id: 'c2', who: '김민준', text: '저는 찬성 입론 맡을게요.' },
-  { id: 'c3', who: '박지호', text: '반대 입론 선택했습니다!' },
+const MOCK_CHAT_MESSAGES: ChatMessage[] = [
+  {
+    id: 'c1',
+    senderId: 's1',
+    senderName: '오지훈 선생님',
+    text: '역할을 고른 뒤 준비 버튼을 눌러 주세요.',
+    createdAt: new Date(Date.now() - 1000 * 60 * 8),
+    filterResult: 'clean',
+  },
+  {
+    id: 'c2',
+    senderId: 'u2',
+    senderName: '김민준',
+    text: '저는 찬성 입론 맡을게요.',
+    createdAt: new Date(Date.now() - 1000 * 60 * 4),
+    filterResult: 'clean',
+  },
+  {
+    id: 'c3',
+    senderId: 'u4',
+    senderName: '박지호',
+    text: '반대 입론 선택했습니다! 부적절한 표현은 ** 처리된다고 들었어요.',
+    createdAt: new Date(Date.now() - 1000 * 60),
+    filterResult: 'masked',
+  },
 ];
+
+const MAX_CHAT_LENGTH = 120;
 
 const ROOM_INFO = {
   title: '일회용품 금지 토론',
@@ -621,24 +653,57 @@ const MiniBadge = styled.span<{ $selected?: boolean }>`
 `;
 
 const ChatPanel = styled(Panel)`
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
   @media (max-width: 1040px) {
     grid-column: 1 / -1;
   }
 `;
 
 const ChatList = styled.div`
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
+  overflow-y: auto;
+  overflow-y: overlay;
+  margin-right: -8px;
+  padding-right: ${({ theme }) => theme.spacing.xs};
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.surface};
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid ${({ theme }) => theme.colors.surface};
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.borderStrong};
+  }
 `;
 
-const ChatBubble = styled.div`
+const ChatBubble = styled.div<{ $mine: boolean; $masked: boolean }>`
+  align-self: ${({ $mine }) => ($mine ? 'flex-end' : 'flex-start')};
+  width: fit-content;
+  max-width: min(100%, 260px);
   border-radius: ${({ theme }) => theme.radii.md};
   padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
-  background: ${({ theme }) => theme.colors.backwhite};
+  border: 1px solid
+    ${({ $masked, theme }) => ($masked ? theme.colors.accent : theme.colors.borderMuted)};
+  background: ${({ $mine, theme }) => ($mine ? theme.colors.secondaryLight : theme.colors.backwhite)};
 `;
 
 const ChatWho = styled.div`
+  display: flex;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.sm};
   margin-bottom: ${({ theme }) => theme.spacing['2xs']};
   color: ${({ theme }) => theme.colors.textSubtle};
   font-size: 11px;
@@ -648,6 +713,59 @@ const ChatText = styled.div`
   color: ${({ theme }) => theme.colors.text};
   font-size: ${({ theme }) => theme.fontSizes.sm};
   line-height: ${({ theme }) => theme.lineHeights.base};
+  overflow-wrap: anywhere;
+`;
+
+const ChatMeta = styled.span`
+  flex: none;
+  color: ${({ theme }) => theme.colors.textSubtle};
+`;
+
+const FilterBadge = styled.span`
+  display: inline-flex;
+  width: fit-content;
+  margin-top: ${({ theme }) => theme.spacing.xs};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 3px 7px;
+  color: ${({ theme }) => theme.colors.accentHover};
+  background: ${({ theme }) => theme.colors.accentLight};
+  font-size: 11px;
+`;
+
+const ChatForm = styled.form`
+  display: flex;
+  align-items: stretch;
+  gap: ${({ theme }) => theme.spacing.sm};
+  margin-top: ${({ theme }) => theme.spacing.md};
+`;
+
+const ChatInput = styled.input`
+  flex: 1;
+  min-width: 0;
+  border: 2px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: 0 ${({ theme }) => theme.spacing.md};
+  background: ${({ theme }) => theme.colors.backwhite};
+  color: ${({ theme }) => theme.colors.text};
+  font-family: ${({ theme }) => theme.fonts.body};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  outline: none;
+
+  &::placeholder {
+    color: ${({ theme }) => theme.colors.textSubtle};
+  }
+
+  &:focus {
+    border-color: ${({ theme }) => theme.colors.primary};
+  }
+`;
+
+const ChatNotice = styled.p<{ $error?: boolean }>`
+  min-height: 18px;
+  margin: ${({ theme }) => theme.spacing.xs} 0 0;
+  color: ${({ $error, theme }) => ($error ? theme.colors.danger : theme.colors.textSubtle)};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.tight};
 `;
 
 const FooterBar = styled.section`
@@ -714,6 +832,13 @@ function formatSeconds(seconds: number) {
   return rest === 0 ? `${minutes}분` : `${minutes}분 ${rest}초`;
 }
 
+function formatChatTime(date: Date) {
+  return new Intl.DateTimeFormat('ko-KR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
 function sideLabel(side: TeamSide) {
   return side === 'pro' ? '찬성팀' : '반대팀';
 }
@@ -728,6 +853,11 @@ export function DiscussionLobbyPage() {
   const [lobbyMode, setLobbyMode] = useState<LobbyMode>('participant');
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(MOCK_CHAT_MESSAGES);
+  const [chatText, setChatText] = useState('');
+  const [chatNotice, setChatNotice] = useState('필터 결과는 서버 응답이 연결되면 표시돼요.');
+  const [chatNoticeError, setChatNoticeError] = useState(false);
+  const chatListRef = useRef<HTMLDivElement>(null);
   const isSpectating = lobbyMode === 'spectator';
   const currentUserParticipant = useMemo<LobbyParticipant>(
     () => ({
@@ -814,6 +944,14 @@ export function DiscussionLobbyPage() {
     () => new Map(participants.map((participant) => [participant.id, participant])),
     [participants],
   );
+  useEffect(() => {
+    const list = chatListRef.current;
+    if (!list) {
+      return;
+    }
+
+    list.scrollTop = list.scrollHeight;
+  }, [chatMessages]);
 
   const handleRoleClick = (slot: DebateRoleSlot) => {
     const occupiedByOther = !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
@@ -848,6 +986,31 @@ export function DiscussionLobbyPage() {
 
     setLobbyMode('participant');
     setReady(false);
+  };
+
+  const handleChatSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const nextText = chatText.trim();
+    if (!nextText) {
+      setChatNotice('메시지를 입력한 뒤 전송해 주세요.');
+      setChatNoticeError(true);
+      return;
+    }
+
+    const nextMessage: ChatMessage = {
+      id: `local-${Date.now()}`,
+      senderId: currentUserId,
+      senderName: user.name,
+      text: nextText,
+      createdAt: new Date(),
+      filterResult: 'clean',
+    };
+
+    setChatMessages((prev) => [...prev, nextMessage]);
+    setChatText('');
+    setChatNotice('전송됐어요. 서버 연결 후에는 필터 결과가 함께 반영돼요.');
+    setChatNoticeError(false);
   };
 
   const roleRows = [];
@@ -1053,17 +1216,46 @@ export function DiscussionLobbyPage() {
 
         <ChatPanel size="md">
           <PanelTitleRow>
-            <PanelTitle>대기 메시지</PanelTitle>
-            <CountText>읽기 전용</CountText>
+            <PanelTitle>실시간 채팅</PanelTitle>
+            <CountText>{chatMessages.length}개</CountText>
           </PanelTitleRow>
-          <ChatList>
-            {MOCK_CHAT_MESSAGES.map((message) => (
-              <ChatBubble key={message.id}>
-                <ChatWho>{message.who}</ChatWho>
+          <ChatList ref={chatListRef} aria-live="polite">
+            {chatMessages.map((message) => (
+              <ChatBubble
+                key={message.id}
+                $mine={message.senderId === currentUserId}
+                $masked={message.filterResult === 'masked'}
+              >
+                <ChatWho>
+                  <span>{message.senderId === currentUserId ? '나' : message.senderName}</span>
+                  <ChatMeta>{formatChatTime(message.createdAt)}</ChatMeta>
+                </ChatWho>
                 <ChatText>{message.text}</ChatText>
+                {message.filterResult === 'masked' && <FilterBadge>마스킹됨</FilterBadge>}
               </ChatBubble>
             ))}
           </ChatList>
+          <ChatForm onSubmit={handleChatSubmit}>
+            <ChatInput
+              aria-label="채팅 메시지"
+              maxLength={MAX_CHAT_LENGTH}
+              placeholder="메시지를 입력하세요"
+              value={chatText}
+              onChange={(event) => {
+                setChatText(event.target.value);
+                if (chatNoticeError) {
+                  setChatNotice('필터 결과는 서버 응답이 연결되면 표시돼요.');
+                  setChatNoticeError(false);
+                }
+              }}
+            />
+            <Button type="submit" variant="secondary">
+              전송
+            </Button>
+          </ChatForm>
+          <ChatNotice $error={chatNoticeError}>
+            {chatNotice} {chatText.length}/{MAX_CHAT_LENGTH}
+          </ChatNotice>
         </ChatPanel>
       </Main>
 
