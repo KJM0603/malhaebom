@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
-import type { CurrentUser } from '../types/user';
+import type { CurrentUser, UserRole } from '../types/user';
 
 /**
  * 로그인 API가 아직 없어 목데이터로 시작한다. 실제 인증이 붙으면 이 Provider
@@ -18,6 +18,8 @@ const MOCK_CURRENT_USER: CurrentUser = {
 interface CurrentUserContextValue {
   user: CurrentUser;
   setAvatarId: (avatarId: string) => void;
+  /** 로그인·역할 전환 API가 붙기 전까지, 개발 중 교사/학생 화면을 둘 다 확인하기 위한 목업 전용 함수. */
+  setRole: (role: UserRole) => void;
 }
 
 const CurrentUserContext = createContext<CurrentUserContextValue | null>(null);
@@ -29,6 +31,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       setAvatarId: (avatarId: string) => setUser((prev) => ({ ...prev, avatarId })),
+      setRole: (role: UserRole) => setUser((prev) => ({ ...prev, role })),
     }),
     [user],
   );

@@ -8,8 +8,10 @@ import { Modal } from './components/Modal';
 import { Input } from './components/Input';
 import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
+import { useCurrentUser } from './hooks/useCurrentUser';
 import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
 import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
+import { GroupEmptyStatePage } from './pages/GroupEmptyStatePage';
 import { MyPage } from './pages/MyPage';
 import { ResultPage } from './pages/ResultPage';
 import { TeamResultPage } from './pages/TeamResultPage';
@@ -142,6 +144,7 @@ const ModalBody = styled.p`
 
 function ComponentShowcase() {
   const navigate = useNavigate();
+  const { user, setRole } = useCurrentUser();
   const [count, setCount] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -189,6 +192,17 @@ function ComponentShowcase() {
           <StatusBadge status="completed" />
         </ButtonRow>
         <Button onClick={() => setIsModalOpen(true)}>모달 열기</Button>
+        <ButtonRow>
+          <Button variant="outline" onClick={() => navigate('/groups')}>
+            그룹 빈 상태 ({user.role === 'teacher' ? '선생님' : '학생'} 계정으로 확인 중)
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => setRole(user.role === 'teacher' ? 'student' : 'teacher')}
+          >
+            {user.role === 'teacher' ? '학생 계정으로 전환' : '선생님 계정으로 전환'}
+          </Button>
+        </ButtonRow>
         <FormRow>
           <Input
             label="실명"
@@ -273,6 +287,7 @@ function App() {
       <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
       <Route path="/teacher/mypage/result/:discussionId" element={<ResultPage role="teacher" />} />
       <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
+      <Route path="/groups" element={<GroupEmptyStatePage />} />
       <Route path="/rooms/:roomId/lobby" element={<DiscussionLobbyPage />} />
       {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
       <Route path="/rooms/:roomId/result" element={<TeamResultPage />} />
