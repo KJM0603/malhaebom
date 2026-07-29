@@ -8,6 +8,7 @@ import { AVATARS } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type TeamSide = 'pro' | 'con';
+type LobbyMode = 'participant' | 'spectator';
 
 interface LobbyParticipant {
   id: string;
@@ -247,7 +248,7 @@ const PanelTitleRow = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: ${({ theme }) => theme.spacing.sm};
-  margin-bottom: ${({ theme }) => theme.spacing.md};
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
 `;
 
 const PanelTitle = styled.h2`
@@ -261,6 +262,13 @@ const CountText = styled.span`
   font-size: ${({ theme }) => theme.fontSizes.xs};
 `;
 
+const PanelHint = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing.sm};
+  color: ${({ theme }) => theme.colors.accentHover};
+  font-size: 11px;
+  line-height: ${({ theme }) => theme.lineHeights.tight};
+`;
+
 const PersonList = styled.div`
   flex: 1;
   min-height: 0;
@@ -268,7 +276,8 @@ const PersonList = styled.div`
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
   overflow-y: auto;
-  padding-right: ${({ theme }) => theme.spacing['2xs']};
+  overflow-y: overlay;
+  margin-right: -8px;
 
   &::-webkit-scrollbar {
     width: 8px;
@@ -286,15 +295,28 @@ const PersonList = styled.div`
   }
 `;
 
-const PersonRow = styled.div`
+const PersonRow = styled.div<{ $current?: boolean }>`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing.sm};
   min-width: 0;
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
+  border: 1.5px solid
+    ${({ $current, theme }) => {
+      if (!$current) {
+        return theme.colors.borderMuted;
+      }
+
+      return theme.colors.accent;
+    }};
   border-radius: ${({ theme }) => theme.radii.md};
   padding: ${({ theme }) => theme.spacing.sm};
-  background: ${({ theme }) => theme.colors.backwhite};
+  background: ${({ $current, theme }) => {
+    if (!$current) {
+      return theme.colors.backwhite;
+    }
+
+    return theme.colors.accentLight;
+  }};
 `;
 
 const PersonAvatar = styled.img`
@@ -316,15 +338,72 @@ const PersonName = styled.span`
   white-space: nowrap;
 `;
 
-const ReadyMark = styled.span<{ $ready: boolean }>`
+const MyTag = styled.span`
+  flex: none;
   border-radius: ${({ theme }) => theme.radii.sm};
   padding: 3px 7px;
-  color: ${({ $ready, theme }) =>
-    $ready ? theme.colors.secondaryPressed : theme.colors.textMuted};
-  background: ${({ $ready, theme }) =>
-    $ready ? theme.colors.secondaryLight : theme.colors.surfaceMuted};
+  color: ${({ theme }) => theme.colors.accentHover};
+  background: ${({ theme }) => theme.colors.backwhite};
   font-size: 11px;
   white-space: nowrap;
+`;
+
+const ReadyMark = styled.span<{ $tone: 'neutral' | 'ready' | 'pro' | 'con' }>`
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 3px 7px;
+  color: ${({ $tone, theme }) => {
+    if ($tone === 'pro' || $tone === 'ready') {
+      return theme.colors.secondaryPressed;
+    }
+    if ($tone === 'con') {
+      return theme.colors.primaryPressed;
+    }
+    return theme.colors.textMuted;
+  }};
+  background: ${({ $tone, theme }) => {
+    if ($tone === 'pro' || $tone === 'ready') {
+      return theme.colors.secondaryLight;
+    }
+    if ($tone === 'con') {
+      return theme.colors.primaryLight;
+    }
+    return theme.colors.surfaceMuted;
+  }};
+  font-size: 11px;
+  white-space: nowrap;
+`;
+
+const EmptyState = styled.div`
+  border: 1px dashed ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.md};
+  color: ${({ theme }) => theme.colors.textMuted};
+  background: ${({ theme }) => theme.colors.backwhite};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+  text-align: center;
+`;
+
+const PanelActions = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+const LobbyActionButton = styled(Button)<{ $disabledShadow: 'primary' | 'secondary' }>`
+  &:disabled {
+    opacity: 0.72;
+    box-shadow: 0 3px 0
+      ${({ $disabledShadow, theme }) =>
+        $disabledShadow === 'primary'
+          ? theme.colors.primaryPressed
+          : theme.colors.secondaryPressed};
+  }
+`;
+
+const SpectatorButton = styled(LobbyActionButton)`
+  flex: none;
+  min-width: 82px;
 `;
 
 const RoleArea = styled.section`
@@ -380,7 +459,8 @@ const RoleRows = styled.div`
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.md};
   overflow-y: auto;
-  padding-right: ${({ theme }) => theme.spacing.xs};
+  overflow-y: overlay;
+  margin-right: -10px;
 
   &::-webkit-scrollbar {
     width: 10px;
@@ -645,13 +725,41 @@ function sideEmoji(side: TeamSide) {
 export function DiscussionLobbyPage() {
   const { user } = useCurrentUser();
   const currentUserId = user.id;
-  const participants = MOCK_PARTICIPANTS.map((participant) =>
-    participant.id === currentUserId
-      ? { ...participant, name: user.name, avatarId: user.avatarId }
-      : participant,
-  );
+  const [lobbyMode, setLobbyMode] = useState<LobbyMode>('participant');
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
+  const isSpectating = lobbyMode === 'spectator';
+  const currentUserParticipant = useMemo<LobbyParticipant>(
+    () => ({
+      id: currentUserId,
+      name: user.name,
+      avatarId: user.avatarId,
+      status: ready ? 'ready' : 'waiting',
+    }),
+    [currentUserId, ready, user.avatarId, user.name],
+  );
+
+  const participants = useMemo(() => {
+    const nextParticipants = MOCK_PARTICIPANTS.filter(
+      (participant) => participant.id !== currentUserId,
+    );
+
+    if (lobbyMode === 'participant') {
+      return [currentUserParticipant, ...nextParticipants];
+    }
+
+    return nextParticipants;
+  }, [currentUserId, currentUserParticipant, lobbyMode]);
+
+  const spectators = useMemo(() => {
+    const nextSpectators = MOCK_SPECTATORS.filter((spectator) => spectator.id !== currentUserId);
+
+    if (lobbyMode === 'spectator') {
+      return [currentUserParticipant, ...nextSpectators];
+    }
+
+    return nextSpectators;
+  }, [currentUserId, currentUserParticipant, lobbyMode]);
 
   const selectedSlots = useMemo(
     () => MOCK_ROLE_SLOTS.filter((slot) => selectedRoleIds.includes(slot.id)),
@@ -665,6 +773,26 @@ export function DiscussionLobbyPage() {
       : '아직 선택한 역할이 없어요. 한 팀의 역할을 골라 주세요.';
   const assignedCount =
     MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId).length + selectedRoleIds.length;
+  const footerSummary = isSpectating
+    ? '관전 중입니다. 관전을 취소하면 토론 역할을 다시 선택할 수 있어요.'
+    : selectedSummary;
+  const participantSeatFull =
+    lobbyMode === 'spectator' && participants.length >= ROOM_INFO.participantLimit;
+  const spectatorButtonDisabled =
+    (lobbyMode === 'participant' && selectedRoleIds.length > 0) ||
+    (lobbyMode === 'spectator' && participantSeatFull);
+  const spectatorButtonHint =
+    lobbyMode === 'participant' && selectedRoleIds.length > 0
+      ? '역할 선택을 해제하면 관전할 수 있어요.'
+      : lobbyMode === 'spectator' && participantSeatFull
+        ? '참여자 정원이 가득 차서 돌아갈 수 없어요.'
+        : undefined;
+  const readyButtonDisabled = isSpectating || selectedRoleIds.length === 0;
+  const readyButtonHint = isSpectating
+    ? '관전자는 준비할 수 없어요.'
+    : selectedRoleIds.length === 0
+      ? '역할을 먼저 선택해 주세요.'
+      : undefined;
 
   const participantRoleByUserId = useMemo(() => {
     const map = new Map<string, DebateRoleSlot[]>();
@@ -691,7 +819,7 @@ export function DiscussionLobbyPage() {
     const occupiedByOther = !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
     const lockedByOppositeTeam = !!selectedSide && selectedSide !== slot.side;
 
-    if (occupiedByOther || lockedByOppositeTeam) {
+    if (isSpectating || occupiedByOther || lockedByOppositeTeam) {
       return;
     }
 
@@ -706,10 +834,46 @@ export function DiscussionLobbyPage() {
     setSelectedRoleIds([]);
   };
 
+  const toggleSpectatorMode = () => {
+    if (lobbyMode === 'participant') {
+      setLobbyMode('spectator');
+      setReady(false);
+      setSelectedRoleIds([]);
+      return;
+    }
+
+    if (participantSeatFull) {
+      return;
+    }
+
+    setLobbyMode('participant');
+    setReady(false);
+  };
+
   const roleRows = [];
   for (let i = 0; i < MOCK_ROLE_SLOTS.length; i += 2) {
     roleRows.push(MOCK_ROLE_SLOTS.slice(i, i + 2));
   }
+
+  const getParticipantRoleTag = (participant: LobbyParticipant, roles: DebateRoleSlot[]) => {
+    if (roles.length > 0) {
+      return roles[0].side === 'pro' ? '찬성' : '반대';
+    }
+
+    return participant.status === 'ready' ? '준비' : '대기';
+  };
+
+  const getParticipantTagTone = (participant: LobbyParticipant, roles: DebateRoleSlot[]) => {
+    if (roles[0]?.side === 'pro') {
+      return 'pro';
+    }
+
+    if (roles[0]?.side === 'con') {
+      return 'con';
+    }
+
+    return participant.status === 'ready' ? 'ready' : 'neutral';
+  };
 
   return (
     <Page>
@@ -745,43 +909,68 @@ export function DiscussionLobbyPage() {
               <CountText>{participants.length}명</CountText>
             </PanelTitleRow>
             <PersonList>
-              {participants.map((participant) => {
-                const participantRoles = participantRoleByUserId.get(participant.id) ?? [];
-                const tag =
-                  participantRoles.length > 0
-                    ? `${sideLabel(participantRoles[0].side)} ${participantRoles.length}`
-                    : participant.status === 'ready'
-                      ? '준비'
-                      : '대기';
+              {participants.length === 0 ? (
+                <EmptyState>아직 참여자가 없어요.</EmptyState>
+              ) : (
+                participants.map((participant) => {
+                  const participantRoles = participantRoleByUserId.get(participant.id) ?? [];
+                  const tag = getParticipantRoleTag(participant, participantRoles);
+                  const tagTone = getParticipantTagTone(participant, participantRoles);
+                  const roleTitle = participantRoles.map((role) => role.title).join(', ');
+                  const isCurrent = participant.id === currentUserId;
 
-                return (
-                  <PersonRow key={participant.id}>
-                    <PersonAvatar src={getAvatarSrc(participant.avatarId)} alt="" />
-                    <PersonName>{participant.name}</PersonName>
-                    <ReadyMark
-                      $ready={participantRoles.length > 0 || participant.status === 'ready'}
+                  return (
+                    <PersonRow
+                      key={participant.id}
+                      $current={isCurrent}
+                      title={roleTitle || undefined}
                     >
-                      {tag}
-                    </ReadyMark>
-                  </PersonRow>
-                );
-              })}
+                      <PersonAvatar src={getAvatarSrc(participant.avatarId)} alt="" />
+                      <PersonName>{participant.name}</PersonName>
+                      {isCurrent && <MyTag>나</MyTag>}
+                      <ReadyMark $tone={tagTone}>{tag}</ReadyMark>
+                    </PersonRow>
+                  );
+                })
+              )}
             </PersonList>
           </PeoplePanel>
 
           <PeoplePanel size="md">
             <PanelTitleRow>
               <PanelTitle>관전자 목록</PanelTitle>
-              <CountText>{MOCK_SPECTATORS.length}명</CountText>
+              <PanelActions>
+                <CountText>{spectators.length}명</CountText>
+                <SpectatorButton
+                  variant={isSpectating ? 'primary' : 'secondary'}
+                  $disabledShadow={isSpectating ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={spectatorButtonDisabled}
+                  title={spectatorButtonHint}
+                  onClick={toggleSpectatorMode}
+                >
+                  {isSpectating ? '관전취소' : '관전하기'}
+                </SpectatorButton>
+              </PanelActions>
             </PanelTitleRow>
+            {spectatorButtonHint && <PanelHint>{spectatorButtonHint}</PanelHint>}
             <PersonList>
-              {MOCK_SPECTATORS.map((spectator) => (
-                <PersonRow key={spectator.id}>
-                  <PersonAvatar src={getAvatarSrc(spectator.avatarId)} alt="" />
-                  <PersonName>{spectator.name}</PersonName>
-                  <ReadyMark $ready={false}>관전</ReadyMark>
-                </PersonRow>
-              ))}
+              {spectators.length === 0 ? (
+                <EmptyState>아직 관전자가 없어요.</EmptyState>
+              ) : (
+                spectators.map((spectator) => {
+                  const isCurrent = spectator.id === currentUserId;
+
+                  return (
+                    <PersonRow key={spectator.id} $current={isCurrent}>
+                      <PersonAvatar src={getAvatarSrc(spectator.avatarId)} alt="" />
+                      <PersonName>{spectator.name}</PersonName>
+                      {isCurrent && <MyTag>나</MyTag>}
+                      <ReadyMark $tone="neutral">관전</ReadyMark>
+                    </PersonRow>
+                  );
+                })
+              )}
             </PersonList>
           </PeoplePanel>
         </SideStack>
@@ -792,7 +981,7 @@ export function DiscussionLobbyPage() {
               <TeamHeading
                 key={side}
                 $side={side}
-                $disabled={!!selectedSide && selectedSide !== side}
+                $disabled={isSpectating || (!!selectedSide && selectedSide !== side)}
               >
                 <TeamTitle>
                   {sideEmoji(side)} {sideLabel(side)}
@@ -820,7 +1009,9 @@ export function DiscussionLobbyPage() {
                   const occupiedByOther =
                     !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
                   const disabled =
-                    occupiedByOther || (!!selectedSide && selectedSide !== slot.side);
+                    isSpectating ||
+                    occupiedByOther ||
+                    (!!selectedSide && selectedSide !== slot.side);
 
                   return (
                     <RoleButton
@@ -883,8 +1074,8 @@ export function DiscussionLobbyPage() {
             <Chip $tone="green">마이크 OK</Chip>
           </DeviceStatusGroup>
           <FooterStatus>
-            {selectedSummary}
-            {ready && selectedRoleIds.length > 0 && ' · 준비 완료 상태예요.'}
+            {footerSummary}
+            {!isSpectating && ready && selectedRoleIds.length > 0 && ' · 준비 완료 상태예요.'}
           </FooterStatus>
           <ActionGroup>
             {selectedRoleIds.length > 0 && (
@@ -892,13 +1083,15 @@ export function DiscussionLobbyPage() {
                 다시 선택하기
               </Button>
             )}
-            <Button
-              variant="secondary"
-              disabled={selectedRoleIds.length === 0}
+            <LobbyActionButton
+              variant={ready ? 'primary' : 'secondary'}
+              $disabledShadow={ready ? 'primary' : 'secondary'}
+              disabled={readyButtonDisabled}
+              title={readyButtonHint}
               onClick={() => setReady((prev) => !prev)}
             >
               {ready ? '준비 취소' : '준비 완료'}
-            </Button>
+            </LobbyActionButton>
           </ActionGroup>
           {selectedRoleIds.length === 0}
         </FooterInner>
