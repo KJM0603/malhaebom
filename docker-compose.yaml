@@ -54,6 +54,13 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-true}
       DUMMY_AUTH_SEED_DATA: ${DUMMY_AUTH_SEED_DATA:-true}
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:5173/oauth/kakao/callback}
+      JWT_SECRET: ${JWT_SECRET:-change-this-local-development-secret-at-least-32-bytes}
+      JWT_ISSUER: ${JWT_ISSUER:-malhaebom-backend}
+      JWT_ACCESS_TOKEN_SECONDS: ${JWT_ACCESS_TOKEN_SECONDS:-1800}
+      REFRESH_TOKEN_SECONDS: ${REFRESH_TOKEN_SECONDS:-1209600}
     depends_on:
       postgres:
         condition: service_healthy

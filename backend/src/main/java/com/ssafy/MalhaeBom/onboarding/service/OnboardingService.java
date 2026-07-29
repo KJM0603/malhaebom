@@ -60,22 +60,29 @@ public class OnboardingService {
   @Transactional
   public OnboardingStatusResponse complete(
       CurrentUserIdentity currentUser, OnboardingRequest request) {
-    userRepository
-        .findById(currentUser.userId())
-        .ifPresent(
-            user -> {
-              requireActive(user);
-              throw new BusinessException(ErrorCode.ONBOARDING_ALREADY_COMPLETED);
-            });
+    User user =
+        userRepository
+            .findById(currentUser.userId())
+            .map(this::requireNotOnboarded)
+            .orElseGet(
+                () ->
+                    new User(currentUser.userId(), currentUser.kakaoId(), currentUser.email()));
 
     if (request.role() == OnboardingRole.TEACHER) {
       validateAndUseTeacherCode(request.teacherInviteCode());
     }
 
-    User user = new User(currentUser.userId(), currentUser.kakaoId(), currentUser.email());
     user.completeOnboarding(
         request.realName().trim(), request.profileImageId(), request.role().toUserRole());
     return toStatus(userRepository.save(user));
+  }
+
+  private User requireNotOnboarded(User user) {
+    requireActive(user);
+    if (user.isOnboardingCompleted()) {
+      throw new BusinessException(ErrorCode.ONBOARDING_ALREADY_COMPLETED);
+    }
+    return user;
   }
 
   private void validateAndUseTeacherCode(String code) {

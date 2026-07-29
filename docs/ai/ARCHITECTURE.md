@@ -96,7 +96,7 @@ docs/ai/
 - FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
 - 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
-- 인증 연결: `auth/CurrentUserIdProvider`가 인증 주체와 API 사이의 현재 사용자 ID 경계를 제공한다. 개발 환경에서는 `DummyCurrentUserIdProvider`가 `X-Dummy-User-Id` 헤더를 읽고, 그룹 서비스가 `UserRepository`에서 역할을 확인한다. Swagger는 API Key 보안 스킴으로 이 헤더를 자동 전송한다.
+- 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
 - WebSocket은 의존성만 선언되어 있으며, 더미 헤더 식별은 개발 검증용이므로 OAuth 연동 시 Principal 기반 구현으로 교체한다.
 
 ## 데이터베이스와 저장소
@@ -105,7 +105,11 @@ Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 
 
 ## 인증과 권한
 
-BE-003 OAuth 연동 전에는 Spring Security 로그인이나 JWT를 사용하지 않는다. `DummyCurrentUserIdProvider`가 `X-Dummy-User-Id` 헤더에서 사용자 ID를 읽고, 온보딩 인터셉터가 온보딩 완료 여부를 확인한다. Swagger의 `dummyUser` 입력값을 `1` 또는 `2`로 바꾸어 개발용 요청자를 전환할 수 있다. 그룹 서비스는 `UserRepository`에서 사용자의 `ROLE_TEACHER`·`ROLE_STUDENT`를 확인해 생성·가입 권한을 판단한다.
+`DUMMY_AUTH_ENABLED=false`인 운영 인증 모드에서는 Spring Security Resource Server가 `Authorization: Bearer`의 서비스 JWT를 검증한다. 로그인은 `POST /api/auth/kakao/login`, 갱신은 `POST /api/auth/refresh`, 로그아웃은 `POST /api/auth/logout`을 사용한다. 신규 사용자는 `ROLE_NO_INFO`로 생성되며 온보딩에서 학생·교사 역할을 선택한다. 온보딩 인터셉터와 그룹 서비스가 각각 온보딩 완료 및 역할별 접근을 검증한다. 개발 모드의 더미 인증은 호환 목적으로 유지한다.
+
+카카오 프로필 닉네임은 검증된 실명으로 저장하지 않고 로그인 응답의 `suggestedName`으로만 제공한다. FE는 이를 온보딩 실명 입력란의 기본값으로 사용할 수 있으며, 최종 `real_name`은 사용자가 온보딩 요청으로 확인·제출한 값이다.
+
+카카오 이메일 동의값이 제공되면 신규 사용자의 `email`에 저장하고 기존 사용자의 대체 이메일도 로그인 시 최신 동의값으로 갱신한다. 이메일이 제공되지 않으면 로그인 자체를 막지 않고 카카오 ID 기반 내부 대체 이메일을 유지한다.
 
 ## 외부 서비스와 API
 
