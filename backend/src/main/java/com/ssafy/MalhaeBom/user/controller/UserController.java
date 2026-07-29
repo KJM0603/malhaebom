@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/users/me")
 @SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "dummyUser")
 public class UserController {
 
   private final UserService userService;

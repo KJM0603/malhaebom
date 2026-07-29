@@ -126,10 +126,17 @@ Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 
 - `GET /api/groups/participating`: 학생의 참여 그룹 목록 조회
 - `GET /api/groups/{groupId}/students?keyword=&page=0&size=10`: 관리 그룹 학생 목록과 이름 필터, 페이징, 사용자별 최근 평가 요약 조회
 - `GET /api/groups/{groupId}/students/{studentId}`: 관리 그룹 학생 상세와 최근 평가 요약 조회
+- `GET /api/users/me/student-profile`: 학생 본인의 전체 평가와 참여 토론 이력 조회
+- `GET /api/users/me/debates/{debateRoomId}`: 학생 본인의 토론별 개인 평가·발언·발언 AI 리포트 조회
+- `GET /api/groups/{groupId}/students/{studentId}/profile`: 교사가 관리 학생의 전체 평가와 해당 그룹 토론 이력 조회
+- `GET /api/groups/{groupId}/students/{studentId}/debates/{debateRoomId}`: 교사가 관리 학생의 토론 상세 조회
+- `GET /api/groups/{groupId}/help-requests?page=0&size=10`: 교사가 관리 그룹의 학생 호출 기록을 최신순으로 조회
 
 S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의 `owner_user_id`인지 먼저 검증한다. 다른 교사의 그룹에는 `403`을 반환하며, 그룹에 속하지 않은 학생 상세에는 `404`를 반환한다. 학생 목록은 0부터 시작하는 페이지 번호와 기본 10명 크기를 사용하고 이름 오름차순으로 정렬한다. 페이지 크기는 1~100만 허용한다. 최근 평가 요약은 ERD v1.4에 따라 `individual_report → ai_report → debate_room`으로 그룹을 제한하고 `individual_report → debate_room_role`로 학생을 제한한 뒤 생성 시각이 가장 최근인 1건을 사용한다. 목록의 참여 토론 수는 해당 그룹에서 학생에게 역할이 배정된 서로 다른 토론방 수로 계산한다. 최신 개인 리포트의 `ai_report_criterion`은 `criterionCode`, 원본 `speechScore`, 화면 표시용 숫자 `score`를 제공한다.
 
 개인 평가 기준은 `P1` 주장·근거, `P2` 상대 이해·대응, `P3` 역할·팀 기여, `P4` 명료·존중으로 해석한다. 화면 표시 점수는 `잘함=3`, `부분수행=2`, `개선필요=1`, `판단불가=0`으로 변환한다.
+
+S15P11A605-195의 학생 마이페이지는 최신 `user_ai_report` 1건과 `debate_room_role → debate_room` 참여 토론을 최신순으로 제공한다. 토론별 평가는 `individual_report → ai_report_criterion`, 발언 상세는 `debate_transcript → transcript_ai_report → ai_report_criterion` 경로를 사용한다. 학생 본인은 자신의 데이터만 조회하고, 교사는 소유 그룹의 그룹원과 해당 그룹 토론만 조회한다. `help_request_log` 조회도 토론방의 그룹이 요청 교사의 소유 그룹인지 검증하며 `created_at` 내림차순으로 페이지 처리한다.
 
 AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 
