@@ -30,6 +30,7 @@
 - `backend`: 공통 API 응답 DTO, 전역 예외 처리, Swagger/OpenAPI와 환경변수 기반 실행 설정
 - `backend`: 교사 그룹 생성·학생 초대코드 가입 API와 그룹 저장 계층
 - `backend`: BE-003 OAuth 연동 전 `X-Dummy-User-Id` 기반 사용자 식별과 Swagger 요청자 전환, 온보딩·그룹 API
+- `backend`: 카카오 Authorization Code 로그인, 신규 사용자 생성, 서비스 JWT·Refresh Token 발급·갱신·로그아웃 기반
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
 - `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
 - `data/Dockerfile`: PostgreSQL 이미지에 초기 `schema.sql`을 포함하는 컨테이너 정의
@@ -44,7 +45,7 @@
 - Backend의 실제 AI HTTP client와 durable 작업 처리
 - FE의 실제 WebRTC 음성·자막 연동
 - 운영용 User 회원가입·저장 흐름과 migration
-- 운영용 User 저장·회원가입·OAuth 로그인 (현재는 개발용 `X-Dummy-User-Id` 헤더를 사용한다)
+- 운영 환경에서는 카카오 로그인과 Bearer JWT를 사용하며, 개발·테스트 호환을 위해 `X-Dummy-User-Id`를 설정으로 유지한다.
 - AI 피드백과 성장 분석 로직
 
 현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_url`을 다운로드해 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.

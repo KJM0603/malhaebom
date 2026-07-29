@@ -67,8 +67,24 @@ public class User {
     this.profileImageId = profileImageId;
   }
 
+  public void updateEmail(String email) {
+    if (email != null && !email.isBlank()) {
+      this.email = email.trim();
+    }
+  }
+
   public void withdraw(LocalDateTime withdrawnAt) {
     this.withdrawnAt = Objects.requireNonNull(withdrawnAt);
+    this.refreshTokenHash = null;
+    this.refreshTokenExpiresAt = null;
+  }
+
+  public void updateRefreshToken(String refreshTokenHash, LocalDateTime expiresAt) {
+    this.refreshTokenHash = Objects.requireNonNull(refreshTokenHash);
+    this.refreshTokenExpiresAt = Objects.requireNonNull(expiresAt);
+  }
+
+  public void clearRefreshToken() {
     this.refreshTokenHash = null;
     this.refreshTokenExpiresAt = null;
   }

@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/groups")
-@SecurityRequirement(name = "dummyUser")
+@SecurityRequirement(name = "bearerAuth")
 public class GroupController {
 
   private final GroupService groupService;

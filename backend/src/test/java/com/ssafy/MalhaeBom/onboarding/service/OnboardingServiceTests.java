@@ -55,6 +55,19 @@ class OnboardingServiceTests {
   }
 
   @Test
+  void oauthCreatedUserCanCompleteOnboarding() {
+    userRepository.save(new User(TEST_USER_ID, TEST_USER.kakaoId(), TEST_USER.email()));
+
+    OnboardingStatusResponse response =
+        onboardingService.complete(
+            TEST_USER, new OnboardingRequest("홍길동", 3, OnboardingRole.STUDENT, null));
+
+    assertThat(response.completed()).isTrue();
+    assertThat(userRepository.findById(TEST_USER_ID).orElseThrow().getRole())
+        .isEqualTo(UserRole.ROLE_STUDENT);
+  }
+
+  @Test
   void teacherUsesValidFiveCharacterInviteCode() {
     LocalDateTime now = LocalDateTime.now();
     TeacherInviteCode code =

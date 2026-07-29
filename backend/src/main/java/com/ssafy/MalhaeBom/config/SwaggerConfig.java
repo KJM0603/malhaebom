@@ -21,7 +21,13 @@ public class SwaggerConfig {
                     new SecurityScheme()
                         .type(SecurityScheme.Type.APIKEY)
                         .in(SecurityScheme.In.HEADER)
-                        .name("X-Dummy-User-Id")))
+                        .name("X-Dummy-User-Id"))
+                .addSecuritySchemes(
+                    "bearerAuth",
+                    new SecurityScheme()
+                        .type(SecurityScheme.Type.HTTP)
+                        .scheme("bearer")
+                        .bearerFormat("JWT")))
         .info(
             new Info()
                 .title("MalhaeBom API")

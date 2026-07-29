@@ -348,3 +348,20 @@ POST /api/onboarding
 
 더미 사용자 식별과 데이터 생성을 끄려면 각각 `DUMMY_AUTH_ENABLED=false`,
 `DUMMY_AUTH_SEED_DATA=false`를 설정한다. BE-003 적용 후에는 더미 설정을 사용하지 않는다.
+
+## 카카오 OAuth 인증
+
+카카오 로그인을 검증할 때는 `.env`에 `KAKAO_CLIENT_ID`, 선택적인 `KAKAO_CLIENT_SECRET`, 카카오 앱에 등록한 `KAKAO_REDIRECT_URI`, 32바이트 이상의 `JWT_SECRET`을 설정하고 `DUMMY_AUTH_ENABLED=false`로 실행한다. 비밀값은 저장소나 로그에 기록하지 않는다.
+
+```text
+POST /api/auth/kakao/login
+{ "authorizationCode": "카카오에서 받은 일회용 코드" }
+
+POST /api/auth/refresh
+{ "refreshToken": "로그인 또는 갱신 응답의 Refresh Token" }
+
+POST /api/auth/logout
+Authorization: Bearer <accessToken>
+```
+
+보호 API는 `Authorization: Bearer <accessToken>`을 사용한다. Access Token 기본 만료는 30분, Refresh Token 기본 만료는 14일이며 환경변수로 조정한다. 실제 카카오 연동 smoke test에는 팀 카카오 앱 설정과 외부 네트워크가 필요하다.
