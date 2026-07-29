@@ -133,9 +133,10 @@ const NarrowMain = styled(Main)`
 
 const IntroText = styled.p`
   margin-bottom: ${({ theme }) => theme.spacing.xl};
-  color: ${({ theme }) => theme.colors.textMuted};
+  color: ${({ theme }) => theme.colors.text};
   text-align: center;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-size: ${({ theme }) => theme.fontSizes.lg};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
 `;
 
 const FormStack = styled.div`
@@ -144,15 +145,21 @@ const FormStack = styled.div`
   gap: ${({ theme }) => theme.spacing.lg};
 `;
 
+const BasicInfoField = styled.div`
+  label {
+    font-size: ${({ theme }) => theme.fontSizes.md};
+  }
+`;
+
 const Field = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.xs};
+  gap: ${({ theme }) => theme.spacing.md};
 `;
 
 const Label = styled.label`
-  color: #6b5d48;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.md};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
 `;
 
@@ -178,6 +185,7 @@ const TypeButton = styled.button<{ $active: boolean }>`
   background: ${({ theme }) => theme.colors.backwhite};
   color: ${({ theme }) => theme.colors.textMuted};
   font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: 14px;
   transition:
     background ${({ theme }) => theme.transitions.fast},
     border-color ${({ theme }) => theme.transitions.fast};
@@ -185,9 +193,9 @@ const TypeButton = styled.button<{ $active: boolean }>`
   ${({ $active, theme }) =>
     $active &&
     css`
+      border-width: 2px;
       border-color: ${theme.colors.primary};
-      background: ${theme.colors.primaryLight};
-      color: ${theme.colors.primaryPressed};
+      color: ${theme.colors.primary};
     `}
 `;
 
@@ -202,6 +210,7 @@ const FormatSummary = styled(Card)`
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
   background: ${({ theme }) => theme.colors.surface};
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
 `;
 
 const SummaryHeader = styled.div`
@@ -212,7 +221,8 @@ const SummaryHeader = styled.div`
 `;
 
 const SummaryTitle = styled.h2`
-  font-size: ${({ theme }) => theme.fontSizes.lg};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  color: ${({ theme }) => theme.colors.textMuted};
 `;
 
 const Highlight = styled.span`
@@ -223,7 +233,7 @@ const Chip = styled.span`
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.full};
   background: ${({ theme }) => theme.colors.backwhite};
-  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+  padding: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.md};
   color: ${({ theme }) => theme.colors.textMuted};
   font-size: ${({ theme }) => theme.fontSizes.xs};
 `;
@@ -688,7 +698,7 @@ const buildPayload = (
   };
 };
 
-const initialFormat = getFormat('kp');
+const initialFormat = getFormat('minsa');
 
 export function DiscussionRoomCreatePage() {
   const navigate = useNavigate();
@@ -906,34 +916,38 @@ export function DiscussionRoomCreatePage() {
         <NarrowMain>
           <IntroText>우리 그룹 친구들과 함께 토론할 방을 만들어요</IntroText>
           <FormStack>
-            <Input
-              label="방 제목"
-              placeholder="예: 4반 1조"
-              value={basicInfo.title}
-              onChange={(event) =>
-                setBasicInfo((current) => ({ ...current, title: event.target.value }))
-              }
-              error={showErrors && basicInfo.title.trim().length === 0}
-              helperText={
-                showErrors && basicInfo.title.trim().length === 0
-                  ? '방 제목을 입력해 주세요.'
-                  : undefined
-              }
-            />
-            <Input
-              label="토론 주제(논제)"
-              placeholder="예: 교실에서 일회용품을 금지해야 한다"
-              value={basicInfo.topic}
-              onChange={(event) =>
-                setBasicInfo((current) => ({ ...current, topic: event.target.value }))
-              }
-              error={showErrors && basicInfo.topic.trim().length === 0}
-              helperText={
-                showErrors && basicInfo.topic.trim().length === 0
-                  ? '토론 주제를 입력해 주세요.'
-                  : undefined
-              }
-            />
+            <BasicInfoField>
+              <Input
+                label="방 제목"
+                placeholder="예: 4반 1조"
+                value={basicInfo.title}
+                onChange={(event) =>
+                  setBasicInfo((current) => ({ ...current, title: event.target.value }))
+                }
+                error={showErrors && basicInfo.title.trim().length === 0}
+                helperText={
+                  showErrors && basicInfo.title.trim().length === 0
+                    ? '방 제목을 입력해 주세요.'
+                    : undefined
+                }
+              />
+            </BasicInfoField>
+            <BasicInfoField>
+              <Input
+                label="토론 주제 (논제)"
+                placeholder="예: 교실에서 일회용품을 금지해야 한다"
+                value={basicInfo.topic}
+                onChange={(event) =>
+                  setBasicInfo((current) => ({ ...current, topic: event.target.value }))
+                }
+                error={showErrors && basicInfo.topic.trim().length === 0}
+                helperText={
+                  showErrors && basicInfo.topic.trim().length === 0
+                    ? '토론 주제를 입력해 주세요.'
+                    : undefined
+                }
+              />
+            </BasicInfoField>
             <Field>
               <Label>토론 유형</Label>
               <TypeGrid>
@@ -973,7 +987,7 @@ export function DiscussionRoomCreatePage() {
                 메인으로
               </Button>
               <Button variant="primary" fullWidth onClick={goSettings}>
-                다음 →
+                다음
               </Button>
             </ActionRow>
           </FormStack>
