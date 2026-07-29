@@ -370,7 +370,7 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
       navigate('/');
       return;
     }
-    navigate(`/mypage/result/${roomId}`);
+    navigate(`/rooms/${roomId}/result/me`);
   };
 
   if (status === 'loading') {

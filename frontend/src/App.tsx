@@ -277,6 +277,9 @@ function App() {
       {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
       <Route path="/rooms/:roomId/result" element={<TeamResultPage />} />
       <Route path="/teacher/rooms/:roomId/result" element={<TeamResultPage role="teacher" />} />
+      {/* 팀 평가 결과의 "다음 페이지"로 넘어오는 개인 결과 화면. 마이페이지 기록에서 보는
+          것과 같은 ResultPage를 그대로 재사용하되, /mypage 하위가 아닌 이 흐름 전용 경로로 둔다. */}
+      <Route path="/rooms/:discussionId/result/me" element={<ResultPage />} />
     </Routes>
   );
 }
