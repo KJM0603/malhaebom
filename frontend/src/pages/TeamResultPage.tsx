@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import styled, { css, keyframes } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
-import { AVATARS } from '../constants/avatars';
+import { findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type PageRole = 'student' | 'teacher';
@@ -351,7 +351,7 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
   const isSpectator = searchParams.get('spectator') === '1';
   const isParticipant = role === 'student' && !isSpectator;
 
-  const studentAvatar = AVATARS.find((a) => a.id === user.avatarId) ?? AVATARS[0];
+  const studentAvatar = findAvatarByProfileImageId(user.profileImageId);
 
   useEffect(() => {
     // TODO: 백엔드 연동 시 이 부분을 GET 요청(예: /api/debate-rooms/{roomId}/team-report)으로 교체

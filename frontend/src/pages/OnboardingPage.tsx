@@ -197,7 +197,7 @@ export function OnboardingPage() {
 
   /** 카카오 로그인 응답의 suggestedName(닉네임)을 초기값으로 채워 준다. */
   const [name, setName] = useState(user.name);
-  const [avatarId, setAvatarId] = useState<string | null>(null);
+  const [profileImageId, setProfileImageId] = useState<number | null>(null);
   const [role, setRole] = useState<UserRole>('student');
   const [teacherCode, setTeacherCode] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -209,21 +209,20 @@ export function OnboardingPage() {
   const showTeacherCodeError = isTeacher && teacherCode.length > 0 && !isTeacherCodeValid;
 
   const canSubmit = useMemo(() => {
-    if (trimmedName.length === 0 || !avatarId) return false;
+    if (trimmedName.length === 0 || !profileImageId) return false;
     if (isTeacher && teacherCode.length !== TEACHER_CODE_LENGTH) return false;
     return true;
-  }, [trimmedName, avatarId, isTeacher, teacherCode]);
+  }, [trimmedName, profileImageId, isTeacher, teacherCode]);
 
   const handleSubmit = async () => {
-    const avatar = AVATARS.find((candidate) => candidate.id === avatarId);
-    if (!canSubmit || !avatar || isSubmitting) return;
+    if (!canSubmit || !profileImageId || isSubmitting) return;
 
     setIsSubmitting(true);
     setSubmitError(null);
     try {
       await submitOnboarding({
         realName: trimmedName,
-        profileImageId: avatar.profileImageId,
+        profileImageId,
         role: isTeacher ? 'TEACHER' : 'STUDENT',
         teacherInviteCode: isTeacher ? teacherCode : undefined,
       });
@@ -260,10 +259,10 @@ export function OnboardingPage() {
                 key={avatar.id}
                 type="button"
                 role="option"
-                aria-selected={avatarId === avatar.id}
+                aria-selected={profileImageId === avatar.profileImageId}
                 title={avatar.label}
-                $selected={avatarId === avatar.id}
-                onClick={() => setAvatarId(avatar.id)}
+                $selected={profileImageId === avatar.profileImageId}
+                onClick={() => setProfileImageId(avatar.profileImageId)}
               >
                 <AvatarImg src={avatar.icon} alt={avatar.label} />
               </AvatarOption>

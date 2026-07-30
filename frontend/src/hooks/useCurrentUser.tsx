@@ -14,7 +14,6 @@ import {
   fetchOnboardingStatus,
   type CompleteOnboardingInput,
 } from '../api/onboarding';
-import { findAvatarByProfileImageId } from '../constants/avatars';
 import {
   clearAuthTokens,
   decodeAccessToken,
@@ -26,10 +25,8 @@ import type { CurrentUser, UserRole } from '../types/user';
 const PLACEHOLDER_USER: CurrentUser = {
   id: '',
   name: '',
-  avatarId: 'panda',
+  profileImageId: 1,
   role: 'student',
-  groupName: '',
-  discussionCount: 0,
 };
 
 export type AuthStatus = 'loading' | 'anonymous' | 'needsOnboarding' | 'ready';
@@ -47,13 +44,13 @@ interface CurrentUserContextValue {
    */
   status: AuthStatus;
   user: CurrentUser;
-  setAvatarId: (avatarId: string) => void;
+  setProfileImageId: (profileImageId: number) => void;
   /** 로그인·역할 전환 API가 붙기 전까지, 개발 중 교사/학생 화면을 둘 다 확인하기 위한 목업 전용 함수. */
   setRole: (role: UserRole) => void;
   /** 온보딩에서 실명을 입력받아 반영할 때 사용한다. */
   setName: (name: string) => void;
   /** 카카오 로그인 콜백에서 받은 토큰을 저장하고 인증 상태를 갱신한다. */
-  loginWithTokens: (tokens: TokenResponse) => void;
+  loginWithTokens: (tokens: TokenResponse) => Promise<void>;
   /** 온보딩 폼 제출: 백엔드에 반영 후 로컬 유저 상태까지 동기화한다. */
   submitOnboarding: (input: CompleteOnboardingInput) => Promise<void>;
   logout: () => Promise<void>;
@@ -83,7 +80,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
           ...prev,
           id: decoded?.userId ?? prev.id,
           name: onboardingStatus.realName ?? prev.name,
-          avatarId: findAvatarByProfileImageId(onboardingStatus.profileImageId).id,
+          profileImageId: onboardingStatus.profileImageId ?? prev.profileImageId,
           role: toUserRole(onboardingStatus.role ?? decoded?.role),
         }));
         setStatus('ready');
@@ -94,7 +91,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
-  const loginWithTokens = useCallback((tokens: TokenResponse) => {
+  const loginWithTokens = useCallback(async (tokens: TokenResponse) => {
     saveAuthTokens({
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
@@ -103,13 +100,36 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     });
 
     const decoded = decodeAccessToken(tokens.accessToken);
-    setUser((prev) => ({
-      ...prev,
-      id: decoded?.userId ?? prev.id,
-      name: tokens.suggestedName ?? prev.name,
-      role: toUserRole(tokens.role),
-    }));
-    setStatus(tokens.onboardingCompleted ? 'ready' : 'needsOnboarding');
+    setUser((prev) => ({ ...prev, id: decoded?.userId ?? prev.id }));
+
+    if (!tokens.onboardingCompleted) {
+      setUser((prev) => ({
+        ...prev,
+        name: tokens.suggestedName ?? prev.name,
+        role: toUserRole(tokens.role),
+      }));
+      setStatus('needsOnboarding');
+      return;
+    }
+
+    // TokenResponse에는 profileImageId가 없어서, 온보딩 완료 계정은 실제 프로필을
+    // 다시 조회해야 방금 수정한 프로필 이미지가 재로그인 시에도 그대로 반영된다.
+    try {
+      const onboardingStatus = await fetchOnboardingStatus();
+      setUser((prev) => ({
+        ...prev,
+        name: onboardingStatus.realName ?? tokens.suggestedName ?? prev.name,
+        profileImageId: onboardingStatus.profileImageId ?? prev.profileImageId,
+        role: toUserRole(onboardingStatus.role ?? tokens.role),
+      }));
+    } catch {
+      setUser((prev) => ({
+        ...prev,
+        name: tokens.suggestedName ?? prev.name,
+        role: toUserRole(tokens.role),
+      }));
+    }
+    setStatus('ready');
   }, []);
 
   const submitOnboarding = useCallback(async (input: CompleteOnboardingInput) => {
@@ -117,7 +137,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     setUser((prev) => ({
       ...prev,
       name: result.realName ?? prev.name,
-      avatarId: findAvatarByProfileImageId(result.profileImageId).id,
+      profileImageId: result.profileImageId ?? prev.profileImageId,
       role: toUserRole(result.role),
     }));
     setStatus('ready');
@@ -141,7 +161,8 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       user,
-      setAvatarId: (avatarId: string) => setUser((prev) => ({ ...prev, avatarId })),
+      setProfileImageId: (profileImageId: number) =>
+        setUser((prev) => ({ ...prev, profileImageId })),
       setRole: (role: UserRole) => setUser((prev) => ({ ...prev, role })),
       setName: (name: string) => setUser((prev) => ({ ...prev, name })),
       loginWithTokens,

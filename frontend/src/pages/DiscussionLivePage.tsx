@@ -4,7 +4,7 @@ import { AppHeader } from '../components/AppHeader';
 import { Card } from '../components/Card';
 import { StatusBadge } from '../components/StatusBadge';
 import { useCurrentUser } from '../hooks/useCurrentUser';
-import { AVATARS } from '../constants/avatars';
+import { findAvatarByProfileImageId } from '../constants/avatars';
 
 const Page = styled.div`
   min-height: 100svh;
@@ -94,8 +94,8 @@ const SideText = styled.p`
   line-height: ${({ theme }) => theme.lineHeights.base};
 `;
 
-function getAvatarSrc(avatarId: string) {
-  return AVATARS.find((avatar) => avatar.id === avatarId)?.icon ?? AVATARS[0].icon;
+function getAvatarSrc(profileImageId: number) {
+  return findAvatarByProfileImageId(profileImageId).icon;
 }
 
 export function DiscussionLivePage() {
@@ -107,7 +107,7 @@ export function DiscussionLivePage() {
       <AppHeader
         title="토론 진행"
         role={user.role}
-        avatarSrc={getAvatarSrc(user.avatarId)}
+        avatarSrc={getAvatarSrc(user.profileImageId)}
         avatarAlt={user.name}
       />
       <Main>

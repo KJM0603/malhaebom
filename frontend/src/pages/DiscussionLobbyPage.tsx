@@ -5,7 +5,7 @@ import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { StatusBadge } from '../components/StatusBadge';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type TeamSide = 'pro' | 'con';
@@ -1036,10 +1036,10 @@ export function DiscussionLobbyPage() {
     () => ({
       id: currentUserId,
       name: user.name,
-      avatarId: user.avatarId,
+      avatarId: findAvatarByProfileImageId(user.profileImageId).id,
       status: ready ? 'ready' : 'waiting',
     }),
-    [currentUserId, ready, user.avatarId, user.name],
+    [currentUserId, ready, user.profileImageId, user.name],
   );
 
   const participants = useMemo(() => {
@@ -1382,7 +1382,7 @@ export function DiscussionLobbyPage() {
       <AppHeader
         title="토론 대기방"
         role={user.role}
-        avatarSrc={getAvatarSrc(user.avatarId)}
+        avatarSrc={findAvatarByProfileImageId(user.profileImageId).icon}
         avatarAlt={user.name}
       />
 

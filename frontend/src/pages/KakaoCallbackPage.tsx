@@ -55,8 +55,8 @@ export function KakaoCallbackPage() {
     }
 
     kakaoLogin(code)
-      .then((tokens) => {
-        loginWithTokens(tokens);
+      .then(async (tokens) => {
+        await loginWithTokens(tokens);
         navigate(tokens.onboardingCompleted ? '/' : '/onboarding', { replace: true });
       })
       .catch((error) => {

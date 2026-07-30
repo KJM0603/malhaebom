@@ -1,52 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
-import { withdrawAccount } from '../api/user';
+import { ApiError } from '../api/client';
+import { fetchMyStudentProfile, type StudentProfileResponse } from '../api/student';
+import { updateProfileImage, withdrawAccount } from '../api/user';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
-interface FeedbackPoint {
-  label: string;
-  color: string;
-  description: string;
+function formatDate(value: string) {
+  return new Date(value).toLocaleDateString('ko-KR');
 }
-
-interface Discussion {
-  id: string;
-  icon: string;
-  title: string;
-  meta: string;
-}
-
-const FEEDBACK_POINTS: FeedbackPoint[] = [
-  {
-    label: '꾸준히 잘하는 점',
-    color: 'secondaryPressed',
-    description:
-      '세 번의 토론 내내 자기 생각을 끝까지 말하는 용기와 또렷하고 예의 있는 태도가 흔들리지 않았어요.',
-  },
-  {
-    label: '눈에 띄게 성장한 점',
-    color: 'primaryHover',
-    description:
-      '반론이 "그냥 아까우니까" 수준에서 "그 근거는 사례가 없다"처럼 날카로워졌고, 이제는 구체적 사례를 근거로 주장과 반박을 함께 엮어내요.',
-  },
-  {
-    label: '앞으로 더 해볼 점',
-    color: 'accentHover',
-    description:
-      '근거에 구체적 수치·출처를 더하고 발언 시간을 조금 더 길게 가져가면 설득력이 한층 단단해져요.',
-  },
-];
-
-const DISCUSSIONS: Discussion[] = [
-  { id: 'r1', icon: '♻️', title: '일회용품 금지 토론', meta: '반대팀 · 6/12' },
-  { id: 'r2', icon: '📱', title: '스마트폰 사용 토론', meta: '찬성팀 · 5/28' },
-];
 
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
@@ -212,25 +179,6 @@ const FeedbackSubtitle = styled.span`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-const FeedbackList = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.md};
-`;
-
-const FeedbackLabel = styled.div<{ $color: string }>`
-  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
-  font-size: ${({ theme }) => theme.fontSizes.md};
-  font-weight: ${({ theme }) => theme.fontWeights.bold};
-  color: ${({ $color, theme }) => theme.colors[$color as keyof typeof theme.colors]};
-`;
-
-const FeedbackDescription = styled.div`
-  font-size: ${({ theme }) => theme.fontSizes.sm};
-  color: ${({ theme }) => theme.colors.text};
-  line-height: ${({ theme }) => theme.lineHeights.loose};
-`;
-
 const SummaryBox = styled.div`
   margin-top: ${({ theme }) => theme.spacing.md};
   padding: ${({ theme }) => theme.spacing.md};
@@ -370,14 +318,42 @@ const EmptyState = styled.div`
 
 export function MyPage() {
   const navigate = useNavigate();
-  const { user, setAvatarId, logout } = useCurrentUser();
+  const { user, setProfileImageId, logout } = useCurrentUser();
   const [isGearOpen, setIsGearOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
-  const [pendingAvatarId, setPendingAvatarId] = useState(user.avatarId);
+  const [pendingProfileImageId, setPendingProfileImageId] = useState(user.profileImageId);
+  const [isSavingAvatar, setIsSavingAvatar] = useState(false);
+  const [saveAvatarError, setSaveAvatarError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<StudentProfileResponse | null>(null);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const gearRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoadingProfile(true);
+    setProfileError(null);
+    fetchMyStudentProfile()
+      .then((data) => {
+        if (!cancelled) setProfile(data);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setProfileError(
+            error instanceof ApiError ? error.message : '토론 기록을 불러오지 못했어요.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingProfile(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isGearOpen) return;
@@ -393,14 +369,28 @@ export function MyPage() {
   }, [isGearOpen]);
 
   const openEditModal = () => {
-    setPendingAvatarId(user.avatarId);
+    setPendingProfileImageId(user.profileImageId);
+    setSaveAvatarError(null);
     setIsGearOpen(false);
     setIsEditOpen(true);
   };
 
-  const saveEdit = () => {
-    setAvatarId(pendingAvatarId);
-    setIsEditOpen(false);
+  const saveEdit = async () => {
+    if (isSavingAvatar) return;
+
+    setIsSavingAvatar(true);
+    setSaveAvatarError(null);
+    try {
+      await updateProfileImage(pendingProfileImageId);
+      setProfileImageId(pendingProfileImageId);
+      setIsEditOpen(false);
+    } catch (error) {
+      setSaveAvatarError(
+        error instanceof ApiError ? error.message : '프로필 이미지를 저장하지 못했어요.',
+      );
+    } finally {
+      setIsSavingAvatar(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -424,7 +414,7 @@ export function MyPage() {
     }
   };
 
-  const studentAvatar = AVATARS.find((avatar) => avatar.id === user.avatarId) ?? AVATARS[0];
+  const studentAvatar = findAvatarByProfileImageId(user.profileImageId);
 
   return (
     <>
@@ -442,9 +432,7 @@ export function MyPage() {
           </AvatarWrapper>
           <NameBlock>
             <StudentName>{user.name}</StudentName>
-            <StudentMeta>
-              토론 {user.discussionCount}회 참여 · {user.groupName}
-            </StudentMeta>
+            <StudentMeta>토론 {profile?.debates.length ?? 0}회 참여</StudentMeta>
           </NameBlock>
           <GearWrapper ref={gearRef}>
             <GearButton
@@ -485,46 +473,44 @@ export function MyPage() {
           <FeedbackCard size="lg">
             <FeedbackHeader>
               <FeedbackTitle>누적 종합 피드백</FeedbackTitle>
-              <FeedbackSubtitle>지금까지 토론 {user.discussionCount}회</FeedbackSubtitle>
+              <FeedbackSubtitle>지금까지 토론 {profile?.debates.length ?? 0}회</FeedbackSubtitle>
             </FeedbackHeader>
-            {user.discussionCount === 0 ? (
+            {isLoadingProfile ? (
+              <EmptyState>불러오는 중…</EmptyState>
+            ) : profileError ? (
+              <EmptyState>{profileError}</EmptyState>
+            ) : !profile || profile.debates.length === 0 ? (
               <EmptyState>
                 아직 참여한 토론이 없어요. 첫 토론을 마치면 피드백이 여기에 쌓여요.
               </EmptyState>
+            ) : profile.overallEvaluation ? (
+              <SummaryBox>{profile.overallEvaluation.content}</SummaryBox>
             ) : (
-              <>
-                <FeedbackList>
-                  {FEEDBACK_POINTS.map((point) => (
-                    <div key={point.label}>
-                      <FeedbackLabel $color={point.color}>{point.label}</FeedbackLabel>
-                      <FeedbackDescription>{point.description}</FeedbackDescription>
-                    </div>
-                  ))}
-                </FeedbackList>
-                <SummaryBox>
-                  <b>종합 총평</b> — 세 번의 토론을 거치며 반론 능력이 1단계에서 3단계로 꾸준히
-                  성장했어요. 이제 근거에 구체적 수치·출처를 더하고 발언 시간을 조금 더 길게
-                  가져가면 한층 탄탄한 토론자가 될 거예요!
-                </SummaryBox>
-              </>
+              <EmptyState>아직 종합 피드백이 준비되지 않았어요.</EmptyState>
             )}
           </FeedbackCard>
 
           <DiscussionSidebar>
             <SidebarLabel>참여한 토론</SidebarLabel>
-            {DISCUSSIONS.length === 0 ? (
+            {isLoadingProfile ? (
+              <EmptyState>불러오는 중…</EmptyState>
+            ) : profileError ? (
+              <EmptyState>{profileError}</EmptyState>
+            ) : !profile || profile.debates.length === 0 ? (
               <EmptyState>아직 참여한 토론이 없어요.</EmptyState>
             ) : (
-              DISCUSSIONS.map((discussion) => (
+              profile.debates.map((debate) => (
                 <DiscussionItem
-                  key={discussion.id}
+                  key={debate.debateRoomId}
                   size="sm"
-                  onClick={() => navigate(`/mypage/result/${discussion.id}`)}
+                  onClick={() => navigate(`/mypage/result/${debate.debateRoomId}`)}
                 >
-                  <DiscussionIcon>{discussion.icon}</DiscussionIcon>
+                  <DiscussionIcon>🗣️</DiscussionIcon>
                   <DiscussionInfo>
-                    <DiscussionTitle>{discussion.title}</DiscussionTitle>
-                    <DiscussionMeta>{discussion.meta}</DiscussionMeta>
+                    <DiscussionTitle>{debate.debateTopic}</DiscussionTitle>
+                    <DiscussionMeta>
+                      {debate.teamSide} · {debate.roleName} · {formatDate(debate.createdAt)}
+                    </DiscussionMeta>
                   </DiscussionInfo>
                   <DiscussionLink>결과 ›</DiscussionLink>
                 </DiscussionItem>
@@ -534,7 +520,14 @@ export function MyPage() {
         </MainGrid>
       </Content>
 
-      <Modal isOpen={isEditOpen} onClose={() => setIsEditOpen(false)} maxWidth="460px">
+      <Modal
+        isOpen={isEditOpen}
+        onClose={() => {
+          if (isSavingAvatar) return;
+          setIsEditOpen(false);
+        }}
+        maxWidth="460px"
+      >
         <ModalTitle>프로필 수정</ModalTitle>
         <ModalDescription>닉네임과 프로필 이미지를 바꿀 수 있어요</ModalDescription>
         <AvatarGrid>
@@ -542,20 +535,26 @@ export function MyPage() {
             <AvatarOption
               key={avatar.id}
               type="button"
-              $selected={pendingAvatarId === avatar.id}
-              onClick={() => setPendingAvatarId(avatar.id)}
+              $selected={pendingProfileImageId === avatar.profileImageId}
+              onClick={() => setPendingProfileImageId(avatar.profileImageId)}
               title={avatar.label}
             >
               <AvatarOptionImg src={avatar.icon} alt={avatar.label} />
             </AvatarOption>
           ))}
         </AvatarGrid>
+        {saveAvatarError && <DeleteError>{saveAvatarError}</DeleteError>}
         <ModalActions>
-          <Button variant="outline" fullWidth onClick={() => setIsEditOpen(false)}>
+          <Button
+            variant="outline"
+            fullWidth
+            disabled={isSavingAvatar}
+            onClick={() => setIsEditOpen(false)}
+          >
             취소
           </Button>
-          <Button variant="primary" fullWidth onClick={saveEdit}>
-            저장하기
+          <Button variant="primary" fullWidth disabled={isSavingAvatar} onClick={saveEdit}>
+            {isSavingAvatar ? '저장하는 중…' : '저장하기'}
           </Button>
         </ModalActions>
       </Modal>
