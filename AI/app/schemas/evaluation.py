@@ -1,101 +1,216 @@
-"""LLM evaluation input contract from specification v1.5."""
+"""토론 피드백 LLM v1.9 입력·결과 계약."""
 
-from typing import Literal
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.schemas.transcription import TeamId
+
+class TeamSide(StrEnum):
+    """평가 대상 토론 진영."""
+
+    AFF = "AFF"
+    NEG = "NEG"
 
 
-class TeamInput(BaseModel):
-    """One affirmative or negative team."""
+class Rating(StrEnum):
+    """평가 기준의 수행 수준."""
 
-    team_id: TeamId
-    stance: Literal["찬성", "반대"]
+    STRONG = "strong"
+    PARTIAL = "partial"
+    NEEDS_IMPROVEMENT = "needs_improvement"
+    NOT_ASSESSABLE = "not_assessable"
 
 
-class DebateInput(BaseModel):
-    """Debate metadata required by the evaluator."""
+class TeamCriterionCode(StrEnum):
+    """팀 평가 기준 코드."""
 
-    debate_id: str = Field(min_length=1, max_length=100)
-    topic: str = Field(min_length=1, max_length=500)
-    format: str = Field(min_length=1, max_length=100)
-    grade: str = Field(min_length=1, max_length=100)
-    teams: list[TeamInput] = Field(min_length=2, max_length=2)
+    T1 = "T1"
+    T2 = "T2"
+    T3 = "T3"
+    T4 = "T4"
+
+
+class IndividualCriterionCode(StrEnum):
+    """개인 평가 기준 코드."""
+
+    P1 = "P1"
+    P2 = "P2"
+    P3 = "P3"
+    P4 = "P4"
+
+
+class EvaluationTranscript(BaseModel):
+    """평가에 사용하는 STT 완료 발언 한 건."""
+
+    transcript_id: int = Field(gt=0)
+    role: str = Field(min_length=1, max_length=100)
+    stage_order: int = Field(gt=0)
+    content: str = Field(min_length=1)
+    spoken_at: datetime
+    ended_at: datetime
 
     @model_validator(mode="after")
-    def validate_teams(self) -> "DebateInput":
-        """Require one affirmative and one negative team."""
+    def validate_time_range(self) -> EvaluationTranscript:
+        """종료 시각이 발언 시작 이후인지 검증한다."""
 
-        team_ids = [team.team_id for team in self.teams]
-        if set(team_ids) != {TeamId.AFF, TeamId.NEG}:
-            raise ValueError("teams must contain AFF and NEG exactly once")
-        stance_by_team = {team.team_id: team.stance for team in self.teams}
-        if stance_by_team[TeamId.AFF] != "찬성":
-            raise ValueError("AFF stance must be 찬성")
-        if stance_by_team[TeamId.NEG] != "반대":
-            raise ValueError("NEG stance must be 반대")
+        if self.ended_at <= self.spoken_at:
+            raise ValueError("ended_at must be later than spoken_at")
         return self
 
 
-class SpeakerInput(BaseModel):
-    """Speaker, team, and assigned debate role."""
+class EvaluationUser(BaseModel):
+    """한 팀에 속한 평가 대상 사용자와 모든 발언."""
 
-    speaker_id: str = Field(min_length=1, max_length=100)
-    team_id: TeamId
-    role: str = Field(min_length=1, max_length=100)
-
-
-class TranscriptUtterance(BaseModel):
-    """One time-aligned utterance from the final transcript."""
-
-    utterance_id: str = Field(min_length=1, max_length=100)
-    speaker_id: str = Field(min_length=1, max_length=100)
-    start: float = Field(ge=0)
-    end: float = Field(gt=0)
-    text: str = Field(min_length=1)
-    stt_confidence: float | None = Field(default=None, ge=0, le=1)
-    stage: str | None = Field(default=None, max_length=100)
-    inferred_stage: bool = False
+    user_id: int = Field(gt=0)
+    transcripts: list[EvaluationTranscript] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def validate_time_range(self) -> "TranscriptUtterance":
-        """Require a positive time range."""
+    def validate_transcript_ids(self) -> EvaluationUser:
+        """사용자 안에서 발언 식별자가 중복되지 않도록 한다."""
 
-        if self.end <= self.start:
-            raise ValueError("end must be greater than start")
+        transcript_ids = [
+            transcript.transcript_id for transcript in self.transcripts
+        ]
+        if len(transcript_ids) != len(set(transcript_ids)):
+            raise ValueError("transcript_id values must be unique per user")
+        return self
+
+
+class EvaluationTeam(BaseModel):
+    """찬성 또는 반대 팀의 평가 입력."""
+
+    side: TeamSide
+    team_name: str = Field(min_length=1, max_length=100)
+    users: list[EvaluationUser] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_user_ids(self) -> EvaluationTeam:
+        """한 팀 안에서 사용자 식별자가 중복되지 않도록 한다."""
+
+        user_ids = [user.user_id for user in self.users]
+        if len(user_ids) != len(set(user_ids)):
+            raise ValueError("user_id values must be unique per team")
         return self
 
 
 class EvaluationRequest(BaseModel):
-    """Request team T1-T4 and individual P1-P4 evaluation."""
+    """모든 STT 완료 후 생성하는 v1.9 LLM 평가 입력."""
 
-    debate: DebateInput
-    speakers: list[SpeakerInput] = Field(min_length=2)
-    transcript: list[TranscriptUtterance] = Field(min_length=1)
+    debate_room_id: int = Field(gt=0)
+    topic: str = Field(min_length=1, max_length=500)
+    format: str = Field(min_length=1, max_length=100)
+    teams: list[EvaluationTeam] = Field(min_length=2, max_length=2)
 
     @model_validator(mode="after")
-    def validate_references(self) -> "EvaluationRequest":
-        """Ensure every transcript speaker belongs to the supplied debate."""
+    def validate_references(self) -> EvaluationRequest:
+        """양 진영과 사용자·발언 식별자의 전체 유일성을 검증한다."""
 
-        speaker_ids = [speaker.speaker_id for speaker in self.speakers]
-        if len(speaker_ids) != len(set(speaker_ids)):
-            raise ValueError("speaker_id values must be unique")
+        sides = [team.side for team in self.teams]
+        if set(sides) != {TeamSide.AFF, TeamSide.NEG}:
+            raise ValueError("teams must contain AFF and NEG exactly once")
 
-        team_ids = {team.team_id for team in self.debate.teams}
-        if any(speaker.team_id not in team_ids for speaker in self.speakers):
-            raise ValueError("every speaker team_id must exist in debate.teams")
+        user_ids = [user.user_id for team in self.teams for user in team.users]
+        if len(user_ids) != len(set(user_ids)):
+            raise ValueError("user_id values must be unique across teams")
 
-        unknown_speakers = {
-            utterance.speaker_id for utterance in self.transcript
-        } - set(speaker_ids)
-        if unknown_speakers:
-            raise ValueError(
-                "transcript contains unknown speaker_id values: "
-                + ", ".join(sorted(unknown_speakers))
-            )
+        transcript_ids = [
+            transcript.transcript_id
+            for team in self.teams
+            for user in team.users
+            for transcript in user.transcripts
+        ]
+        if len(transcript_ids) != len(set(transcript_ids)):
+            raise ValueError("transcript_id values must be unique across debate")
+        return self
 
-        utterance_ids = [utterance.utterance_id for utterance in self.transcript]
-        if len(utterance_ids) != len(set(utterance_ids)):
-            raise ValueError("utterance_id values must be unique")
+
+class TranscriptFeedback(BaseModel):
+    """평가 기준의 근거가 되는 실제 발언 피드백."""
+
+    transcript_id: int = Field(gt=0)
+    quoted_text: str = Field(min_length=1)
+    observation: str = Field(min_length=1)
+    improvement: str = Field(min_length=1)
+    suggested_phrase: str | None = Field(default=None, min_length=1)
+
+
+class TeamCriterionResult(BaseModel):
+    """팀 평가 기준 한 개의 결과."""
+
+    criterion_code: TeamCriterionCode
+    rating: Rating
+    observation: str = Field(min_length=1)
+    improvement: str = Field(min_length=1)
+    transcript_feedbacks: list[TranscriptFeedback] = Field(default_factory=list)
+
+
+class IndividualCriterionResult(BaseModel):
+    """개인 평가 기준 한 개의 결과."""
+
+    criterion_code: IndividualCriterionCode
+    rating: Rating
+    observation: str = Field(min_length=1)
+    improvement: str = Field(min_length=1)
+    transcript_feedbacks: list[TranscriptFeedback] = Field(default_factory=list)
+
+
+class TeamEvaluationResult(BaseModel):
+    """한 팀의 전략 요약과 T1~T4 결과."""
+
+    team_name: str = Field(min_length=1, max_length=100)
+    side: TeamSide
+    strategy_summary: str = Field(min_length=1)
+    priority_improvement: str = Field(min_length=1)
+    criteria: list[TeamCriterionResult] = Field(min_length=4, max_length=4)
+
+    @model_validator(mode="after")
+    def validate_criteria(self) -> TeamEvaluationResult:
+        """T1~T4가 정확히 한 번씩 존재하는지 검증한다."""
+
+        codes = [criterion.criterion_code for criterion in self.criteria]
+        if set(codes) != set(TeamCriterionCode) or len(codes) != len(set(codes)):
+            raise ValueError("team criteria must contain T1-T4 exactly once")
+        return self
+
+
+class IndividualEvaluationResult(BaseModel):
+    """사용자 한 명의 P1~P4 통합 결과."""
+
+    user_id: int = Field(gt=0)
+    priority_improvement: str = Field(min_length=1)
+    criteria: list[IndividualCriterionResult] = Field(min_length=4, max_length=4)
+
+    @model_validator(mode="after")
+    def validate_criteria(self) -> IndividualEvaluationResult:
+        """P1~P4가 정확히 한 번씩 존재하는지 검증한다."""
+
+        codes = [criterion.criterion_code for criterion in self.criteria]
+        if set(codes) != set(IndividualCriterionCode) or len(codes) != len(
+            set(codes)
+        ):
+            raise ValueError("individual criteria must contain P1-P4 exactly once")
+        return self
+
+
+class EvaluationResult(BaseModel):
+    """LLM이 반환해야 하는 v1.9 최종 JSON 객체."""
+
+    debate_room_id: int = Field(gt=0)
+    team_reports: list[TeamEvaluationResult] = Field(min_length=2, max_length=2)
+    individual_reports: list[IndividualEvaluationResult] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_reports(self) -> EvaluationResult:
+        """양 팀 결과와 사용자별 단일 결과를 검증한다."""
+
+        sides = [report.side for report in self.team_reports]
+        if set(sides) != {TeamSide.AFF, TeamSide.NEG}:
+            raise ValueError("team_reports must contain AFF and NEG exactly once")
+
+        user_ids = [report.user_id for report in self.individual_reports]
+        if len(user_ids) != len(set(user_ids)):
+            raise ValueError("individual report user_id values must be unique")
         return self

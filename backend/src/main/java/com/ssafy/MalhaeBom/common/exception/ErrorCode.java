@@ -15,6 +15,16 @@ public enum ErrorCode {
   INVALID_TEACHER_INVITE_CODE(HttpStatus.BAD_REQUEST, "유효하지 않은 교사 인증코드입니다."),
   RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
   GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "그룹을 찾을 수 없습니다."),
+  DEBATE_ROOM_NOT_FOUND(HttpStatus.NOT_FOUND, "토론방을 찾을 수 없습니다."),
+  DEBATE_ROOM_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "토론방 세션을 찾을 수 없습니다."),
+  DEBATE_NOT_IN_ROOM(HttpStatus.BAD_REQUEST, "대기방에 입장하지 않았습니다."),
+  DEBATE_NOT_PARTICIPANT(HttpStatus.BAD_REQUEST, "참여자만 역할을 선택할 수 있습니다."),
+  DEBATE_SLOT_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 발언 슬롯을 찾을 수 없습니다."),
+  DEBATE_SLOT_NOT_SELECTABLE(HttpStatus.BAD_REQUEST, "선택할 수 없는 슬롯입니다."),
+  DEBATE_SLOT_ALREADY_TAKEN(HttpStatus.CONFLICT, "이미 다른 사용자가 선택한 슬롯입니다."),
+  DEBATE_TEAM_CONFLICT(HttpStatus.BAD_REQUEST, "이미 다른 팀을 선택했습니다."),
+  DEBATE_ROLE_REQUIRED(HttpStatus.BAD_REQUEST, "역할을 먼저 선택해야 합니다."),
+  DEBATE_START_NOT_READY(HttpStatus.BAD_REQUEST, "모든 참여자가 역할을 선택해야 시작할 수 있습니다."),
   INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
   private final HttpStatus status;

@@ -14,68 +14,80 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 
 @Entity
 @Getter
+@Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Table(name = "debate_room")
 public class DebateRoom {
 
-  @Id
-  @GeneratedValue(strategy = GenerationType.IDENTITY)
-  @Column(name = "debate_room_id")
-  private Long id;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "debate_room_id")
+    private Long id;
 
-  @Column(name = "room_name", nullable = false, length = 100)
-  private String roomName;
+    @Column(name = "room_name", nullable = false, length = 100)
+    private String roomName;
 
-  @Column(name = "debate_topic", nullable = false, length = 500)
-  private String debateTopic;
+    @Column(name = "debate_topic", nullable = false, length = 500)
+    private String debateTopic;
 
-  @Column(name = "debate_type", nullable = false, length = 30)
-  private String debateType;
+    @Column(name = "debate_type", nullable = false, length = 30)
+    private String debateType;
 
-  @Column(name = "created_at", nullable = false, columnDefinition = "TIMESTAMP(0)")
-  @ColumnDefault("CURRENT_TIMESTAMP")
-  private LocalDateTime createdAt;
+    @Column(name = "created_at", nullable = false, columnDefinition = "TIMESTAMP(0)")
+    @ColumnDefault("CURRENT_TIMESTAMP")
+    private LocalDateTime createdAt;
 
-  @Column(name = "ended_at", columnDefinition = "TIMESTAMP(0)")
-  private LocalDateTime endedAt;
+    @Column(name = "ended_at", columnDefinition = "TIMESTAMP(0)")
+    private LocalDateTime endedAt;
 
-  @Column(name = "prerp_between_enable")
-  private Boolean prepBetweenEnabled;
+    @Column(name = "deleted_at", columnDefinition = "TIMESTAMP(0)")
+    private LocalDateTime deletedAt;
 
-  @Column(name = "prep_between_seconds")
-  private Long prepBetweenSeconds;
+    @Column(name = "host_user_id", nullable = false)
+    private Long hostUserId;
 
-  @Column(name = "prep_final_enabled")
-  private Boolean prepFinalEnabled;
+    @Column(name = "group_id", nullable = false)
+    private Long groupId;
 
-  @Column(name = "prep_final_seconds")
-  private Long prepFinalSeconds;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+        name = "host_user_id",
+        insertable = false,
+        updatable = false,
+        foreignKey = @ForeignKey(name = "fk_debate_room_host"))
+    private User host;
 
-  @Column(name = "host_user_id", nullable = false)
-  private Long hostUserId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(
+        name = "group_id",
+        insertable = false,
+        updatable = false,
+        foreignKey = @ForeignKey(name = "fk_debate_room_group"))
+    private LearningGroup group;
 
-  @Column(name = "group_id", nullable = false)
-  private Long groupId;
+    public static DebateRoom create(
+        String roomName, String debateTopic, String debateType, Long hostUserId, Long groupId) {
 
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(
-      name = "host_user_id",
-      insertable = false,
-      updatable = false,
-      foreignKey = @ForeignKey(name = "fk_debate_room_host"))
-  private User host;
+        return DebateRoom.builder()
+            .roomName(roomName)
+            .debateTopic(debateTopic)
+            .debateType(debateType)
+            .hostUserId(hostUserId)
+            .groupId(groupId)
+            .createdAt(LocalDateTime.now())
+            .build();
+    }
 
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(
-      name = "group_id",
-      insertable = false,
-      updatable = false,
-      foreignKey = @ForeignKey(name = "fk_debate_room_group"))
-  private LearningGroup group;
+    public void softDelete() {
+        this.deletedAt = LocalDateTime.now();
+    }
 }
