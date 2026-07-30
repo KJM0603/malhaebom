@@ -184,35 +184,53 @@ def test_transcription_job_contract() -> None:
 
 
 def test_evaluation_job_contract() -> None:
-    """The v1.5 evaluation input creates an evaluation job."""
+    """The v1.9 evaluation input creates an evaluation job."""
 
     response = client.post(
         "/internal/ai/v1/evaluations",
         json={
-            "debate": {
-                "debate_id": "D-001",
-                "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
-                "format": "modified_karl_popper_3v3",
-                "grade": "초등학교 5~6학년",
-                "teams": [
-                    {"team_id": "AFF", "stance": "찬성"},
-                    {"team_id": "NEG", "stance": "반대"},
-                ],
-            },
-            "speakers": [
-                {"speaker_id": "AFF1", "team_id": "AFF", "role": "입론자"},
-                {"speaker_id": "NEG1", "team_id": "NEG", "role": "입론자"},
-            ],
-            "transcript": [
+            "debate_room_id": 1,
+            "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
+            "format": "modified_karl_popper_3v3",
+            "teams": [
                 {
-                    "utterance_id": "U001",
-                    "speaker_id": "AFF1",
-                    "start": 70.2,
-                    "end": 75.8,
-                    "text": "저희는 학교에서 스마트폰 사용을 제한해야 한다고 생각합니다.",
-                    "stt_confidence": 0.94,
-                    "stage": "opening",
-                }
+                    "side": "AFF",
+                    "team_name": "찬성팀",
+                    "users": [
+                        {
+                            "user_id": 101,
+                            "transcripts": [
+                                {
+                                    "transcript_id": 1001,
+                                    "role": "찬성 입론",
+                                    "stage_order": 1,
+                                    "content": "스마트폰 사용 시간을 제한해야 합니다.",
+                                    "spoken_at": "2026-07-30T09:00:00",
+                                    "ended_at": "2026-07-30T09:00:10",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "side": "NEG",
+                    "team_name": "반대팀",
+                    "users": [
+                        {
+                            "user_id": 201,
+                            "transcripts": [
+                                {
+                                    "transcript_id": 2001,
+                                    "role": "반대 입론",
+                                    "stage_order": 2,
+                                    "content": "교육적 활용 가능성도 고려해야 합니다.",
+                                    "spoken_at": "2026-07-30T09:01:00",
+                                    "ended_at": "2026-07-30T09:01:10",
+                                }
+                            ],
+                        }
+                    ],
+                },
             ],
         },
     )
@@ -236,34 +254,26 @@ def test_validation_error_contract() -> None:
     assert response.json()["requestId"] == "sample-request-id"
 
 
-def test_evaluation_rejects_unknown_transcript_speaker() -> None:
-    """Transcript speaker references must resolve before personal evaluation."""
+def test_evaluation_rejects_duplicate_user_across_teams() -> None:
+    """A participant cannot belong to both evaluation teams."""
 
     response = client.post(
         "/internal/ai/v1/evaluations",
         json={
-            "debate": {
-                "debate_id": "D-001",
-                "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
-                "format": "modified_karl_popper_3v3",
-                "grade": "초등학교 5~6학년",
-                "teams": [
-                    {"team_id": "AFF", "stance": "찬성"},
-                    {"team_id": "NEG", "stance": "반대"},
-                ],
-            },
-            "speakers": [
-                {"speaker_id": "AFF1", "team_id": "AFF", "role": "입론자"},
-                {"speaker_id": "NEG1", "team_id": "NEG", "role": "입론자"},
-            ],
-            "transcript": [
+            "debate_room_id": 1,
+            "topic": "초등학생의 스마트폰 사용을 제한해야 한다.",
+            "format": "modified_karl_popper_3v3",
+            "teams": [
                 {
-                    "utterance_id": "U001",
-                    "speaker_id": "UNKNOWN",
-                    "start": 70.2,
-                    "end": 75.8,
-                    "text": "화자를 확인할 수 없는 발언입니다.",
-                }
+                    "side": "AFF",
+                    "team_name": "찬성팀",
+                    "users": [{"user_id": 101, "transcripts": []}],
+                },
+                {
+                    "side": "NEG",
+                    "team_name": "반대팀",
+                    "users": [{"user_id": 101, "transcripts": []}],
+                },
             ],
         },
     )

@@ -1,11 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import {
+  fetchMyDebate,
+  fetchStudentDebate,
+  type StudentDebateDetailResponse,
+} from '../api/student';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type PageRole = 'student' | 'teacher';
@@ -197,6 +202,66 @@ const RESULT_DATA: Record<string, DiscussionResult> = {
     transcript: TRANSCRIPT,
   },
 };
+
+void RESULT_DATA;
+
+const CRITERION_NAMES: Record<string, string> = {
+  P1: '주장·근거',
+  P2: '상대 이해·대응',
+  P3: '역할·팀 기여',
+  P4: '명료·존중',
+};
+
+function toLevel(speechScore: string): Level {
+  if (speechScore === '잘함') return '잘함';
+  if (speechScore === '부분수행' || speechScore === '부분 수행') return '부분 수행';
+  return '개선 필요';
+}
+
+function toTeam(teamSide: string): TranscriptLine['team'] {
+  return ['PRO', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
+}
+
+function formatTime(value: string) {
+  return new Date(value).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function toDiscussionResult(
+  detail: StudentDebateDetailResponse,
+  studentName: string,
+  avatarId: string,
+): DiscussionResult {
+  return {
+    roomTitle: `${detail.roomName} · ${detail.debateTopic}`,
+    roomDate: new Date(detail.createdAt).toLocaleDateString('ko-KR'),
+    personalEval: (detail.evaluation?.criteria ?? []).map((criterion) => ({
+      name: CRITERION_NAMES[criterion.criterionCode] ?? criterion.criterionCode,
+      level: toLevel(criterion.speechScore),
+      overall: criterion.observation,
+      improve: criterion.improvement,
+    })),
+    teamEvalSide: [],
+    transcript: detail.transcripts.map((transcript) => {
+      const report = transcript.aiReports[0];
+      return {
+        speaker: studentName,
+        team: toTeam(detail.teamSide),
+        avatarId,
+        phase: detail.roleName,
+        time: formatTime(transcript.spokenAt),
+        text: transcript.content,
+        fb: report
+          ? {
+              type: report.improvement ? ('tip' as const) : ('good' as const),
+              text: [report.observation, report.improvement, report.suggestedPhrase]
+                .filter(Boolean)
+                .join(' '),
+            }
+          : undefined,
+      };
+    }),
+  };
+}
 
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
@@ -584,17 +649,66 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
   const [searchParams] = useSearchParams();
   const { user } = useCurrentUser();
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
+  const [studentResult, setStudentResult] = useState<DiscussionResult>();
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // 선생님 모드: URL search params에서 학생 정보를 가져옴
   const studentName = role === 'teacher' ? (searchParams.get('studentName') ?? '') : user.name;
-  const studentAvatarId =
-    role === 'teacher' ? (searchParams.get('studentAvatarId') ?? user.avatarId) : user.avatarId;
+  const studentAvatarId = role === 'teacher' ? searchParams.get('studentAvatarId') : null;
+  const studentAvatar = studentAvatarId
+    ? (AVATARS.find((a) => a.id === studentAvatarId) ?? AVATARS[0])
+    : findAvatarByProfileImageId(user.profileImageId);
 
-  const studentAvatar = AVATARS.find((a) => a.id === studentAvatarId) ?? AVATARS[0];
-  const teacherAvatarId =
-    role === 'teacher' ? (searchParams.get('teacherAvatarId') ?? 'tiger') : 'tiger';
-  const teacherAvatar = AVATARS.find((a) => a.id === teacherAvatarId) ?? AVATARS[0];
-  const data = discussionId ? RESULT_DATA[discussionId] : undefined;
+  const teacherProfileImageIdParam =
+    role === 'teacher' ? searchParams.get('teacherProfileImageId') : null;
+  const teacherAvatar = teacherProfileImageIdParam
+    ? findAvatarByProfileImageId(Number(teacherProfileImageIdParam))
+    : (AVATARS.find((a) => a.id === 'tiger') ?? AVATARS[0]);
+  const data = studentResult;
+
+  useEffect(() => {
+    const debateRoomId = Number(discussionId);
+    if (!Number.isSafeInteger(debateRoomId) || debateRoomId <= 0) {
+      setLoadError('올바른 토론방 번호가 아니에요.');
+      setIsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoading(true);
+    setLoadError('');
+    const groupId = Number(searchParams.get('groupId'));
+    const studentId = Number(searchParams.get('studentId'));
+    const request =
+      role === 'teacher'
+        ? Number.isSafeInteger(groupId) &&
+          groupId > 0 &&
+          Number.isSafeInteger(studentId) &&
+          studentId > 0
+          ? fetchStudentDebate(groupId, studentId, debateRoomId)
+          : Promise.reject(new Error('학생 또는 그룹 정보가 올바르지 않아요.'))
+        : fetchMyDebate(debateRoomId);
+
+    request
+      .then((detail) => {
+        if (!cancelled) {
+          setStudentResult(toDiscussionResult(detail, studentName, studentAvatar.id));
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setLoadError(error instanceof Error ? error.message : '토론 결과를 불러오지 못했어요.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [discussionId, role, searchParams, studentAvatar.id, studentName, user.name]);
 
   // 개인 평가는 토론 참여자 본인만 볼 수 있다. 관전자는 팀 결과 화면에서 이 페이지로
   // 오는 경로 자체가 없지만, URL을 직접 입력해 들어오는 경우까지 막는다.
@@ -613,6 +727,38 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
         />
         <Content>
           <EmptyState>이 결과는 토론에 참여한 학생만 볼 수 있어요.</EmptyState>
+        </Content>
+      </>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <>
+        <AppHeader
+          title="토론 결과"
+          role={role}
+          avatarSrc={studentAvatar.icon}
+          avatarAlt={studentAvatar.label}
+        />
+        <Content>
+          <EmptyState>토론 결과를 불러오는 중이에요.</EmptyState>
+        </Content>
+      </>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <>
+        <AppHeader
+          title="토론 결과"
+          role={role}
+          avatarSrc={studentAvatar.icon}
+          avatarAlt={studentAvatar.label}
+        />
+        <Content>
+          <EmptyState>{loadError}</EmptyState>
         </Content>
       </>
     );
@@ -664,6 +810,9 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
               <VisibilityTag>{role === 'teacher' ? '선생님 전용' : '나와 선생님만'}</VisibilityTag>
             </SectionHeaderRow>
 
+            {personalEval.length === 0 && (
+              <EmptyState>아직 개인 평가가 준비되지 않았어요.</EmptyState>
+            )}
             {personalEval.map((item) => (
               <EvalCard key={item.name} size="sm">
                 <EvalCardHeader>
@@ -708,33 +857,37 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
               </TranscriptButton>
             </PlainSectionHeaderRow>
 
-            {teamEvalSide.map((item) => (
-              <EvalCard key={item.name} size="sm">
-                <EvalCardHeader>
-                  <EvalCardName>{item.name}</EvalCardName>
-                  <LevelBadge $level={item.level}>{item.level}</LevelBadge>
-                </EvalCardHeader>
-                <EvalBars>
-                  {[1, 2, 3].map((step) => (
-                    <EvalBar
-                      key={step}
-                      $filled={step <= LEVEL_FILL[item.level]}
-                      $level={item.level}
-                    />
-                  ))}
-                </EvalBars>
-                <EvalNoteStack>
-                  <EvalNoteBox $tone="positive">
-                    <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
-                    {item.behavior}
-                  </EvalNoteBox>
-                  <EvalNoteBox $tone="neutral">
-                    <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
-                    {item.improve}
-                  </EvalNoteBox>
-                </EvalNoteStack>
-              </EvalCard>
-            ))}
+            {teamEvalSide.length === 0 ? (
+              <EmptyState>팀 평가는 아직 준비되지 않았어요.</EmptyState>
+            ) : (
+              teamEvalSide.map((item) => (
+                <EvalCard key={item.name} size="sm">
+                  <EvalCardHeader>
+                    <EvalCardName>{item.name}</EvalCardName>
+                    <LevelBadge $level={item.level}>{item.level}</LevelBadge>
+                  </EvalCardHeader>
+                  <EvalBars>
+                    {[1, 2, 3].map((step) => (
+                      <EvalBar
+                        key={step}
+                        $filled={step <= LEVEL_FILL[item.level]}
+                        $level={item.level}
+                      />
+                    ))}
+                  </EvalBars>
+                  <EvalNoteStack>
+                    <EvalNoteBox $tone="positive">
+                      <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
+                      {item.behavior}
+                    </EvalNoteBox>
+                    <EvalNoteBox $tone="neutral">
+                      <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
+                      {item.improve}
+                    </EvalNoteBox>
+                  </EvalNoteStack>
+                </EvalCard>
+              ))
+            )}
           </Column>
         </MainGrid>
       </Content>
@@ -757,6 +910,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
           </TranscriptCloseButton>
         </TranscriptHeader>
         <TranscriptList>
+          {transcript.length === 0 && <EmptyState>저장된 발언 기록이 없어요.</EmptyState>}
           {transcript.map((line, index) => {
             const isMe = line.speaker === studentName;
             const avatar = AVATARS.find((a) => a.id === line.avatarId) ?? AVATARS[0];

@@ -118,6 +118,8 @@ Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 
 
 `DUMMY_AUTH_ENABLED=false`인 운영 인증 모드에서는 Spring Security Resource Server가 `Authorization: Bearer`의 서비스 JWT를 검증한다. 로그인은 `POST /api/auth/kakao/login`, 갱신은 `POST /api/auth/refresh`, 로그아웃은 `POST /api/auth/logout`을 사용한다. 신규 사용자는 `ROLE_NO_INFO`로 생성되며 온보딩에서 학생·교사 역할을 선택한다. 온보딩 인터셉터와 그룹 서비스가 각각 온보딩 완료 및 역할별 접근을 검증한다. 개발 모드의 더미 인증은 호환 목적으로 유지한다.
 
+회원 탈퇴 시 기존 사용자 행과 토론·리포트 참조는 보존하되 `kakao_id` 연결을 해제한다. 같은 카카오 계정으로 다시 로그인하면 새로운 `ROLE_NO_INFO` 사용자 행을 생성하므로 이전 계정 데이터와 분리된 상태에서 온보딩부터 다시 진행한다. 과거 버전에서 탈퇴 사용자에게 `kakao_id`가 남아 있는 경우 로그인 과정에서 연결을 해제한 뒤 같은 방식으로 신규 사용자를 생성한다.
+
 카카오 프로필 닉네임은 검증된 실명으로 저장하지 않고 로그인 응답의 `suggestedName`으로만 제공한다. FE는 이를 온보딩 실명 입력란의 기본값으로 사용할 수 있으며, 최종 `real_name`은 사용자가 온보딩 요청으로 확인·제출한 값이다.
 
 카카오 이메일 동의값이 제공되면 신규 사용자의 `email`에 저장하고 기존 사용자의 대체 이메일도 로그인 시 최신 동의값으로 갱신한다. 이메일이 제공되지 않으면 로그인 자체를 막지 않고 카카오 ID 기반 내부 대체 이메일을 유지한다.

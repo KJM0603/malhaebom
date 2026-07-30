@@ -1,67 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import { deleteDebateRoom, fetchDebateRooms } from '../api/debateRoom';
+import { createGroup, fetchManagedGroups, fetchParticipatingGroups, joinGroup } from '../api/group';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { theme } from '../styles/theme';
 import type { DiscussionRoomStatus, DiscussionRoomSummary } from '../types/discussionRoom';
 import type { MyGroupSummary } from '../types/group';
 
 type StatusFilter = 'all' | DiscussionRoomStatus;
-
-/** API 연동 계층이 아직 없어 화면 확인용 목업으로 다룬다. */
-const MOCK_GROUPS: MyGroupSummary[] = [
-  { id: 'g1', name: '4학년 2반 토론반', inviteCode: 'AB39', memberCount: 24, icon: '📊' },
-  { id: 'g2', name: '독서 토론 동아리', inviteCode: 'RD52', memberCount: 12, icon: '📖' },
-  { id: 'g3', name: '방과후 시사토론반', inviteCode: 'NW17', memberCount: 9, icon: '🗞️' },
-];
-
-const MOCK_ROOMS_BY_GROUP: Record<string, DiscussionRoomSummary[]> = {
-  g1: [
-    {
-      id: 'r1',
-      title: '4학년 2반 1조',
-      creatorName: '박서준',
-      topic: '교실에서 일회용품을 금지해야 한다',
-      formatName: '칼 포퍼 토론',
-      participantCount: 4,
-      participantLimit: 8,
-      spectatorCount: 1,
-      status: 'waiting',
-    },
-    {
-      id: 'r2',
-      title: '4학년 2반 2조',
-      creatorName: '이하은',
-      topic: '잔반을 남기면 벌점을 줘야 한다',
-      formatName: '퍼블릭 포럼 토론',
-      participantCount: 1,
-      participantLimit: 6,
-      spectatorCount: 0,
-      status: 'waiting',
-    },
-    {
-      id: 'r3',
-      title: '4학년 2반 3조',
-      creatorName: '김도윤',
-      topic: '교실에서 스마트폰을 허용해야 한다',
-      formatName: '링컨-더글러스 토론',
-      participantCount: 8,
-      participantLimit: 8,
-      spectatorCount: 3,
-      status: 'inProgress',
-    },
-  ],
-  g2: [],
-  g3: [],
-};
 
 const ROOM_BORDER_COLOR: Record<DiscussionRoomStatus, string> = {
   waiting: theme.colors.secondary,
@@ -78,18 +33,15 @@ const STATUS_FILTERS: { value: 'all' | 'waiting' | 'inProgress'; label: string }
 const INVITE_CODE_LENGTH = 4;
 /** Invite code는 영문 대문자·숫자만 사용하므로(SecureInviteCodeGenerator), 그 외 문자는 입력 단계에서 걸러낸다. */
 const INVITE_CODE_ALLOWED_CHARS = /[^A-Z0-9]/g;
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** Backend CreateGroupRequest.groupName의 @Size(max = 100)과 맞춘다. */
 const MAX_GROUP_NAME_LENGTH = 100;
 
-/** 실제 코드는 Backend가 SecureRandom으로 발급하지만, API 연동 전이라 화면 확인용으로만 생성한다. */
-function generateMockInviteCode() {
-  let code = '';
-  for (let i = 0; i < INVITE_CODE_LENGTH; i += 1) {
-    code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-  }
-  return code;
-}
+const DEBATE_FORMAT_NAMES: Record<string, string> = {
+  minsa: '민사식 토론',
+  pf: '퍼블릭 포럼 토론',
+  ld: '링컨-더글러스 토론',
+  kp: '칼 포퍼 토론',
+};
 
 interface CallLogEntry {
   id: string;
@@ -242,11 +194,6 @@ const RoomTitle = styled.div`
   font-family: ${({ theme }) => theme.fonts.heading};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
   font-size: ${({ theme }) => theme.fontSizes.md};
-`;
-
-const RoomCreator = styled.span`
-  font-weight: ${({ theme }) => theme.fontWeights.regular};
-  color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
 const RoomTopic = styled.p`
@@ -663,9 +610,16 @@ interface GroupSwitcherProps {
   selectedGroup: MyGroupSummary;
   isTeacher: boolean;
   onSelect: (group: MyGroupSummary) => void;
+  onGroupsChanged: () => Promise<void>;
 }
 
-function GroupSwitcher({ groups, selectedGroup, isTeacher, onSelect }: GroupSwitcherProps) {
+function GroupSwitcher({
+  groups,
+  selectedGroup,
+  isTeacher,
+  onSelect,
+  onGroupsChanged,
+}: GroupSwitcherProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [panelPosition, setPanelPosition] = useState({ top: 0, left: 0 });
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -710,12 +664,13 @@ function GroupSwitcher({ groups, selectedGroup, isTeacher, onSelect }: GroupSwit
     setIsJoinSubmitting(true);
 
     try {
-      const payload = { inviteCode };
-      console.log('join group payload', payload);
-      // TODO: API 연동 계층이 생기면 아래 목업 대신 POST /api/groups/join 응답으로 교체한다.
-      setJoinResult({ groupName: '새로 참여한 그룹', memberCount: 1 });
-    } catch {
-      setJoinServerError('그룹 코드를 다시 확인해 주세요.');
+      const result = await joinGroup({ inviteCode });
+      setJoinResult(result);
+      await onGroupsChanged();
+    } catch (error) {
+      setJoinServerError(
+        error instanceof Error ? error.message : '그룹 코드를 다시 확인해 주세요.',
+      );
     } finally {
       setIsJoinSubmitting(false);
     }
@@ -740,10 +695,11 @@ function GroupSwitcher({ groups, selectedGroup, isTeacher, onSelect }: GroupSwit
     setIsCreateSubmitting(true);
 
     try {
-      const payload = { groupName: trimmedName };
-      console.log('create group payload', payload);
-      // TODO: API 연동 계층이 생기면 아래 목업 대신 POST /api/groups 응답으로 교체한다.
-      setCreateResult({ groupName: trimmedName, inviteCode: generateMockInviteCode() });
+      const result = await createGroup({ groupName: trimmedName });
+      setCreateResult(result);
+      await onGroupsChanged();
+    } catch (error) {
+      setCreateFieldError(error instanceof Error ? error.message : '그룹을 만들지 못했어요.');
     } finally {
       setIsCreateSubmitting(false);
     }
@@ -804,7 +760,8 @@ function GroupSwitcher({ groups, selectedGroup, isTeacher, onSelect }: GroupSwit
             <SwitcherChevron $open={isOpen}>▼</SwitcherChevron>
           </SwitcherName>
           <SwitcherMeta>
-            그룹 코드 {selectedGroup.inviteCode} · 구성원 {selectedGroup.memberCount}명
+            {selectedGroup.inviteCode ? `그룹 코드 ${selectedGroup.inviteCode} · ` : ''}구성원{' '}
+            {selectedGroup.memberCount}명
           </SwitcherMeta>
         </SwitcherTitleGroup>
       </SwitcherTrigger>
@@ -833,7 +790,8 @@ function GroupSwitcher({ groups, selectedGroup, isTeacher, onSelect }: GroupSwit
                   <SwitcherOptionText>
                     <SwitcherOptionName>{group.name}</SwitcherOptionName>
                     <SwitcherOptionMeta>
-                      코드 {group.inviteCode} · {group.memberCount}명
+                      {group.inviteCode ? `코드 ${group.inviteCode} · ` : ''}
+                      {group.memberCount}명
                     </SwitcherOptionMeta>
                   </SwitcherOptionText>
                   {selected && <SwitcherCheck>✓</SwitcherCheck>}
@@ -965,18 +923,47 @@ function GroupSwitcher({ groups, selectedGroup, isTeacher, onSelect }: GroupSwit
 export function MainPage() {
   const navigate = useNavigate();
   const { user } = useCurrentUser();
-  const avatar = findAvatar(user.avatarId);
+  const avatar = findAvatarByProfileImageId(user.profileImageId);
   const isTeacher = user.role === 'teacher';
-  const createRoomPath = isTeacher ? '/teacher/rooms/new' : '/rooms/new';
 
-  const [selectedGroupId, setSelectedGroupId] = useState(MOCK_GROUPS[0]?.id);
+  const [groups, setGroups] = useState<MyGroupSummary[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<number>();
+  const [isGroupsLoading, setIsGroupsLoading] = useState(true);
+  const [groupsError, setGroupsError] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [roomsByGroup, setRoomsByGroup] = useState(MOCK_ROOMS_BY_GROUP);
+  const [roomsByGroup, setRoomsByGroup] = useState<Record<number, DiscussionRoomSummary[]>>({});
+  const [roomsError, setRoomsError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DiscussionRoomSummary | null>(null);
   const [bellSeen, setBellSeen] = useState(false);
 
-  const selectedGroup = MOCK_GROUPS.find((group) => group.id === selectedGroupId);
+  const loadGroups = useCallback(async () => {
+    setGroupsError('');
+    try {
+      const result = isTeacher ? await fetchManagedGroups() : await fetchParticipatingGroups();
+      const nextGroups = result.map((group, index) => ({
+        id: group.groupId,
+        name: group.groupName,
+        inviteCode: group.inviteCode,
+        memberCount: group.memberCount,
+        icon: ['📊', '📖', '🗞️'][index % 3],
+      }));
+      setGroups(nextGroups);
+      setSelectedGroupId((current) =>
+        current && nextGroups.some((group) => group.id === current) ? current : nextGroups[0]?.id,
+      );
+    } catch (error) {
+      setGroupsError(error instanceof Error ? error.message : '그룹을 불러오지 못했어요.');
+    } finally {
+      setIsGroupsLoading(false);
+    }
+  }, [isTeacher]);
+
+  useEffect(() => {
+    void loadGroups();
+  }, [loadGroups]);
+
+  const selectedGroup = groups.find((group) => group.id === selectedGroupId);
   const rooms = useMemo(
     () => (selectedGroup ? (roomsByGroup[selectedGroup.id] ?? []) : []),
     [selectedGroup, roomsByGroup],
@@ -984,16 +971,57 @@ export function MainPage() {
 
   const unreadCallCount = bellSeen ? 0 : RECENT_CALL_LOG.length;
 
-  const confirmDeleteRoom = () => {
+  useEffect(() => {
+    if (!selectedGroupId) return;
+
+    let cancelled = false;
+    const loadRooms = async () => {
+      setRoomsError('');
+      try {
+        const firstPage = await fetchDebateRooms(selectedGroupId);
+        const pages = [firstPage];
+        for (let page = 1; page < firstPage.totalPages; page += 1) {
+          pages.push(await fetchDebateRooms(selectedGroupId, page));
+        }
+        if (cancelled) return;
+        const nextRooms = pages
+          .flatMap((result) => result.debateRooms)
+          .map((room) => ({
+            id: room.debateRoomId,
+            title: room.roomName,
+            topic: room.debateTopic,
+            formatName: DEBATE_FORMAT_NAMES[room.debateType] ?? room.debateType,
+            status: room.endedAt ? ('completed' as const) : ('waiting' as const),
+          }));
+        setRoomsByGroup((current) => ({ ...current, [selectedGroupId]: nextRooms }));
+      } catch (error) {
+        if (!cancelled) {
+          setRoomsError(error instanceof Error ? error.message : '토론방을 불러오지 못했어요.');
+        }
+      }
+    };
+
+    void loadRooms();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGroupId]);
+
+  const confirmDeleteRoom = async () => {
     if (!deleteTarget || !selectedGroup) return;
 
-    setRoomsByGroup((prev) => ({
-      ...prev,
-      [selectedGroup.id]: (prev[selectedGroup.id] ?? []).filter(
-        (room) => room.id !== deleteTarget.id,
-      ),
-    }));
-    setDeleteTarget(null);
+    try {
+      await deleteDebateRoom(deleteTarget.id);
+      setRoomsByGroup((prev) => ({
+        ...prev,
+        [selectedGroup.id]: (prev[selectedGroup.id] ?? []).filter(
+          (room) => room.id !== deleteTarget.id,
+        ),
+      }));
+      setDeleteTarget(null);
+    } catch (error) {
+      setRoomsError(error instanceof Error ? error.message : '토론방을 삭제하지 못했어요.');
+    }
   };
 
   const filteredRooms = useMemo(() => {
@@ -1004,7 +1032,7 @@ export function MainPage() {
       const matchesQuery =
         normalizedQuery.length === 0 ||
         room.title.toLowerCase().includes(normalizedQuery) ||
-        room.creatorName.toLowerCase().includes(normalizedQuery);
+        room.topic.toLowerCase().includes(normalizedQuery);
 
       return matchesStatus && matchesQuery;
     });
@@ -1024,7 +1052,7 @@ export function MainPage() {
     return counts;
   }, [rooms]);
 
-  if (!selectedGroup) {
+  if (isGroupsLoading || !selectedGroup) {
     return (
       <Page>
         <AppHeader
@@ -1035,10 +1063,13 @@ export function MainPage() {
         />
         <Main>
           <EmptyState size="lg">
-            아직 참여한 그룹이 없어요.
+            {isGroupsLoading
+              ? '그룹을 불러오는 중이에요.'
+              : groupsError ||
+                (isTeacher ? '아직 만든 그룹이 없어요.' : '아직 참여한 그룹이 없어요.')}
             <div style={{ marginTop: 16 }}>
               <Button variant="secondary" onClick={() => navigate('/groups')}>
-                그룹 참여하기
+                {isTeacher ? '그룹 만들기' : '그룹 참여하기'}
               </Button>
             </div>
           </EmptyState>
@@ -1052,10 +1083,11 @@ export function MainPage() {
       <AppHeader
         title={
           <GroupSwitcher
-            groups={MOCK_GROUPS}
+            groups={groups}
             selectedGroup={selectedGroup}
             isTeacher={isTeacher}
             onSelect={(group) => setSelectedGroupId(group.id)}
+            onGroupsChanged={loadGroups}
           />
         }
         role={user.role}
@@ -1114,7 +1146,7 @@ export function MainPage() {
           <PageTitle>토론방을 골라 들어가요</PageTitle>
           <SearchRow>
             <Input
-              placeholder="방장 이름 또는 방 제목으로 검색"
+              placeholder="방 제목 또는 논제로 검색"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               aria-label="토론방 검색"
@@ -1137,9 +1169,17 @@ export function MainPage() {
         {rooms.length > 0 && filteredRooms.length === 0 && (
           <NoResultText>검색·필터 조건에 맞는 토론방이 없어요.</NoResultText>
         )}
+        {roomsError && <NoResultText>{roomsError}</NoResultText>}
 
         <RoomGrid>
-          <CreateRoomCard type="button" onClick={() => navigate(createRoomPath)}>
+          <CreateRoomCard
+            type="button"
+            onClick={() =>
+              navigate(
+                `${isTeacher ? '/teacher/rooms/new' : '/rooms/new'}?groupId=${selectedGroup.id}`,
+              )
+            }
+          >
             <CreateRoomIcon>+</CreateRoomIcon>
             <CreateRoomTitle>새 토론방 만들기</CreateRoomTitle>
             <CreateRoomDesc>
@@ -1149,8 +1189,7 @@ export function MainPage() {
             </CreateRoomDesc>
           </CreateRoomCard>
           {filteredRooms.map((room) => {
-            const isFull = room.participantCount >= room.participantLimit;
-            const canEnter = room.status === 'waiting' && !isFull;
+            const canEnter = room.status === 'waiting';
 
             return (
               <RoomCard key={room.id} size="lg" borderColor={ROOM_BORDER_COLOR[room.status]}>
@@ -1167,16 +1206,10 @@ export function MainPage() {
                 <RoomCardHeader>
                   <StatusBadge status={room.status} tone="solid" />
                 </RoomCardHeader>
-                <RoomTitle>
-                  {room.title} <RoomCreator>({room.creatorName})</RoomCreator>
-                </RoomTitle>
+                <RoomTitle>{room.title}</RoomTitle>
                 <RoomTopic>{room.topic}</RoomTopic>
                 <RoomTags>
                   <RoomTag>{room.formatName}</RoomTag>
-                  <RoomTag>
-                    {room.participantCount}/{room.participantLimit}
-                  </RoomTag>
-                  <RoomTag>관전 {room.spectatorCount}</RoomTag>
                 </RoomTags>
                 {canEnter ? (
                   <Button

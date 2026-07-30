@@ -3,6 +3,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { AppHeader } from './components/AppHeader';
 import { Button } from './components/Button';
+import { RequireAuth, RequireLoggedIn } from './components/RouteGuards';
 import { StatusBadge } from './components/StatusBadge';
 import { Modal } from './components/Modal';
 import { Input } from './components/Input';
@@ -14,7 +15,10 @@ import { DiscussionDeviceCheckPage } from './pages/DiscussionDeviceCheckPage';
 import { DiscussionLivePage } from './pages/DiscussionLivePage';
 import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
 import { GroupEmptyStatePage } from './pages/GroupEmptyStatePage';
+import { KakaoCallbackPage } from './pages/KakaoCallbackPage';
+import { LoginPage } from './pages/LoginPage';
 import { MainPage } from './pages/MainPage';
+import { OnboardingPage } from './pages/OnboardingPage';
 import { LiveKitDevPage } from './pages/LiveKitDevPage';
 import { MyPage } from './pages/MyPage';
 import { ResultPage } from './pages/ResultPage';
@@ -285,26 +289,134 @@ function ComponentShowcase() {
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<MainPage />} />
+      <Route
+        path="/"
+        element={
+          <RequireAuth>
+            <MainPage />
+          </RequireAuth>
+        }
+      />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/oauth/kakao/callback" element={<KakaoCallbackPage />} />
+      <Route
+        path="/onboarding"
+        element={
+          <RequireLoggedIn>
+            <OnboardingPage />
+          </RequireLoggedIn>
+        }
+      />
       {/* 컴포넌트 개발용 쇼케이스 페이지. 실제 화면 흐름에는 포함되지 않는다. */}
       <Route path="/dev/showcase" element={<ComponentShowcase />} />
       <Route path="/dev/livekit" element={<LiveKitDevPage />} />
-      <Route path="/mypage" element={<MyPage />} />
-      <Route path="/mypage/result/:discussionId" element={<ResultPage />} />
-      <Route path="/teacher/mypage" element={<TeacherDashboardPage />} />
-      <Route path="/teacher/mypage/result/:discussionId" element={<ResultPage role="teacher" />} />
-      <Route path="/teacher/rooms/new" element={<DiscussionRoomCreatePage />} />
-      <Route path="/rooms/new" element={<DiscussionRoomCreatePage />} />
-      <Route path="/groups" element={<GroupEmptyStatePage />} />
-      <Route path="/rooms/:roomId/device-check" element={<DiscussionDeviceCheckPage />} />
-      <Route path="/rooms/:roomId/lobby" element={<DiscussionLobbyPage />} />
-      <Route path="/rooms/:roomId/debate" element={<DiscussionLivePage />} />
+      <Route
+        path="/mypage"
+        element={
+          <RequireAuth>
+            <MyPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/mypage/result/:discussionId"
+        element={
+          <RequireAuth>
+            <ResultPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/teacher/mypage"
+        element={
+          <RequireAuth>
+            <TeacherDashboardPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/teacher/mypage/result/:discussionId"
+        element={
+          <RequireAuth>
+            <ResultPage role="teacher" />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/teacher/rooms/new"
+        element={
+          <RequireAuth>
+            <DiscussionRoomCreatePage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/rooms/new"
+        element={
+          <RequireAuth>
+            <DiscussionRoomCreatePage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/groups"
+        element={
+          <RequireAuth>
+            <GroupEmptyStatePage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/rooms/:roomId/device-check"
+        element={
+          <RequireAuth>
+            <DiscussionDeviceCheckPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/rooms/:roomId/lobby"
+        element={
+          <RequireAuth>
+            <DiscussionLobbyPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/rooms/:roomId/debate"
+        element={
+          <RequireAuth>
+            <DiscussionLivePage />
+          </RequireAuth>
+        }
+      />
       {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
-      <Route path="/rooms/:roomId/result" element={<TeamResultPage />} />
-      <Route path="/teacher/rooms/:roomId/result" element={<TeamResultPage role="teacher" />} />
+      <Route
+        path="/rooms/:roomId/result"
+        element={
+          <RequireAuth>
+            <TeamResultPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/teacher/rooms/:roomId/result"
+        element={
+          <RequireAuth>
+            <TeamResultPage role="teacher" />
+          </RequireAuth>
+        }
+      />
       {/* 팀 평가 결과의 "다음 페이지"로 넘어오는 개인 결과 화면. 마이페이지 기록에서 보는
           것과 같은 ResultPage를 그대로 재사용하되, /mypage 하위가 아닌 이 흐름 전용 경로로 둔다. */}
-      <Route path="/rooms/:discussionId/result/me" element={<ResultPage />} />
+      <Route
+        path="/rooms/:discussionId/result/me"
+        element={
+          <RequireAuth>
+            <ResultPage />
+          </RequireAuth>
+        }
+      />
     </Routes>
   );
 }

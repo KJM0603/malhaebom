@@ -60,6 +60,7 @@ class UserServiceTests {
 
     assertThat(response.withdrawnAt()).isEqualTo(LocalDateTime.ofInstant(NOW, ZONE));
     assertThat(user.isWithdrawn()).isTrue();
+    assertThat(user.getKakaoId()).isNull();
   }
 
   @Test

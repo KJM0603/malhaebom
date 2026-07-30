@@ -12,7 +12,7 @@ BEGIN;
 
 CREATE TABLE users (
     user_id BIGINT NOT NULL,
-    kakao_id BIGINT NOT NULL,
+    kakao_id BIGINT,
     role VARCHAR(255) NOT NULL DEFAULT 'ROLE_NO_INFO',
     real_name VARCHAR(255),
     email VARCHAR(255) NOT NULL,
