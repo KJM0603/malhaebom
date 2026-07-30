@@ -5,7 +5,7 @@ import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { StatusBadge } from '../components/StatusBadge';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import type { AppTheme } from '../styles/theme';
 
@@ -455,7 +455,13 @@ const StateText = styled.span<{ $side: SpeakerSide; $status: SpeakerStatus }>`
   white-space: nowrap;
 `;
 
-function getAvatarSrc(avatarId: string) {
+/** 현재 로그인한 유저 본인의 아바타. */
+function getAvatarSrc(profileImageId: number) {
+  return findAvatarByProfileImageId(profileImageId).icon;
+}
+
+/** 발언 순서 목업 참가자용 아바타(아직 실제 참가자 API와 연동되지 않은 자리표시자). */
+function getMockAvatarSrc(avatarId: string) {
   return AVATARS.find((avatar) => avatar.id === avatarId)?.icon ?? AVATARS[0].icon;
 }
 
@@ -520,7 +526,7 @@ export function DiscussionLivePage() {
       <AppHeader
         title="토론 진행"
         role={user.role}
-        avatarSrc={getAvatarSrc(user.avatarId)}
+        avatarSrc={getAvatarSrc(user.profileImageId)}
         avatarAlt={user.name}
       />
       <Main>
@@ -538,7 +544,7 @@ export function DiscussionLivePage() {
               </SpeakerLabel>
               <SpeakerInfo>
                 <CurrentAvatar
-                  src={getAvatarSrc(currentSpeaker.avatarId)}
+                  src={getMockAvatarSrc(currentSpeaker.avatarId)}
                   alt=""
                   $side={currentSpeaker.side}
                 />
@@ -578,7 +584,7 @@ export function DiscussionLivePage() {
                       </OrderNo>
                       <PersonBlock>
                         <PersonAvatar
-                          src={getAvatarSrc(speaker.avatarId)}
+                          src={getMockAvatarSrc(speaker.avatarId)}
                           alt=""
                           $muted={completed}
                         />

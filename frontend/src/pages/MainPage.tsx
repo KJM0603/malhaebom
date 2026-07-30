@@ -8,7 +8,7 @@ import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { theme } from '../styles/theme';
 import type { DiscussionRoomStatus, DiscussionRoomSummary } from '../types/discussionRoom';
@@ -965,7 +965,7 @@ function GroupSwitcher({ groups, selectedGroup, isTeacher, onSelect }: GroupSwit
 export function MainPage() {
   const navigate = useNavigate();
   const { user } = useCurrentUser();
-  const avatar = findAvatar(user.avatarId);
+  const avatar = findAvatarByProfileImageId(user.profileImageId);
   const isTeacher = user.role === 'teacher';
   const createRoomPath = isTeacher ? '/teacher/rooms/new' : '/rooms/new';
 

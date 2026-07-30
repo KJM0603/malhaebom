@@ -5,7 +5,7 @@ import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type PageRole = 'student' | 'teacher';
@@ -587,13 +587,16 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
 
   // 선생님 모드: URL search params에서 학생 정보를 가져옴
   const studentName = role === 'teacher' ? (searchParams.get('studentName') ?? '') : user.name;
-  const studentAvatarId =
-    role === 'teacher' ? (searchParams.get('studentAvatarId') ?? user.avatarId) : user.avatarId;
+  const studentAvatarId = role === 'teacher' ? searchParams.get('studentAvatarId') : null;
+  const studentAvatar = studentAvatarId
+    ? (AVATARS.find((a) => a.id === studentAvatarId) ?? AVATARS[0])
+    : findAvatarByProfileImageId(user.profileImageId);
 
-  const studentAvatar = AVATARS.find((a) => a.id === studentAvatarId) ?? AVATARS[0];
-  const teacherAvatarId =
-    role === 'teacher' ? (searchParams.get('teacherAvatarId') ?? 'tiger') : 'tiger';
-  const teacherAvatar = AVATARS.find((a) => a.id === teacherAvatarId) ?? AVATARS[0];
+  const teacherProfileImageIdParam =
+    role === 'teacher' ? searchParams.get('teacherProfileImageId') : null;
+  const teacherAvatar = teacherProfileImageIdParam
+    ? findAvatarByProfileImageId(Number(teacherProfileImageIdParam))
+    : (AVATARS.find((a) => a.id === 'tiger') ?? AVATARS[0]);
   const data = discussionId ? RESULT_DATA[discussionId] : undefined;
 
   // 개인 평가는 토론 참여자 본인만 볼 수 있다. 관전자는 팀 결과 화면에서 이 페이지로

@@ -5,7 +5,7 @@ import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
-import { AVATARS } from '../constants/avatars';
+import { findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import type {
   CreateDiscussionRoomPayload,
@@ -732,7 +732,7 @@ const initialFormat = getFormat('minsa');
 export function DiscussionRoomCreatePage() {
   const navigate = useNavigate();
   const { user } = useCurrentUser();
-  const avatar = AVATARS.find((candidate) => candidate.id === user.avatarId) ?? AVATARS[0];
+  const avatar = findAvatarByProfileImageId(user.profileImageId);
   const stepRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [view, setView] = useState<'basic' | 'settings' | 'complete'>('basic');
   const [basicInfo, setBasicInfo] = useState<DiscussionRoomBasicInfo>({

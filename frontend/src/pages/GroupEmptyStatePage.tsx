@@ -5,7 +5,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Modal } from '../components/Modal';
-import { AVATARS } from '../constants/avatars';
+import { findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import type { CreateGroupResult, JoinGroupResult } from '../types/group';
 
@@ -209,15 +209,11 @@ function generateMockInviteCode() {
   return code;
 }
 
-function findAvatar(avatarId: string) {
-  return AVATARS.find((avatar) => avatar.id === avatarId) ?? AVATARS[0];
-}
-
 export function GroupEmptyStatePage() {
   const navigate = useNavigate();
   const { user } = useCurrentUser();
   const isTeacher = user.role === 'teacher';
-  const avatar = findAvatar(user.avatarId);
+  const avatar = findAvatarByProfileImageId(user.profileImageId);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isJoinOpen, setIsJoinOpen] = useState(false);

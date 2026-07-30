@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import { ApiError } from '../api/client';
+import { updateProfileImage, withdrawAccount } from '../api/user';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 
 interface StudentCriteria {
   claim: string;
@@ -1045,6 +1048,12 @@ const DeleteDescription = styled.div`
   margin-bottom: ${({ theme }) => theme.spacing.xl};
 `;
 
+const DeleteError = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing.md};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.danger};
+`;
+
 const BellHeader = styled.div`
   display: flex;
   align-items: center;
@@ -1133,8 +1142,7 @@ function findAvatar(avatarId: string) {
 
 export function TeacherDashboardPage() {
   const navigate = useNavigate();
-  const [teacherName, setTeacherName] = useState('김도윤 선생님');
-  const [teacherAvatarId, setTeacherAvatarId] = useState('tiger');
+  const { user, setName, setProfileImageId, logout } = useCurrentUser();
   const [activeTab, setActiveTab] = useState<MainTab>('mypage');
   const [callPage, setCallPage] = useState(0);
   const [bellSeen, setBellSeen] = useState(false);
@@ -1149,11 +1157,15 @@ export function TeacherDashboardPage() {
   const [isGearOpen, setIsGearOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [pendingName, setPendingName] = useState(teacherName);
-  const [pendingAvatarId, setPendingAvatarId] = useState(teacherAvatarId);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [pendingName, setPendingName] = useState(user.name);
+  const [pendingProfileImageId, setPendingProfileImageId] = useState(user.profileImageId);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [saveProfileError, setSaveProfileError] = useState<string | null>(null);
   const gearRef = useRef<HTMLDivElement>(null);
 
-  const teacherAvatar = findAvatar(teacherAvatarId);
+  const teacherAvatar = findAvatarByProfileImageId(user.profileImageId);
 
   useEffect(() => {
     if (!isGearOpen) return;
@@ -1169,16 +1181,51 @@ export function TeacherDashboardPage() {
   }, [isGearOpen]);
 
   const openEditModal = () => {
-    setPendingName(teacherName);
-    setPendingAvatarId(teacherAvatarId);
+    setPendingName(user.name);
+    setPendingProfileImageId(user.profileImageId);
+    setSaveProfileError(null);
     setIsGearOpen(false);
     setIsEditOpen(true);
   };
 
-  const saveEdit = () => {
-    setTeacherName(pendingName.trim() || teacherName);
-    setTeacherAvatarId(pendingAvatarId);
-    setIsEditOpen(false);
+  const saveEdit = async () => {
+    if (isSavingProfile) return;
+
+    setIsSavingProfile(true);
+    setSaveProfileError(null);
+    try {
+      await updateProfileImage(pendingProfileImageId);
+      setName(pendingName.trim() || user.name);
+      setProfileImageId(pendingProfileImageId);
+      setIsEditOpen(false);
+    } catch (error) {
+      setSaveProfileError(
+        error instanceof ApiError ? error.message : '프로필을 저장하지 못했어요.',
+      );
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setIsGearOpen(false);
+    await logout();
+    navigate('/login');
+  };
+
+  const handleWithdraw = async () => {
+    if (isWithdrawing) return;
+    setIsWithdrawing(true);
+    setWithdrawError(null);
+    try {
+      await withdrawAccount();
+      await logout();
+      navigate('/login');
+    } catch {
+      setWithdrawError('탈퇴에 실패했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setIsWithdrawing(false);
+    }
   };
 
   const filteredStudents = useMemo(() => {
@@ -1300,7 +1347,7 @@ export function TeacherDashboardPage() {
                 <EditBadge>✏️</EditBadge>
               </AvatarWrapper>
               <NameBlock>
-                <ProfileName>{teacherName}</ProfileName>
+                <ProfileName>{user.name}</ProfileName>
                 <ProfileLine>봄초등학교 · 4학년 2반 담임</ProfileLine>
               </NameBlock>
               <GearWrapper ref={gearRef}>
@@ -1319,7 +1366,7 @@ export function TeacherDashboardPage() {
                       프로필 수정
                     </GearMenuItem>
                     <GearDivider />
-                    <GearMenuItem type="button" onClick={() => setIsGearOpen(false)}>
+                    <GearMenuItem type="button" onClick={handleLogout}>
                       로그아웃
                     </GearMenuItem>
                     <GearDivider />
@@ -1593,7 +1640,7 @@ export function TeacherDashboardPage() {
                   const handleDebateClick = debateId
                     ? () =>
                         navigate(
-                          `/teacher/mypage/result/${debateId}?studentName=${encodeURIComponent(selectedStudent.name)}&studentAvatarId=${selectedStudent.avatarId}&teacherAvatarId=${teacherAvatarId}`,
+                          `/teacher/mypage/result/${debateId}?studentName=${encodeURIComponent(selectedStudent.name)}&studentAvatarId=${selectedStudent.avatarId}&teacherProfileImageId=${user.profileImageId}`,
                         )
                     : undefined;
                   return (
@@ -1618,7 +1665,14 @@ export function TeacherDashboardPage() {
         )}
       </Content>
 
-      <Modal isOpen={isEditOpen} onClose={() => setIsEditOpen(false)} maxWidth="460px">
+      <Modal
+        isOpen={isEditOpen}
+        onClose={() => {
+          if (isSavingProfile) return;
+          setIsEditOpen(false);
+        }}
+        maxWidth="460px"
+      >
         <ModalTitle>프로필 수정</ModalTitle>
         <ModalDescription>닉네임과 프로필 이미지를 바꿀 수 있어요</ModalDescription>
         <FieldLabel>닉네임</FieldLabel>
@@ -1635,25 +1689,44 @@ export function TeacherDashboardPage() {
             <AvatarOption
               key={avatar.id}
               type="button"
-              $selected={pendingAvatarId === avatar.id}
-              onClick={() => setPendingAvatarId(avatar.id)}
+              $selected={pendingProfileImageId === avatar.profileImageId}
+              onClick={() => setPendingProfileImageId(avatar.profileImageId)}
               title={avatar.label}
             >
               <AvatarOptionImg src={avatar.icon} alt={avatar.label} />
             </AvatarOption>
           ))}
         </AvatarGrid>
+        {saveProfileError && <DeleteError>{saveProfileError}</DeleteError>}
         <ModalActions>
-          <Button variant="outline" fullWidth onClick={() => setIsEditOpen(false)}>
+          <Button
+            variant="outline"
+            fullWidth
+            disabled={isSavingProfile}
+            onClick={() => setIsEditOpen(false)}
+          >
             취소
           </Button>
-          <Button variant="primary" fullWidth onClick={saveEdit} disabled={!pendingName.trim()}>
-            저장하기
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={saveEdit}
+            disabled={!pendingName.trim() || isSavingProfile}
+          >
+            {isSavingProfile ? '저장하는 중…' : '저장하기'}
           </Button>
         </ModalActions>
       </Modal>
 
-      <Modal isOpen={isDeleteOpen} onClose={() => setIsDeleteOpen(false)} maxWidth="400px">
+      <Modal
+        isOpen={isDeleteOpen}
+        onClose={() => {
+          if (isWithdrawing) return;
+          setIsDeleteOpen(false);
+          setWithdrawError(null);
+        }}
+        maxWidth="400px"
+      >
         <DeleteModalBody>
           <DeleteEmoji>🥲</DeleteEmoji>
           <ModalTitle>정말 탈퇴하시겠어요?</ModalTitle>
@@ -1662,12 +1735,21 @@ export function TeacherDashboardPage() {
             <br />
             모두 영구히 삭제되며 되돌릴 수 없어요.
           </DeleteDescription>
+          {withdrawError && <DeleteError>{withdrawError}</DeleteError>}
           <ModalActions>
-            <Button variant="outline" fullWidth onClick={() => setIsDeleteOpen(false)}>
+            <Button
+              variant="outline"
+              fullWidth
+              disabled={isWithdrawing}
+              onClick={() => {
+                setIsDeleteOpen(false);
+                setWithdrawError(null);
+              }}
+            >
               돌아가기
             </Button>
-            <Button variant="danger" fullWidth onClick={() => setIsDeleteOpen(false)}>
-              탈퇴하기
+            <Button variant="danger" fullWidth disabled={isWithdrawing} onClick={handleWithdraw}>
+              {isWithdrawing ? '탈퇴하는 중…' : '탈퇴하기'}
             </Button>
           </ModalActions>
         </DeleteModalBody>
