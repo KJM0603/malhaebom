@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Debate Room State Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.6.1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.1.1/bundles/stomp.umd.min.js"></script>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #111827;
+        color: #e5e7eb;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+      }
+
+      main {
+        display: grid;
+        grid-template-columns: minmax(320px, 440px) minmax(420px, 1fr);
+        gap: 20px;
+        max-width: 1400px;
+        margin: 0 auto;
+      }
+
+      section {
+        background: #1f2937;
+        border: 1px solid #374151;
+        border-radius: 12px;
+        padding: 18px;
+      }
+
+      h1,
+      h2 {
+        margin-top: 0;
+      }
+
+      h1 {
+        grid-column: 1 / -1;
+        font-size: 24px;
+      }
+
+      h2 {
+        font-size: 16px;
+      }
+
+      label {
+        display: block;
+        margin: 12px 0 6px;
+        color: #9ca3af;
+        font-size: 13px;
+      }
+
+      input,
+      textarea,
+      button {
+        box-sizing: border-box;
+        width: 100%;
+        border: 1px solid #4b5563;
+        border-radius: 7px;
+        padding: 9px 10px;
+        background: #111827;
+        color: #f9fafb;
+      }
+
+      textarea {
+        min-height: 130px;
+        resize: vertical;
+        font: inherit;
+      }
+
+      button {
+        margin-top: 8px;
+        cursor: pointer;
+        background: #2563eb;
+        border-color: #3b82f6;
+      }
+
+      button.secondary {
+        background: #374151;
+        border-color: #4b5563;
+      }
+
+      button.danger {
+        background: #991b1b;
+        border-color: #dc2626;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.5;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .grid button {
+        margin-top: 0;
+      }
+
+      .status {
+        margin: 10px 0;
+        padding: 10px;
+        border-radius: 7px;
+        background: #111827;
+        color: #fbbf24;
+        font-size: 13px;
+      }
+
+      pre {
+        min-height: 300px;
+        max-height: 620px;
+        overflow: auto;
+        margin: 0;
+        padding: 12px;
+        border-radius: 8px;
+        background: #030712;
+        color: #d1d5db;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+
+        h1 {
+          grid-column: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>토론방 상태 WebSocket 테스트</h1>
+
+      <section>
+        <h2>연결 설정</h2>
+        <label for="backendUrl">Backend URL (WebSocket)</label>
+        <input id="backendUrl" value="http://localhost:8080" />
+
+        <label for="roomId">토론방 ID</label>
+        <input id="roomId" type="number" min="1" value="1" />
+
+        <label for="userId">Dummy 사용자 ID</label>
+        <input id="userId" type="number" min="1" value="1" />
+
+        <button id="connectButton">WebSocket 연결</button>
+        <button id="disconnectButton" class="secondary" disabled>연결 해제</button>
+        <div id="connectionStatus" class="status">연결되지 않음</div>
+      </section>
+
+      <section>
+        <h2>그룹 생성</h2>
+        <label for="createGroupName">그룹 이름</label>
+        <input id="createGroupName" value="4학년 1반" />
+
+        <label for="createGroupDescription">그룹 설명</label>
+        <input id="createGroupDescription" value="토론 상태 테스트 그룹" />
+
+        <button data-action="createGroup">그룹 생성 후 ID 적용</button>
+        <div class="status">그룹 생성은 교사 권한의 Dummy 사용자만 가능합니다.</div>
+      </section>
+
+      <section>
+        <h2>토론방 생성</h2>
+        <label for="createGroupId">그룹 ID</label>
+        <input id="createGroupId" type="number" min="1" value="1" />
+
+        <label for="createRoomName">방 이름</label>
+        <input id="createRoomName" value="4반 1조" />
+
+        <label for="createTopic">토론 주제</label>
+        <input id="createTopic" value="교실에서 일회용품을 금지해야 한다" />
+
+        <label for="createDebateType">토론 유형</label>
+        <input id="createDebateType" value="minsa" />
+
+        <label for="createParticipantCount">참여자 수</label>
+        <input id="createParticipantCount" type="number" min="2" max="8" value="4" />
+
+        <label for="createSteps">발언 순서 JSON</label>
+        <textarea id="createSteps">[
+  {
+    "order": 1,
+    "side": "pro",
+    "label": "찬성 입론",
+    "seconds": 120
+  }
+]</textarea>
+
+        <label for="createPrepBetweenSeconds">단계 사이 준비 시간(초)</label>
+        <input id="createPrepBetweenSeconds" type="number" min="1" value="10" />
+
+        <label for="createPrepFinalSeconds">최종 준비 시간(초)</label>
+        <input id="createPrepFinalSeconds" type="number" min="1" value="30" />
+
+        <button data-action="createRoom">토론방 생성 후 ID 적용</button>
+      </section>
+
+      <section>
+        <h2>대기실 액션</h2>
+        <div class="grid">
+          <button data-action="enter">참여자로 입장</button>
+          <button data-action="spectate" class="secondary">관전자로 입장</button>
+          <button data-action="toggleSpectator" class="secondary">참여/관전 전환</button>
+          <button data-action="resetRole" class="secondary">역할 초기화</button>
+        </div>
+
+        <label for="stepOrder">선택할 발언 순서</label>
+        <input id="stepOrder" type="number" min="1" value="1" />
+        <button data-action="selectRole">역할 선택</button>
+
+        <button data-action="ready">준비 완료</button>
+        <button data-action="notReady" class="secondary">준비 취소</button>
+        <button data-action="start" class="danger">토론 시작</button>
+        <button id="getStateButton" class="secondary">현재 상태 조회</button>
+      </section>
+
+      <section>
+        <h2>최근 상태</h2>
+        <pre id="stateOutput">아직 상태가 없습니다.</pre>
+      </section>
+
+      <section>
+        <h2>수신 STOMP 메시지</h2>
+        <pre id="stompMessageOutput">아직 수신한 STOMP 메시지가 없습니다.</pre>
+      </section>
+
+      <section>
+        <h2>이벤트 로그</h2>
+        <button id="clearLogButton" class="secondary">로그 지우기</button>
+        <pre id="eventLog"></pre>
+      </section>
+    </main>
+
+    <script>
+      const state = {
+        client: null,
+        subscription: null,
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      function config(options = {}) {
+        const requireRoomId = options.requireRoomId !== false;
+        const backendUrl = $('backendUrl').value.replace(/\/$/, '');
+        const roomId = Number($('roomId').value);
+        const userId = Number($('userId').value);
+
+        if (
+          !backendUrl
+          || (requireRoomId && (!Number.isInteger(roomId) || roomId <= 0))
+          || !Number.isInteger(userId)
+          || userId <= 0
+        ) {
+          throw new Error('Backend URL, 토론방 ID, 사용자 ID를 확인하세요.');
+        }
+
+        return { backendUrl, roomId: Number.isInteger(roomId) ? roomId : null, userId };
+      }
+
+      function log(message, value) {
+        const timestamp = new Date().toISOString();
+        const suffix = value === undefined ? '' : `\n${JSON.stringify(value, null, 2)}`;
+        $('eventLog').textContent = `[${timestamp}] ${message}${suffix}\n\n${$('eventLog').textContent}`;
+      }
+
+      function setConnectionStatus(message) {
+        $('connectionStatus').textContent = message;
+      }
+
+      function updateState(value) {
+        $('stateOutput').textContent = JSON.stringify(value, null, 2);
+      }
+
+      function showStompFrame(type, value) {
+        const timestamp = new Date().toISOString();
+        const body = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+        const frame = `[${timestamp}] ${type}\n${body}`;
+        $('stompMessageOutput').textContent = `${frame}\n\n${$('stompMessageOutput').textContent}`;
+      }
+
+      function applyMessage(message) {
+        let payload;
+        try {
+          payload = JSON.parse(message.body);
+        } catch (error) {
+          showStompFrame('MESSAGE (raw)', { headers: message.headers, body: message.body });
+          log('JSON 파싱 실패', { body: message.body, error: String(error) });
+          return;
+        }
+
+        showStompFrame('MESSAGE', {
+          headers: message.headers,
+          body: message.body,
+          parsedBody: payload,
+        });
+        updateState(payload.state || payload);
+        log(`WebSocket 수신: ${payload.type || 'LEGACY_STATE'}`, payload);
+      }
+
+      function connect() {
+        if (state.client) {
+          return;
+        }
+
+        let current;
+        try {
+          current = config();
+        } catch (error) {
+          log('연결 설정 오류', String(error));
+          return;
+        }
+
+        state.client = new StompJs.Client({
+          webSocketFactory: () => new SockJS(`${current.backendUrl}/ws`),
+          reconnectDelay: 3000,
+          debug: (message) => {
+            showStompFrame('DEBUG', message);
+            log('STOMP', message);
+          },
+          onConnect: () => {
+            const destination = `/topic/debate-rooms/${current.roomId}/state`;
+            state.subscription = state.client.subscribe(destination, applyMessage);
+            setConnectionStatus(`연결됨 · ${destination}`);
+            log('WebSocket 연결 및 상태 구독 완료', { destination, userId: current.userId });
+            getState();
+          },
+          onStompError: (frame) => {
+            log('STOMP 오류', frame.headers);
+            setConnectionStatus('STOMP 오류');
+          },
+          onWebSocketClose: () => {
+            setConnectionStatus('WebSocket 연결 종료');
+          },
+        });
+
+        state.client.activate();
+        $('connectButton').disabled = true;
+        $('disconnectButton').disabled = false;
+        setConnectionStatus('연결 중...');
+      }
+
+      function disconnect() {
+        if (!state.client) {
+          return;
+        }
+
+        if (state.subscription) {
+          state.subscription.unsubscribe();
+        }
+
+        state.client.deactivate();
+        state.client = null;
+        state.subscription = null;
+        $('connectButton').disabled = false;
+        $('disconnectButton').disabled = true;
+        setConnectionStatus('연결되지 않음');
+        log('WebSocket 연결 해제');
+      }
+
+      async function request(path, options = {}, configOptions = {}) {
+        const current = config(configOptions);
+        const requestBase = window.location.port === '5174' ? '/proxy' : current.backendUrl;
+        const response = await fetch(`${requestBase}${path}`, {
+          ...options,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Dummy-User-Id': String(current.userId),
+            ...(options.headers || {}),
+          },
+        });
+        const text = await response.text();
+        let body;
+        try {
+          body = text ? JSON.parse(text) : null;
+        } catch {
+          body = text;
+        }
+
+        if (!response.ok) {
+          throw new Error(`${response.status} ${JSON.stringify(body)}`);
+        }
+
+        return body;
+      }
+
+      async function createRoom() {
+        let steps;
+
+        try {
+          config({ requireRoomId: false });
+          steps = JSON.parse($('createSteps').value);
+          if (!Array.isArray(steps) || steps.length === 0) {
+            throw new Error('발언 순서 JSON은 비어 있지 않은 배열이어야 합니다.');
+          }
+        } catch (error) {
+          log('토론방 생성 입력 오류', String(error));
+          return;
+        }
+
+        const body = {
+          roomName: $('createRoomName').value,
+          debateTopic: $('createTopic').value,
+          debateType: $('createDebateType').value,
+          groupId: Number($('createGroupId').value),
+          participantCount: Number($('createParticipantCount').value),
+          steps,
+          prepBetweenEnabled: true,
+          prepBetweenSeconds: Number($('createPrepBetweenSeconds').value),
+          prepFinalEnabled: true,
+          prepFinalSeconds: Number($('createPrepFinalSeconds').value),
+        };
+
+        try {
+          const response = await request('/api/debate-rooms', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          }, { requireRoomId: false });
+          const created = response && response.data ? response.data : response;
+          const debateRoomId = Number(created && created.debateRoomId);
+
+          if (!Number.isInteger(debateRoomId) || debateRoomId <= 0) {
+            throw new Error(`생성 응답에 debateRoomId가 없습니다: ${JSON.stringify(response)}`);
+          }
+
+          $('roomId').value = String(debateRoomId);
+          log('토론방 생성 완료. roomId에 자동 적용했습니다.', { request: body, response: created });
+        } catch (error) {
+          log('토론방 생성 실패', String(error));
+        }
+      }
+
+      async function createGroup() {
+        const body = {
+          groupName: $('createGroupName').value,
+          groupDescription: $('createGroupDescription').value,
+        };
+
+        try {
+          const response = await request('/api/groups', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          }, { requireRoomId: false });
+          const created = response && response.data ? response.data : response;
+          const groupId = Number(created && created.groupId);
+
+          if (!Number.isInteger(groupId) || groupId <= 0) {
+            throw new Error(`생성 응답에 groupId가 없습니다: ${JSON.stringify(response)}`);
+          }
+
+          $('createGroupId').value = String(groupId);
+          log('그룹 생성 완료. 토론방 생성 폼에 groupId를 자동 적용했습니다.', {
+            request: body,
+            response: created,
+          });
+        } catch (error) {
+          log('그룹 생성 실패', String(error));
+        }
+      }
+
+      async function getState() {
+        try {
+          const current = config();
+          const body = await request(`/api/debate-rooms/${current.roomId}/participants`);
+          const snapshot = body && body.data ? body.data : body;
+          updateState(snapshot);
+          log('REST 초기 상태 조회 완료', snapshot);
+        } catch (error) {
+          log('REST 상태 조회 실패', String(error));
+        }
+      }
+
+      async function action(name) {
+        if (name === 'createGroup') {
+          await createGroup();
+          return;
+        }
+
+        if (name === 'createRoom') {
+          await createRoom();
+          return;
+        }
+
+        const current = config();
+        let path = `/api/debate-rooms/${current.roomId}`;
+        let options = { method: 'POST' };
+
+        if (name === 'enter') path += '/enter';
+        if (name === 'spectate') path += '/spectate';
+        if (name === 'toggleSpectator') {
+          path += '/spectate/toggle';
+          options.method = 'PATCH';
+        }
+        if (name === 'resetRole') path += '/role/reset';
+        if (name === 'selectRole') {
+          path += '/role';
+          options.body = JSON.stringify({ stepOrder: Number($('stepOrder').value) });
+        }
+        if (name === 'ready') {
+          path += '/ready';
+          options.body = JSON.stringify({ ready: true });
+        }
+        if (name === 'notReady') {
+          path += '/ready';
+          options.body = JSON.stringify({ ready: false });
+        }
+        if (name === 'start') path += '/start';
+
+        try {
+          const body = await request(path, options);
+          log(`REST 요청 완료: ${name}`, body);
+        } catch (error) {
+          log(`REST 요청 실패: ${name}`, String(error));
+        }
+      }
+
+      $('connectButton').addEventListener('click', connect);
+      $('disconnectButton').addEventListener('click', disconnect);
+      $('getStateButton').addEventListener('click', getState);
+      $('clearLogButton').addEventListener('click', () => {
+        $('eventLog').textContent = '';
+        $('stompMessageOutput').textContent = '아직 수신한 STOMP 메시지가 없습니다.';
+      });
+
+      document.querySelectorAll('[data-action]').forEach((button) => {
+        button.addEventListener('click', () => action(button.dataset.action));
+      });
+    </script>
+  </body>
+</html>
