@@ -1,0 +1,241 @@
+"""mock client 기반 팀 전략 요약·평가 서비스 테스트."""
+
+import asyncio
+from copy import deepcopy
+from datetime import datetime, timedelta
+import json
+
+import pytest
+
+from app.schemas.evaluation import EvaluationRequest
+from app.services.team_evaluation import (
+    TeamEvaluationResponseError,
+    TeamEvaluationService,
+)
+
+
+class MockEvaluationClient:
+    """정해진 JSON을 반환하고 호출 프롬프트를 기록한다."""
+
+    def __init__(self, response: str) -> None:
+        self.response = response
+        self.calls: list[tuple[str, str]] = []
+
+    async def generate_team_evaluation(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> str:
+        self.calls.append((system_prompt, user_prompt))
+        return self.response
+
+
+def _request(*, empty_side: str | None = None) -> EvaluationRequest:
+    start = datetime(2026, 7, 30, 10, 0, 0)
+
+    def transcripts(side: str, transcript_id: int, content: str) -> list[dict]:
+        if side == empty_side:
+            return []
+        return [
+            {
+                "transcript_id": transcript_id,
+                "role": f"{side} 입론",
+                "stage_order": 1 if side == "AFF" else 2,
+                "content": content,
+                "spoken_at": start,
+                "ended_at": start + timedelta(minutes=1),
+            }
+        ]
+
+    return EvaluationRequest.model_validate(
+        {
+            "debate_room_id": 17,
+            "topic": "교실에서 일회용품 사용을 제한해야 하는가",
+            "format": "modified_karl_popper_3v3",
+            "teams": [
+                {
+                    "side": "AFF",
+                    "team_name": "찬성팀",
+                    "users": [
+                        {
+                            "user_id": 101,
+                            "transcripts": transcripts(
+                                "AFF",
+                                11,
+                                "사회적 비용을 줄이기 위해 사용을 제한해야 합니다.",
+                            ),
+                        }
+                    ],
+                },
+                {
+                    "side": "NEG",
+                    "team_name": "반대팀",
+                    "users": [
+                        {
+                            "user_id": 201,
+                            "transcripts": transcripts(
+                                "NEG",
+                                21,
+                                "벌점보다 교육을 먼저 시행해야 합니다.",
+                            ),
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+
+
+def _criterion(code: str, transcript_id: int, quote: str) -> dict:
+    return {
+        "criterion_code": code,
+        "rating": "partial",
+        "observation": "핵심 행동을 일부 수행했습니다.",
+        "improvement": "주장과 근거의 연결을 더 구체적으로 설명해 보세요.",
+        "transcript_feedbacks": [
+            {
+                "transcript_id": transcript_id,
+                "quoted_text": quote,
+                "observation": "대표 행동이 확인됩니다.",
+                "improvement": "연결 설명을 보완해 보세요.",
+            }
+        ],
+    }
+
+
+def _valid_payload() -> dict:
+    return {
+        "debate_room_id": 17,
+        "team_reports": [
+            {
+                "team_name": "찬성팀",
+                "side": "AFF",
+                "strategy_summary": "사회적 비용을 중심으로 제한 필요성을 설명했습니다.",
+                "priority_improvement": "대표 근거와 주장의 연결을 강화해 보세요.",
+                "criteria": [
+                    _criterion(
+                        f"T{number}",
+                        11,
+                        "사회적 비용을 줄이기 위해 사용을 제한해야 합니다.",
+                    )
+                    for number in range(1, 5)
+                ],
+            },
+            {
+                "team_name": "반대팀",
+                "side": "NEG",
+                "strategy_summary": "교육을 우선하는 단계적 접근을 주장했습니다.",
+                "priority_improvement": "교육 효과를 보여 주는 사례를 보완해 보세요.",
+                "criteria": [
+                    _criterion(
+                        f"T{number}",
+                        21,
+                        "벌점보다 교육을 먼저 시행해야 합니다.",
+                    )
+                    for number in range(1, 5)
+                ],
+            },
+        ],
+    }
+
+
+def test_service_returns_validated_team_evaluation() -> None:
+    """정상 mock 결과를 양 팀 평가 계약으로 반환한다."""
+
+    client = MockEvaluationClient(json.dumps(_valid_payload(), ensure_ascii=False))
+    result = asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+
+    assert [report.side for report in result.team_reports] == ["AFF", "NEG"]
+    assert all(len(report.criteria) == 4 for report in result.team_reports)
+    assert len(client.calls) == 1
+
+
+def test_service_rejects_feedback_owned_by_opposing_team() -> None:
+    """다른 팀 발언을 대상 팀의 수행 근거로 연결하지 못하게 한다."""
+
+    payload = _valid_payload()
+    payload["team_reports"][0]["criteria"][0] = _criterion(
+        "T1",
+        21,
+        "벌점보다 교육을 먼저 시행해야 합니다.",
+    )
+    client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
+
+    with pytest.raises(
+        TeamEvaluationResponseError,
+        match="owned by the evaluated team",
+    ):
+        asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+
+
+def test_service_rejects_quote_not_found_in_transcript() -> None:
+    """모델이 고쳐 쓴 문장을 실제 인용처럼 반환하면 거부한다."""
+
+    payload = _valid_payload()
+    payload["team_reports"][0]["criteria"][0] = _criterion(
+        "T1",
+        11,
+        "입력에는 존재하지 않는 인용문",
+    )
+    client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
+
+    with pytest.raises(
+        TeamEvaluationResponseError,
+        match="quoted_text must appear",
+    ):
+        asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+
+
+def test_service_rejects_invalid_json() -> None:
+    """잘못된 provider JSON을 내부 결과로 허용하지 않는다."""
+
+    client = MockEvaluationClient("not-json")
+
+    with pytest.raises(
+        TeamEvaluationResponseError,
+        match="expected schema",
+    ):
+        asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+
+
+def test_service_skips_client_when_both_teams_have_no_transcripts() -> None:
+    """양 팀 자료가 없으면 모델을 호출하지 않고 판단 불가를 반환한다."""
+
+    request = _request(empty_side="AFF")
+    payload = request.model_dump()
+    payload["teams"][1]["users"][0]["transcripts"] = []
+    empty_request = EvaluationRequest.model_validate(payload)
+    client = MockEvaluationClient("not-used")
+
+    result = asyncio.run(TeamEvaluationService(client).evaluate(empty_request))
+
+    assert client.calls == []
+    assert all(
+        criterion.rating == "not_assessable"
+        for report in result.team_reports
+        for criterion in report.criteria
+    )
+    assert all(
+        criterion.transcript_feedbacks == []
+        for report in result.team_reports
+        for criterion in report.criteria
+    )
+
+
+def test_service_overrides_empty_team_with_insufficient_result() -> None:
+    """한 팀 자료만 없으면 해당 팀의 모델 생성을 버리고 판단 불가로 고정한다."""
+
+    payload = deepcopy(_valid_payload())
+    client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
+
+    result = asyncio.run(
+        TeamEvaluationService(client).evaluate(_request(empty_side="NEG"))
+    )
+
+    reports = {report.side: report for report in result.team_reports}
+    assert reports["AFF"].criteria[0].rating == "partial"
+    assert all(
+        criterion.rating == "not_assessable"
+        for criterion in reports["NEG"].criteria
+    )

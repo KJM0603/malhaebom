@@ -3,7 +3,10 @@
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.evaluation import EvaluationResult
+from app.schemas.evaluation import (
+    EvaluationResult,
+    TeamCriterionResult,
+)
 
 
 def _criterion(code: str) -> dict[str, object]:
@@ -91,3 +94,42 @@ def test_evaluation_result_rejects_duplicate_individual_criterion() -> None:
 
     with pytest.raises(ValidationError, match="P1-P4 exactly once"):
         EvaluationResult.model_validate(payload)
+
+
+def test_team_criterion_rejects_more_than_two_transcript_feedbacks() -> None:
+    """기준별 대표 근거는 최대 두 개만 허용한다."""
+
+    payload = _criterion("T1")
+    payload["transcript_feedbacks"] = [
+        {
+            "transcript_id": transcript_id,
+            "quoted_text": f"근거 발언 {transcript_id}",
+            "observation": "관찰 내용",
+            "improvement": "개선 내용",
+        }
+        for transcript_id in (1, 2, 3)
+    ]
+
+    with pytest.raises(ValidationError, match="at most 2 items"):
+        TeamCriterionResult.model_validate(payload)
+
+
+def test_not_assessable_team_criterion_rejects_transcript_feedback() -> None:
+    """판단 불가 기준에는 수행 근거 발언을 연결하지 않는다."""
+
+    payload = _criterion("T1")
+    payload["rating"] = "not_assessable"
+    payload["transcript_feedbacks"] = [
+        {
+            "transcript_id": 1,
+            "quoted_text": "근거 발언",
+            "observation": "관찰 내용",
+            "improvement": "개선 내용",
+        }
+    ]
+
+    with pytest.raises(
+        ValidationError,
+        match="must not contain transcript feedbacks",
+    ):
+        TeamCriterionResult.model_validate(payload)
