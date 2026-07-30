@@ -223,6 +223,7 @@
         <button data-action="ready">준비 완료</button>
         <button data-action="notReady" class="secondary">준비 취소</button>
         <button data-action="start" class="danger">토론 시작</button>
+        <button data-action="advance" class="danger">다음 단계</button>
         <button id="getStateButton" class="secondary">현재 상태 조회</button>
       </section>
 
@@ -516,6 +517,7 @@
           options.body = JSON.stringify({ ready: false });
         }
         if (name === 'start') path += '/start';
+        if (name === 'advance') path += '/advance';
 
         try {
           const body = await request(path, options);

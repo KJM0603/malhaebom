@@ -65,4 +65,8 @@ public class DebateTranscript {
     this.transcriptContent = content == null ? "" : content;
   }
 
+  public void updateEndedAt(LocalDateTime endedAt) {
+    this.endedAt = endedAt;
+  }
+
 }

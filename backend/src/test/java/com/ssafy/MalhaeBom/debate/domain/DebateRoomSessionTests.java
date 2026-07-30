@@ -57,27 +57,27 @@ class DebateRoomSessionTests {
 
         assertThat(session.speechSecondsFor(session.getRoleAssignments().get(0))).isEqualTo(2);
         assertThat(session.teamTotalTimeSeconds())
-            .containsExactlyEntriesOf(Map.of("pro", 5, "con", 2));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 5, "con", 2));
 
         session.beginPreparing(1, List.of(10L, 20L), 5, 0L);
         assertThat(session.remainingTeamTimeSeconds(4_999L))
-            .containsExactlyEntriesOf(Map.of("pro", 5, "con", 2));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 5, "con", 2));
 
         session.beginSpeech(2, 5_000L);
         assertThat(session.remainingTeamTimeSeconds(6_000L))
-            .containsExactlyEntriesOf(Map.of("pro", 4, "con", 1));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 4, "con", 1));
 
         session.beginPreparing(2, List.of(10L), 1, 7_000L);
         assertThat(session.remainingTeamTimeSeconds(7_000L))
-            .containsExactlyEntriesOf(Map.of("pro", 3, "con", 0));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 3, "con", 0));
 
         session.beginSpeech(3, 8_000L);
         assertThat(session.remainingTeamTimeSeconds(9_000L))
-            .containsExactlyEntriesOf(Map.of("pro", 2, "con", 0));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 2, "con", 0));
 
         session.finish();
         assertThat(session.remainingTeamTimeSeconds(10_000L))
-            .containsExactlyEntriesOf(Map.of("pro", 0, "con", 0));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 0, "con", 0));
     }
 
     private DebateRoomSession timedSession() {

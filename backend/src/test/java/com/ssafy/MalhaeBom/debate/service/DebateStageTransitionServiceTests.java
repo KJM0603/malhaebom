@@ -1,0 +1,142 @@
+package com.ssafy.MalhaeBom.debate.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
+import com.ssafy.MalhaeBom.common.exception.BusinessException;
+import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
+import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
+import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
+import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+class DebateStageTransitionServiceTests {
+
+    private final CurrentUserIdProvider currentUserIdProvider = Mockito.mock(CurrentUserIdProvider.class);
+    private final DebateRoomSessionRepository sessionRepository =
+        Mockito.mock(DebateRoomSessionRepository.class);
+    private final DebateTranscriptRepository transcriptRepository =
+        Mockito.mock(DebateTranscriptRepository.class);
+    private final DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
+    private final DebateControlExecutor controlExecutor = Mockito.mock(DebateControlExecutor.class);
+    private final DebateStageTransitionService service = new DebateStageTransitionService(
+        currentUserIdProvider,
+        sessionRepository,
+        transcriptRepository,
+        new DebateStateMachine(),
+        statePublisher,
+        controlExecutor);
+
+    @BeforeEach
+    void setUp() {
+        when(transcriptRepository.findAllByDebateRoomIdAndStageOrder(any(), anyInt()))
+            .thenReturn(List.of());
+        when(controlExecutor.apply(any(), any())).thenReturn(true);
+    }
+
+    @Test
+    void advancesSingleCurrentSpeakerBeforeTheTimerExpires() {
+        DebateRoomSession session = session();
+        when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        var state = service.advanceByCurrentSpeaker(10L);
+
+        assertThat(state.getStatus()).isEqualTo(DebateRoomSession.STATUS_IN_PROGRESS);
+        assertThat(state.getCurrentStageOrder()).isEqualTo(2);
+        assertThat(state.getCurrentSpeakerIds()).containsExactly(2L);
+        verify(controlExecutor).apply(any(), any());
+        verify(statePublisher).publish(
+            eq(DebateRoomStateEventType.TURN_STARTED), any());
+        verify(sessionRepository).deleteById(10L);
+        verify(sessionRepository).save(session);
+    }
+
+    @Test
+    void rejectsManualAdvanceWhenMultipleSpeakersShareTheStage() {
+        DebateRoomSession session = session();
+        session.beginSpeech(5, 1_000L);
+        session.beginPreparing(1, List.of(1L, 2L), 0, 2_000L);
+        session.beginSpeech(5, 2_000L);
+        when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> service.advanceByCurrentSpeaker(10L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(exception -> ((BusinessException) exception).errorCode())
+            .isEqualTo(ErrorCode.DEBATE_EARLY_ADVANCE_NOT_ALLOWED);
+    }
+
+    @Test
+    void rejectsManualAdvanceFromNonCurrentSpeaker() {
+        DebateRoomSession session = session();
+        when(currentUserIdProvider.currentUserId()).thenReturn(2L);
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        assertThatThrownBy(() -> service.advanceByCurrentSpeaker(10L))
+            .isInstanceOf(BusinessException.class)
+            .extracting(exception -> ((BusinessException) exception).errorCode())
+            .isEqualTo(ErrorCode.DEBATE_NOT_CURRENT_SPEAKER);
+    }
+
+    private DebateRoomSession session() {
+        return DebateRoomSession.builder()
+            .debateRoomId(10L)
+            .status(DebateRoomSession.STATUS_IN_PROGRESS)
+            .prepBetweenEnabled(false)
+            .currentStageOrder(1)
+            .currentSpeakerIds(List.of(1L))
+            .stageEndsAtEpochMillis(System.currentTimeMillis() + 60_000L)
+            .steps(List.of(
+                DebateRoomSession.Step.builder()
+                    .order(1)
+                    .side("pro")
+                    .label("찬성 입론")
+                    .seconds(60L)
+                    .build(),
+                DebateRoomSession.Step.builder()
+                    .order(2)
+                    .side("con")
+                    .label("반대 입론")
+                    .seconds(60L)
+                    .build()))
+            .roleAssignments(List.of(
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(1)
+                    .side("pro")
+                    .roleLabel("찬성 입론")
+                    .userId(1L)
+                    .build(),
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(2)
+                    .side("con")
+                    .roleLabel("반대 입론")
+                    .userId(2L)
+                    .build()))
+            .members(List.of(
+                DebateRoomSession.Member.builder()
+                    .userId(1L)
+                    .userName("user-1")
+                    .role(DebateRoomSession.ROLE_PARTICIPANT)
+                    .team("pro")
+                    .build(),
+                DebateRoomSession.Member.builder()
+                    .userId(2L)
+                    .userName("user-2")
+                    .role(DebateRoomSession.ROLE_PARTICIPANT)
+                    .team("con")
+                    .build()))
+            .build();
+    }
+}

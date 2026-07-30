@@ -26,6 +26,9 @@ public enum ErrorCode {
   DEBATE_ROLE_REQUIRED(HttpStatus.BAD_REQUEST, "역할을 먼저 선택해야 합니다."),
   DEBATE_START_NOT_READY(HttpStatus.BAD_REQUEST, "모든 참여자가 역할을 선택해야 시작할 수 있습니다."),
   DEBATE_ALREADY_STARTED(HttpStatus.CONFLICT, "이미 시작된 토론입니다."),
+  DEBATE_NOT_IN_PROGRESS(HttpStatus.BAD_REQUEST, "현재 토론이 진행 중이 아닙니다."),
+  DEBATE_NOT_CURRENT_SPEAKER(HttpStatus.FORBIDDEN, "현재 발언자만 다음 단계로 넘길 수 있습니다."),
+  DEBATE_EARLY_ADVANCE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "동시 발언 단계는 제한시간까지 진행됩니다."),
   DEBATE_MEDIA_CONTROL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "토론 미디어 제어에 실패했습니다."),
   INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 

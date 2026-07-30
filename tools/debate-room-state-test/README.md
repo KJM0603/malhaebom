@@ -53,3 +53,8 @@ python server.py
 CDN에서 SockJS와 `@stomp/stompjs`를 로드하므로 테스트 브라우저의 외부 네트워크 연결이
 필요합니다. 로컬 프록시는 REST 호출만 전달하고, WebSocket은 입력한 Backend URL의
 `/ws`에 직접 연결합니다.
+
+단일 발언자 테스트에서는 토론 진행 중 `다음 단계` 버튼을 누르면
+`POST /api/debate-rooms/{debateRoomId}/advance`가 호출됩니다. 현재 발언자가 아닌 사용자에게는
+`DEBATE_NOT_CURRENT_SPEAKER`, 동일 단계에 여러 발언자가 있으면
+`DEBATE_EARLY_ADVANCE_NOT_ALLOWED`가 반환됩니다.

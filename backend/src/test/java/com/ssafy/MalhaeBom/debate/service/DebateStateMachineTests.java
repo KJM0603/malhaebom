@@ -53,6 +53,20 @@ class DebateStateMachineTests {
         assertThat(session.getCurrentSpeakerIds()).isEmpty();
     }
 
+    @Test
+    void allowsManualAdvanceBeforeTheCurrentStageTimerExpires() {
+        DebateRoomSession session = session();
+        session.beginPreparing(1, stateMachine.speakerIds(session, 1), 0, 5_000L);
+        session.beginSpeech(2, 5_000L);
+
+        DebateStateMachine.Transition transition =
+            stateMachine.advanceManually(session, Instant.ofEpochMilli(5_500L));
+
+        assertThat(transition.eventType()).isEqualTo(DebateRoomStateEventType.DEBATE_PREPARING);
+        assertThat(session.getCurrentStageOrder()).isEqualTo(2);
+        assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_PREPARING);
+    }
+
     private DebateRoomSession session() {
         return DebateRoomSession.builder()
             .debateRoomId(10L)

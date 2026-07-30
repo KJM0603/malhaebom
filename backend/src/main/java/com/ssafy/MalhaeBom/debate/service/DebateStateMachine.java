@@ -22,6 +22,19 @@ public class DebateStateMachine {
             return Transition.of(DebateRoomStateEventType.TURN_STARTED);
         }
 
+        return advanceAfterSpeech(session, now);
+    }
+
+    public Transition advanceManually(DebateRoomSession session, Instant now) {
+        if (!DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
+            return Transition.unchanged();
+        }
+
+        return advanceAfterSpeech(session, now);
+    }
+
+    private Transition advanceAfterSpeech(DebateRoomSession session, Instant now) {
+
         Integer nextStageOrder = nextStageOrder(session, session.getCurrentStageOrder());
         if (nextStageOrder == null) {
             session.finish();

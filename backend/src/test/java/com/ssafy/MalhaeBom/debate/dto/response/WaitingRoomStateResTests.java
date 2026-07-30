@@ -57,9 +57,9 @@ class WaitingRoomStateResTests {
         WaitingRoomStateRes state = WaitingRoomStateRes.of(session);
 
         assertThat(state.getTeamTotalTimeSeconds())
-            .containsExactlyEntriesOf(Map.of("pro", 90, "con", 60));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 90, "con", 60));
         assertThat(state.getRemainingTeamTimeSeconds())
-            .containsExactlyEntriesOf(Map.of("pro", 90, "con", 60));
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 90, "con", 60));
         assertThat(state.getSlots())
             .extracting(WaitingRoomStateRes.Slot::getSpeechSeconds)
             .containsExactly(60, 60, 30);
