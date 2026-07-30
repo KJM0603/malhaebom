@@ -107,7 +107,7 @@ docs/ai/
 - 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
 - 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
-- WebSocket은 의존성만 선언되어 있으며, 더미 헤더 식별은 개발 검증용이므로 OAuth 연동 시 Principal 기반 구현으로 교체한다.
+- Backend WebSocket은 `/topic/debate-rooms/{debateRoomId}/state`에서 대기실·토론 진행 상태 snapshot을 STOMP 이벤트 envelope로 broadcast한다. 현재 대기실 REST 액션과 상태 버전이 연결되어 있으며, 더미 헤더 식별은 개발 검증용이므로 OAuth 연동 시 WebSocket Principal 기반 인증·구독 권한으로 교체한다.
 
 ## 데이터베이스와 저장소
 

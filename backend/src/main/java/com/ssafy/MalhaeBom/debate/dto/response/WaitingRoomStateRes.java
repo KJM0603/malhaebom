@@ -4,6 +4,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Map;
+import java.time.Instant;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,6 +24,9 @@ public class WaitingRoomStateRes {
     @Schema(description = "상태 (WAITING/IN_PROGRESS)")
     private String status;
 
+    @Schema(description = "토론방 상태 버전")
+    private long stateVersion;
+
     @Schema(description = "방장 유저 식별 번호")
     private Long hostUserId;
 
@@ -31,6 +35,21 @@ public class WaitingRoomStateRes {
 
     @Schema(description = "방장 시작 가능 여부(모든 참여자 역할 선택 완료)")
     private boolean canStart;
+
+    @Schema(description = "현재 발언 단계 순서")
+    private Integer currentStageOrder;
+
+    @Schema(description = "현재 발언 가능한 사용자 식별 번호 목록")
+    private List<Long> currentSpeakerIds;
+
+    @Schema(description = "현재 단계의 그룹 전체 남은 발언 시간(초)")
+    private Integer remainingStageTimeSeconds;
+
+    @Schema(description = "현재 단계 경과 시간(초)")
+    private Integer stageElapsedSeconds;
+
+    @Schema(description = "현재 단계 종료 예정 시각")
+    private Instant stageEndsAt;
 
     @Schema(description = "참여자 목록")
     private List<Participant> participants;
@@ -97,13 +116,23 @@ public class WaitingRoomStateRes {
         return WaitingRoomStateRes.builder()
             .debateRoomId(session.getDebateRoomId())
             .status(session.getStatus())
+            .stateVersion(session.getStateVersion())
             .hostUserId(session.getHostUserId())
             .participantCount(session.getParticipantCount())
             .canStart(session.canStart())
+            .currentStageOrder(session.getCurrentStageOrder())
+            .currentSpeakerIds(List.copyOf(session.getCurrentSpeakerIds()))
+            .remainingStageTimeSeconds(session.getRemainingStageTimeSeconds())
+            .stageElapsedSeconds(session.getStageElapsedSeconds())
+            .stageEndsAt(toInstant(session.getStageEndsAtEpochMillis()))
             .participants(participants)
             .spectators(spectators)
             .slots(slots)
             .build();
+    }
+
+    private static Instant toInstant(Long epochMillis) {
+        return epochMillis == null ? null : Instant.ofEpochMilli(epochMillis);
     }
 
     @Getter

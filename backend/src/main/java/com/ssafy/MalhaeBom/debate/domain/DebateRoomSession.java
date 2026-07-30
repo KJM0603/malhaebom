@@ -50,6 +50,25 @@ public class DebateRoomSession {
 
     private String status;
 
+    /** 방 상태 변경마다 증가하는 버전. WebSocket 수신자가 오래된 상태를 무시할 때 사용한다. */
+    private long stateVersion;
+
+    /** 현재 발언 단계. 대기실에서는 null이다. */
+    private Integer currentStageOrder;
+
+    /** 현재 단계에서 발언 가능한 사용자 목록. 동시 발언을 지원한다. */
+    @Builder.Default
+    private List<Long> currentSpeakerIds = new ArrayList<>();
+
+    /** 현재 단계의 그룹 전체 남은 발언 시간(초). */
+    private Integer remainingStageTimeSeconds;
+
+    /** 현재 단계가 시작된 뒤 경과한 시간(초). */
+    private Integer stageElapsedSeconds;
+
+    /** 현재 단계 종료 예정 시각(epoch milliseconds). */
+    private Long stageEndsAtEpochMillis;
+
     @Builder.Default
     private List<Step> steps = new ArrayList<>();
 
@@ -160,6 +179,10 @@ public class DebateRoomSession {
             throw new BusinessException(ErrorCode.DEBATE_START_NOT_READY);
         }
         this.status = STATUS_IN_PROGRESS;
+    }
+
+    public long advanceStateVersion() {
+        return ++stateVersion;
     }
 
     /** 참여자가 1명 이상 있고, 모든 참여자가 발언 순서를 하나 이상 맡은 경우 true. */

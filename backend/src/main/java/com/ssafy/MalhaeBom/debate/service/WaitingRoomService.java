@@ -80,6 +80,7 @@ public class WaitingRoomService {
 
     /** 컬렉션 필드가 줄어드는 경우 Redis 해시에 잔여 필드가 남지 않도록 지운 뒤 다시 저장한다. */
     private WaitingRoomStateRes persist(DebateRoomSession session) {
+        session.advanceStateVersion();
         debateRoomSessionRepository.deleteById(session.getDebateRoomId());
         debateRoomSessionRepository.save(session);
         return WaitingRoomStateRes.of(session);
