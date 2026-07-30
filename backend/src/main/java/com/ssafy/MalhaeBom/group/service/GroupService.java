@@ -171,7 +171,7 @@ public class GroupService {
   private GroupStudentResponse toStudentResponse(Long groupId, User user) {
     RecentEvaluationResponse recentEvaluation =
         individualReportRepository
-            .findFirstByDebateRoomRoleUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
+            .findFirstByUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
                 user.getId(), groupId)
             .map(
                 report ->

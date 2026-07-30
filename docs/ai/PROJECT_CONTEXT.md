@@ -68,7 +68,7 @@ Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> use
 
 ## 현재 개발 상태
 
-AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.4 기반 토론·리포트 Entity·Repository가 있다.
+AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.5 기반 토론·리포트 Entity·Repository가 있다.
 
 ## 주요 용어
 
@@ -109,8 +109,8 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 
 ## ERD 및 JPA 모델 상태 (2026-07-29)
 
-- `data/schema.sql`과 Backend JPA 모델은 ERD v1.4 스냅샷의 18개 테이블 구조를 기준으로 한다.
-- v1.4에서 `debate_section`이 제거되어 발언 기록은 `debate_room_role`만 직접 참조하고, `final_report`가 추가되었다.
+- `data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷의 18개 테이블 구조를 기준으로 한다.
+- v1.5에서 `individual_report`의 학생 참조는 `debate_room_role_id` 대신 필수 `user_id`를 사용한다.
 - `final_report.debate_room_id`는 `debate_room` FK이자 공유 PK로 사용해 토론방당 최종 리포트가 최대 1개만 존재하도록 한다.
 - `debate_room`에는 중간·최종 준비시간 활성화 여부와 초 단위 설정 컬럼이 추가되었다.
 - Backend에는 기존 User·온보딩·그룹 모델과 함께 토론, AI 리포트, 알림, 도움 요청, 금칙어 JPA Entity·Repository 패키지가 추가되었다.
@@ -124,7 +124,7 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 그룹 학생 목록은 `keyword`로 학생 실명 부분 일치 필터를 지원한다.
 - 학생 목록은 `page=0`, `size=10`을 기본값으로 사용하며 이름 오름차순으로 조회한다.
 - 학생 목록과 상세에는 `individual_report` 기준 해당 그룹·학생의 최신 개인 평가 1건이 포함되며, 평가가 없으면 `recentEvaluation`은 `null`이다.
-- 최근 평가는 `individual_report → ai_report → debate_room`과 `individual_report → debate_room_role` 경로로 그룹과 학생을 모두 제한한다.
+- 최근 평가는 `individual_report → ai_report → debate_room`으로 그룹을 제한하고 `individual_report.user_id`로 학생을 제한한다.
 - 학생별 참여 토론 수와 최신 개인 리포트의 `P1`~`P4` 기준별 판정·숫자 점수를 함께 제공한다.
 
 ## BE 학생 토론 이력·누적 평가·호출 기록 상태 (2026-07-29)
@@ -134,4 +134,6 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 토론별 학생 개인 평가는 `individual_report → ai_report_criterion`으로 조회하고, 평가가 없으면 `evaluation`은 `null`이다.
 - 토론 상세에서는 해당 학생의 `debate_room_role`에 연결된 `debate_transcript`를 발언 시각순으로 제공하고, 각 발언의 `transcript_ai_report`와 평가 기준 코드를 함께 제공한다.
 - 교사는 자신이 소유한 그룹의 `help_request_log`를 최신순·페이지 단위로 조회할 수 있다. 다른 교사의 그룹과 학생 사용자는 호출 기록을 조회할 수 없다.
+- 학생은 자신이 참여한 토론방에서 교사를 호출할 수 있다. 호출 대상은 토론방 소속 그룹의 `owner_user_id`로 결정하며 `help_request_log.handled_by_user_id`에 저장한다.
+- 호출 생성 시 대상 교사의 `HELP_REQUEST` 알림을 함께 저장한다. 교사는 알림 목록·미확인 개수 조회와 읽음 처리를 사용할 수 있고, 저장 커밋 후 SSE `help-request` 이벤트를 받는다.
 - 기존 S15P11A605-186 학생 목록·상세 계약은 변경하지 않고, 상세 마이페이지와 토론 상세를 별도 API로 제공한다.

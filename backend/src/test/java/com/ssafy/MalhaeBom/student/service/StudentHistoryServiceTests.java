@@ -150,7 +150,7 @@ class StudentHistoryServiceTests {
     DebateRoom room = mock(DebateRoom.class);
     DebateRoleDefinition definition = mock(DebateRoleDefinition.class);
     LearningGroup group = mock(LearningGroup.class);
-    when(role.getId()).thenReturn(roleId);
+    lenient().when(role.getId()).thenReturn(roleId);
     when(role.getDebateRoomId()).thenReturn(roomId);
     when(role.getDebateRoom()).thenReturn(room);
     when(role.getDebateRoleDefinition()).thenReturn(definition);

@@ -12,8 +12,8 @@ public record HelpRequestLogResponse(
     String reason,
     String etcText,
     LocalDateTime createdAt,
-    Long handledByUserId,
-    String handlerName) {
+    Long targetTeacherUserId,
+    String targetTeacherName) {
 
   public static HelpRequestLogResponse from(HelpRequestLog log) {
     return new HelpRequestLogResponse(

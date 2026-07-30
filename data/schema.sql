@@ -1,4 +1,4 @@
--- PostgreSQL schema synchronized with v1.4-snapshot.json (2026-07-29).
+-- PostgreSQL schema synchronized with v1.5-snapshot.json (2026-07-30).
 -- ERD type mappings:
 --   INT          -> INTEGER
 --   DATETIME     -> TIMESTAMP(0)
@@ -141,14 +141,13 @@ CREATE TABLE team_report (
 
 CREATE TABLE individual_report (
     report_id BIGINT,
-    debate_room_role_id BIGINT,
+    user_id BIGINT NOT NULL,
     priority_improvement TEXT,
     CONSTRAINT pk_individual_report PRIMARY KEY (report_id),
     CONSTRAINT fk_individual_report_report
         FOREIGN KEY (report_id) REFERENCES ai_report (report_id),
-    CONSTRAINT fk_individual_report_role
-        FOREIGN KEY (debate_room_role_id)
-        REFERENCES debate_room_role (debate_room_role_id)
+    CONSTRAINT fk_individual_report_user
+        FOREIGN KEY (user_id) REFERENCES users (user_id)
 );
 
 CREATE TABLE final_report (

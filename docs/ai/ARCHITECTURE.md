@@ -136,8 +136,13 @@ Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 
 - `GET /api/groups/{groupId}/students/{studentId}/profile`: 교사가 관리 학생의 전체 평가와 해당 그룹 토론 이력 조회
 - `GET /api/groups/{groupId}/students/{studentId}/debates/{debateRoomId}`: 교사가 관리 학생의 토론 상세 조회
 - `GET /api/groups/{groupId}/help-requests?page=0&size=10`: 교사가 관리 그룹의 학생 호출 기록을 최신순으로 조회
+- `POST /api/debate-rooms/{debateRoomId}/help-requests`: 참여 학생의 호출 기록과 그룹 관리자 알림 저장
+- `GET /api/notifications?page=0&size=20`: 현재 교사의 알림 목록 조회
+- `GET /api/notifications/unread-count`: 현재 교사의 읽지 않은 알림 개수 조회
+- `PATCH /api/notifications/{notificationId}/read`: 현재 교사 소유 알림 읽음 처리
+- `GET /api/notifications/stream`: 커밋 완료된 호출을 대상 교사에게 전달하는 SSE 연결
 
-S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의 `owner_user_id`인지 먼저 검증한다. 다른 교사의 그룹에는 `403`을 반환하며, 그룹에 속하지 않은 학생 상세에는 `404`를 반환한다. 학생 목록은 0부터 시작하는 페이지 번호와 기본 10명 크기를 사용하고 이름 오름차순으로 정렬한다. 페이지 크기는 1~100만 허용한다. 최근 평가 요약은 ERD v1.4에 따라 `individual_report → ai_report → debate_room`으로 그룹을 제한하고 `individual_report → debate_room_role`로 학생을 제한한 뒤 생성 시각이 가장 최근인 1건을 사용한다. 목록의 참여 토론 수는 해당 그룹에서 학생에게 역할이 배정된 서로 다른 토론방 수로 계산한다. 최신 개인 리포트의 `ai_report_criterion`은 `criterionCode`, 원본 `speechScore`, 화면 표시용 숫자 `score`를 제공한다.
+S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의 `owner_user_id`인지 먼저 검증한다. 다른 교사의 그룹에는 `403`을 반환하며, 그룹에 속하지 않은 학생 상세에는 `404`를 반환한다. 학생 목록은 0부터 시작하는 페이지 번호와 기본 10명 크기를 사용하고 이름 오름차순으로 정렬한다. 페이지 크기는 1~100만 허용한다. 최근 평가 요약은 ERD v1.5에 따라 `individual_report → ai_report → debate_room`으로 그룹을 제한하고 `individual_report.user_id`로 학생을 제한한 뒤 생성 시각이 가장 최근인 1건을 사용한다. 목록의 참여 토론 수는 해당 그룹에서 학생에게 역할이 배정된 서로 다른 토론방 수로 계산한다. 최신 개인 리포트의 `ai_report_criterion`은 `criterionCode`, 원본 `speechScore`, 화면 표시용 숫자 `score`를 제공한다.
 
 개인 평가 기준은 `P1` 주장·근거, `P2` 상대 이해·대응, `P3` 역할·팀 기여, `P4` 명료·존중으로 해석한다. 화면 표시 점수는 `잘함=3`, `부분수행=2`, `개선필요=1`, `판단불가=0`으로 변환한다.
 
@@ -224,7 +229,7 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 
 ## Backend ERD 도메인 구조 (2026-07-29)
 
-`data/schema.sql`과 Backend JPA 모델은 ERD v1.4 스냅샷을 기준으로 한다.
+`data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷을 기준으로 한다.
 
 - `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
 - `debate`: 토론방, 토론 역할 정의·배정, 발언 기록
@@ -233,4 +238,4 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 - `support`: 도움 요청 이력
 - `moderation`: 금칙어
 
-모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 사용한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`와 `docs/ai/decisions/S15P11A605-186-v1.4-schema.md`를 참고한다.
+모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 유지한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`와 `docs/ai/decisions/S15P11A605-189-v1.5-schema.md`를 참고한다.

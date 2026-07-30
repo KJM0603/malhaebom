@@ -57,9 +57,9 @@ class JpaForeignKeyMappingTests {
                 "fk_individual_report_report"),
             fk(
                 IndividualReport.class,
-                "debateRoomRole",
-                "debate_room_role_id",
-                "fk_individual_report_role"),
+                "user",
+                "user_id",
+                "fk_individual_report_user"),
             fk(FinalReport.class, "debateRoom", "debate_room_id", "fk_final_report_room"),
             fk(
                 TranscriptAiReport.class,
