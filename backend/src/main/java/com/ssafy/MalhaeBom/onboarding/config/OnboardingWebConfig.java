@@ -18,6 +18,10 @@ public class OnboardingWebConfig implements WebMvcConfigurer {
     registry
         .addInterceptor(onboardingInterceptor)
         .addPathPatterns("/api/**")
-        .excludePathPatterns("/api/onboarding", "/api/onboarding/**", "/api/auth/**");
+        .excludePathPatterns(
+            "/api/onboarding",
+            "/api/onboarding/**",
+            "/api/auth/**",
+            "/api/dev/livekit/**");
   }
 }

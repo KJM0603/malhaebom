@@ -5,7 +5,7 @@
 코드와 빌드 파일에서 확인되는 기술은 다음과 같다.
 
 - AI: Python, FastAPI, Uvicorn
-- Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper
+- Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper, LiveKit Server SDK
 - Backend 의존성: Spring Data JPA, validation, MVC, WebSocket, PostgreSQL JDBC, springdoc OpenAPI
 - FE: React 19, TypeScript, Vite 8, styled-components, oxlint, Prettier
 - 컨테이너: AI, Backend, FE Dockerfile과 개발용 Docker Compose
@@ -17,15 +17,17 @@
 
 ```mermaid
 flowchart LR
-    FE[FE React+Vite\n초기 골격, 화면 미구현]
+    FE[FE React+Vite\n/dev/livekit 개발 테스트 페이지]
     AI[AI FastAPI\nAI-001 jobs + GMS background transcription]
     GMS[SSAFY GMS\nWhisper API]
-    BE[Backend Spring Boot\n그룹 API + 초기 엔트리포인트]
+    BE[Backend Spring Boot\n그룹 API + LiveKit token service]
+    LK[LiveKit SFU\nlocal Docker service]
     DB[(PostgreSQL 개발 스키마 + Docker init)]
-    FE -. 미구현 .-> AI
-    FE -. 미구현 .-> BE
+    FE -. /api proxy·개발 테스트 .-> BE
     BE -->|전사 작업 접수·상태 조회| AI
     BE -->|그룹 저장·가입| DB
+    BE -->|개발용 join JWT signing| LK
+    FE -->|Room.connect + media publish/subscribe| LK
     AI -->|multipart audio + whisper-1| GMS
 ```
 
@@ -57,6 +59,7 @@ backend/
 ├── gradlew*
 └── src/
     ├── main/java/com/ssafy/MalhaeBom/MalhaeBomApplication.java
+    ├── main/java/com/ssafy/MalhaeBom/livekit/
     ├── main/resources/application.properties
     ├── main/java/com/ssafy/MalhaeBom/group/
     │   ├── controller/
@@ -98,7 +101,9 @@ docs/ai/
 - AI `app/api/debate_contexts.py`: 토론 컨텍스트 사전 생성·조회·상태 전이를 담당한다.
 - AI `app/stores/debate_context.py`: 토론 세션별 전사·리포트·feedback context를 process-local map으로 보관한다.
 - Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
-- FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
+- Backend `livekit`: 토론방 ID 기반 LiveKit room 이름과 participant/spectator join JWT를 생성한다. 첫 참가자 접속에 의한 room 자동 생성만 사용하며 RoomService create/delete API는 호출하지 않는다. 개발용 Controller는 더미 인증 모드에서만 노출된다.
+- Backend `LiveKitDevController`: `X-Dummy-User-Id`와 요청의 토론방·참가자 유형으로 개발용 join token 응답을 만든다. 토론방 존재·권한 검증은 이 개발 범위에 포함하지 않는다.
+- FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 라우팅을 담당한다. `/dev/livekit`은 개발용 LiveKit token API 호출과 `livekit-client`의 연결·track 정리를 담당한다. 기존 `/rooms/:roomId/debate` 화면은 이번 범위에서 변경하지 않는다.
 - 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
 - 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
@@ -138,6 +143,8 @@ S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의
 
 S15P11A605-195의 학생 마이페이지는 최신 `user_ai_report` 1건과 `debate_room_role → debate_room` 참여 토론을 최신순으로 제공한다. 토론별 평가는 `individual_report → ai_report_criterion`, 발언 상세는 `debate_transcript → transcript_ai_report → ai_report_criterion` 경로를 사용한다. 학생 본인은 자신의 데이터만 조회하고, 교사는 소유 그룹의 그룹원과 해당 그룹 토론만 조회한다. `help_request_log` 조회도 토론방의 그룹이 요청 교사의 소유 그룹인지 검증하며 `created_at` 내림차순으로 페이지 처리한다.
 
+LiveKit은 로컬 Compose 서비스로 실행된다. Backend의 개발용 `POST /api/dev/livekit/token`은 `DUMMY_AUTH_ENABLED=true`에서만 등록되며, `LIVEKIT_URL`·토큰·room 이름·identity·TTL을 응답한다. API Key와 Secret은 Backend 환경변수로만 주입하고, Frontend는 응답 토큰으로 LiveKit에 직접 접속한다.
+
 AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 
 - `POST /internal/ai/v1/transcriptions`
@@ -166,12 +173,12 @@ GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·MinIO credentia
 
 - AI의 FastAPI 엔트리포인트에 모델 추론과 무거운 작업을 무계획으로 직접 추가하지 않는다.
 - Backend 의존성만 보고 DB·인증·WebSocket 계약을 확정하지 않는다.
-- WebRTC·STT·FE를 추가할 때 Backend와 AI의 책임 및 signaling 위치를 먼저 결정한다. 현재 STT는 AI-001 비동기 작업 계약과 GMS background 전사로 구성된다.
+- WebRTC 미디어와 signaling은 LiveKit SFU가 담당하고, Backend는 LiveKit join token을 서명한다. 개발 테스트 페이지는 연결되지만 실제 토론 화면과 토론방 권한 검증은 별도 범위다.
 - 미성년자의 음성·STT·평가 데이터를 저장하거나 전송하는 경우 권한·보관·비식별화 정책을 먼저 확인한다.
 
 ## 현재 기술적 제약
 
-- FE는 초기 골격만 있고 실제 화면·라우팅·API 연동이 없다.
+- FE에는 `/dev/livekit` 개발 테스트 페이지와 Backend token API proxy가 있으나, `/rooms/:roomId/debate` 실제 토론 화면에는 아직 통합하지 않았다.
 - AI requirements에 Whisper와 WebRTC 의존성이 없다.
 - 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
 - Backend-AI API 계약은 AI-001 범위에서 정의되어 있으나 Backend의 실제 HTTP client 연동은 별도 확인이 필요하다.
@@ -187,11 +194,14 @@ flowchart LR
     BE[backend\nJava 17 + Spring Boot\n:8080]
     AI[ai\nFastAPI + Uvicorn\n:8000]
     DB[(postgres\nPostgreSQL 16\n:5432)]
+    LK[LiveKit SFU\n:7880/:7881/:7882]
 
     Browser --> FE
     Browser -. Swagger 헤더 사용자 식별·그룹 API .-> BE
     Browser -. Swagger·health 확인 .-> AI
     BE -->|postgres:5432| DB
+    BE -.->|token signing config| LK
+    Browser -.->|future ws://localhost:7880| LK
     AI -->|MinIO object read| ObjectStorage[MinIO]
     AI -->|HTTPS multipart + whisper-1| GMS
 ```

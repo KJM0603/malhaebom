@@ -34,6 +34,20 @@ AI_REQUEST_TIMEOUT_SECONDS=30
 AI_BACKEND_BASE_URL=http://backend:8080
 ```
 
+Backend의 LiveKit 토큰 Service는 다음 환경변수를 사용한다. API Secret은 `.env`에만 기록한다.
+
+```text
+LIVEKIT_NODE_IP=127.0.0.1
+LIVEKIT_URL=ws://localhost:7880
+LIVEKIT_API_KEY=devkey
+LIVEKIT_API_SECRET=dev-secret-please-change-1234567890
+LIVEKIT_TOKEN_TTL_SECONDS=3600
+```
+
+개발용 LiveKit SFU는 `docker-compose.yaml`의 `livekit` 서비스로 실행된다. 첫 참가자가 유효한 join token으로 접속하면 `malhaebom-debate-{debateRoomId}` room이 자동 생성된다. 개발 테스트에서는 Backend의 `/api/dev/livekit/token`이 토큰을 발급하고 Frontend의 `/dev/livekit` 페이지가 해당 토큰으로 접속한다. 이 Controller는 `DUMMY_AUTH_ENABLED=true`일 때만 등록된다.
+
+같은 네트워크의 다른 컴퓨터에서 접속할 때는 `LIVEKIT_NODE_IP`를 LiveKit을 실행하는 호스트의 LAN IPv4로 설정한다. 예를 들어 호스트 주소가 `70.12.247.124`라면 `.env`에 `LIVEKIT_NODE_IP=70.12.247.124`를 설정한 뒤 LiveKit을 재생성해야 한다. 접속 URL은 `ws://70.12.247.124:7880`을 사용한다.
+
 ## AI 실행
 
 저장소 루트에서 다음을 실행할 수 있다.
@@ -168,6 +182,32 @@ npm run preview
 ```
 
 `npm install` 시 `prepare` 스크립트가 husky Git hook을 저장소 루트에 연결한다(`core.hooksPath`가 저장소 전체에 적용됨). Node 버전은 `frontend/.nvmrc`를 따른다.
+
+### LiveKit 직접 연결 테스트
+
+Compose로 `livekit`, `backend`, `frontend`를 실행한 뒤 브라우저에서 다음 페이지를 연다.
+
+```text
+http://localhost:5173/dev/livekit
+```
+
+페이지에서 토론방 ID와 더미 사용자 ID를 입력하고 `PARTICIPANT` 또는 `SPECTATOR`를 선택한 다음 접속한다. 이 개발용 LiveKit 경로는 온보딩 인터셉터를 적용하지 않으므로 별도 온보딩 없이 테스트할 수 있다. 같은 토론방 ID로 두 탭을 열고 사용자 ID를 다르게 입력하면 참여자 간 카메라·마이크 track을 확인할 수 있다. 관전자는 원격 track을 구독하지만 자신의 카메라·마이크를 publish하지 않는다.
+
+Frontend의 `/api` 요청은 Vite 개발 서버가 Backend로 proxy한다. 호스트에서 Frontend를 직접 실행할 때 기본 target은 `http://localhost:8080`이고, Compose에서는 `BACKEND_PROXY_TARGET=http://backend:8080`을 사용한다.
+
+개발용 토큰 API의 요청은 다음과 같다.
+
+```text
+POST http://localhost:8080/api/dev/livekit/token
+X-Dummy-User-Id: 1
+Content-Type: application/json
+
+{"debateRoomId":1,"participantType":"PARTICIPANT"}
+```
+
+응답의 `data.serverUrl`과 `data.token`은 페이지가 LiveKit `Room.connect()`에 사용한다. API Secret은 Backend에서만 사용하며 응답·로그·Frontend에 전달하지 않는다.
+
+다른 PC에서 접속할 때는 LiveKit을 실행하는 호스트의 LAN IPv4를 `.env`의 `LIVEKIT_NODE_IP`와 `LIVEKIT_URL=ws://호스트-LAN-IP:7880`에 설정하고 `livekit`과 `backend`를 재생성한다. 브라우저의 보안 컨텍스트, 방화벽, ICE/STUN/TURN 조건은 로컬망 환경에 따라 별도로 확인해야 한다.
 
 ## Backend 실행
 
