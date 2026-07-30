@@ -4,10 +4,11 @@ from datetime import datetime, timezone
 import logging
 from uuid import UUID, uuid4
 
-from app.errors import TranscriptionError
+from app.errors import DebateContextError, TranscriptionError
 from app.schemas.jobs import JobAccepted, JobFailure, JobRecord, JobStatus, JobType
 from app.schemas.transcription import TranscriptionRequest
 from app.services.transcription import TranscriptionService
+from app.stores.debate_context import debate_context_store
 
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,7 @@ async def process_transcription_job(
     job_id: UUID,
     transcription_service: TranscriptionService,
 ) -> None:
-    """background task에서 URL 다운로드와 GMS 전사를 실행한다."""
+    """background task에서 MinIO 조회와 GMS 전사를 실행한다."""
 
     payload = job_store.get_transcription_request(job_id)
     if payload is None:
@@ -137,8 +138,29 @@ async def process_transcription_job(
         return
 
     try:
+        # background 실행 시점에도 등록된 발언이 존재하는지 확인한다.
+        debate_context_store.mark_transcription_processing(payload)
         result = await transcription_service.transcribe(payload)
+        debate_context_store.record_transcription(payload, result)
+    except DebateContextError as exc:
+        logger.warning(
+            "transcription context update failed job_id=%s code=%s",
+            job_id,
+            exc.code,
+        )
+        try:
+            debate_context_store.mark_transcription_failed(payload)
+        except DebateContextError:
+            pass
+        job_store.fail(
+            job_id,
+            JobFailure(code=exc.code, message=exc.message),
+        )
     except TranscriptionError as exc:
+        try:
+            debate_context_store.mark_transcription_failed(payload)
+        except DebateContextError:
+            pass
         logger.warning(
             "transcription job failed job_id=%s code=%s status_code=%d",
             job_id,
@@ -150,6 +172,10 @@ async def process_transcription_job(
             JobFailure(code=exc.code, message=exc.message),
         )
     except Exception as exc:  # noqa: BLE001 - background task must finish safely.
+        try:
+            debate_context_store.mark_transcription_failed(payload)
+        except DebateContextError:
+            pass
         logger.error(
             "transcription job failed unexpectedly job_id=%s error_type=%s",
             job_id,
@@ -163,4 +189,5 @@ async def process_transcription_job(
             ),
         )
     else:
+        # GMS 성공 결과는 job과 사전 생성된 토론 세션 map에 함께 반영된다.
         job_store.complete(job_id, result.model_dump())

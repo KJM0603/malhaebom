@@ -22,6 +22,7 @@ Docker는 프로그램을 실행하는 데 필요한 환경을 하나의 독립�
 | `backend` | Spring Boot API 서버 | 8080 | `http://localhost:8080` |
 | `ai` | FastAPI AI 서버 | 8000 | `http://localhost:8000` |
 | `postgres` | Backend가 사용하는 PostgreSQL | 5432 | `localhost:5432` 또는 DB 도구 |
+| `livekit` | 로컬 LiveKit SFU | 7880, 7881, 7882/udp | `ws://${LIVEKIT_NODE_IP}:7880` |
 
 일반적인 개발에서는 브라우저로 `frontend`에 접속한다. FE가 Backend나 AI를 호출할 때는 호스트 기준 주소를 사용하고, Backend 컨테이너가 PostgreSQL에 연결할 때는 컨테이너 네트워크 주소인 `postgres:5432`를 사용한다.
 
@@ -110,8 +111,10 @@ docker compose up --build
 1. `postgres:16-alpine`, Java 17, Node 24, Python 3.12 기반 이미지를 준비한다.
 2. FE, Backend, AI 이미지를 빌드한다.
 3. PostgreSQL 컨테이너를 시작하고 healthcheck를 수행한다.
-4. PostgreSQL이 준비되면 Backend를 시작한다.
-5. FE와 AI 개발 서버를 시작한다.
+4. PostgreSQL과 Redis가 준비되면 Backend를 시작한다.
+5. 로컬 LiveKit SFU를 7880/7881/7882 포트로 시작한다.
+6. MinIO가 healthy가 되면 AI와 `minio-seed`를 시작한다.
+7. FE 개발 서버를 시작한다.
 
 처음에는 Gradle과 npm 의존성 다운로드 때문에 시간이 걸릴 수 있다. 오류가 없으면 터미널에 각 서비스의 실행 로그가 계속 출력된다.
 
@@ -136,6 +139,8 @@ frontend   Up
 backend    Up
 ai         Up (healthy)
 postgres   Up (healthy)
+minio      Up (healthy)
+minio-seed Exited (0)
 ```
 
 Backend에는 별도 health endpoint가 아직 없으므로 `Up`으로 확인하고, 최종 기동 여부는 Backend 로그의 `Started MalhaeBomApplication` 문장으로 확인한다.
@@ -371,7 +376,7 @@ docker compose up --build -d
 http://localhost:8081
 ```
 
-FE의 `5173`, AI의 `8000`, PostgreSQL의 `5432`도 같은 방식으로 변경할 수 있다.
+FE의 `5173`, AI의 `8000`, PostgreSQL의 `5432`, MinIO API의 `9000`, MinIO Console의 `9001`도 같은 방식으로 변경할 수 있다.
 
 ## 9. 자주 발생하는 문제
 
@@ -461,6 +466,7 @@ http://localhost:5173
 docker compose logs -f frontend
 docker compose logs -f backend
 docker compose logs -f ai
+docker compose logs -f minio
 ```
 
 개발을 마치면 컨테이너를 종료한다.
@@ -473,11 +479,12 @@ docker compose down
 
 ## 11. 현재 구성에서 지원하지 않는 것
 
-현재 AI 서비스는 FastAPI health endpoint와 AI-001 작업 API를 제공한다. 전사 요청은 `audio_url`을 통해 GMS Whisper로 전달되며, job 조회 API에서 결과를 확인한다. 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
+현재 AI 서비스는 FastAPI health endpoint와 AI-001 작업 API를 제공한다. 전사 요청은 `audio_key`로 MinIO의 예시 음성 object를 조회한 뒤 GMS Whisper로 전달되며, job 조회 API에서 결과를 확인한다. MinIO API·Console과 로컬 LiveKit SFU도 Compose로 함께 실행된다. Backend의 개발용 token API와 Frontend `/dev/livekit` 페이지를 통해 로컬 LiveKit 직접 연결을 테스트할 수 있다. 다만 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
 
 - 로컬 Whisper 모델을 이용한 STT
 - durable 작업 큐와 서버 재시작 후 job 복구
-- WebRTC 음성 수집 및 signaling
+- 기존 `/rooms/:roomId/debate` 화면의 실제 WebRTC 음성 수집 및 LiveKit 통합
+- 운영용 토론방 권한 검증을 포함한 LiveKit token API
 - FE-Backend 또는 FE-AI 실제 API 연동
 - 운영용 HTTPS, STUN/TURN, reverse proxy
 - 운영 환경용 비밀번호와 데이터 보관 정책

@@ -51,5 +51,7 @@ S15P11A605-123-use-sfu-architecture.md
 ## 결정 목록
 
 S15P11A605-198의 카카오 OAuth와 서비스 토큰 경계는 [제안 문서](./S15P11A605-198-kakao-oauth-token-boundary.md)에 기록되어 있다.
+현재 S15P11A605-213의 GMS Whisper 사용 결정은 [제안 문서](./S15P11A605-213-gms-whisper-transcription.md)에 기록되어 있고, S15P11A605-214의 개발용 MinIO 오디오 저장 결정은 [제안 문서](./S15P11A605-214-minio-audio-storage.md)에 기록되어 있다. S15P11A605-194의 ERD v1.2 FK JPA 이중 매핑 방식은 [제안 문서](./S15P11A605-194-jpa-foreign-key-mapping.md)에 기록되어 있다. 
+S15P11A605-186의 v1.4 스키마 결정은 [대체된 문서](./S15P11A605-186-v1.4-schema.md)에 남아 있고, 최신 v1.5 스키마와 개인 리포트 사용자 참조는 [제안 문서](./S15P11A605-189-v1.5-schema.md)에 기록되어 있다. AI-001 비동기 API와 in-memory job 처리의 운영 전환, WebRTC signaling 위치, 외부 음성 데이터 보관·동의 정책은 추가 논의 필요 사항이다.
 
-현재 S15P11A605-213의 GMS Whisper 사용 결정은 [제안 문서](./S15P11A605-213-gms-whisper-transcription.md)에 기록되어 있다. S15P11A605-194의 ERD v1.2 FK JPA 이중 매핑 방식은 [제안 문서](./S15P11A605-194-jpa-foreign-key-mapping.md)에 기록되어 있다. AI-001 비동기 API와 in-memory job 처리의 운영 전환, WebRTC signaling 위치, 외부 음성 데이터 보관·동의 정책은 추가 논의 필요 사항이다.
+S15P11A605-207의 LiveKit 자동 room 생성과 Backend 토큰 경계는 [제안 문서](./S15P11A605-207-livekit-token-boundary.md)에 기록되어 있고, S15P11A605-189의 교사 호출 실시간 알림은 [SSE 제안 문서](./S15P11A605-189-help-request-sse.md)에 기록되어 있다.

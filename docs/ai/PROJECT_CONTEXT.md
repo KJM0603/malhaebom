@@ -31,11 +31,12 @@
 - `backend`: 교사 그룹 생성·학생 초대코드 가입 API와 그룹 저장 계층
 - `backend`: BE-003 OAuth 연동 전 `X-Dummy-User-Id` 기반 사용자 식별과 Swagger 요청자 전환, 온보딩·그룹 API
 - `backend`: 카카오 Authorization Code 로그인, 신규 사용자 생성, 서비스 JWT·Refresh Token 발급·갱신·로그아웃 기반
+- `backend`: LiveKit 접속 토큰 생성 Service, 더미 인증 기반 개발용 토큰 API와 로컬 LiveKit Compose 설정
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
 - `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
 - `data/Dockerfile`: PostgreSQL 이미지에 초기 `schema.sql`을 포함하는 컨테이너 정의
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
-- `frontend`: React + TypeScript + Vite + styled-components 초기 골격. 실제 화면·도메인 컴포넌트는 아직 없다.
+- `frontend`: React + TypeScript + Vite + styled-components 기반 앱과 `/dev/livekit` 개발용 직접 연결 테스트 페이지
 
 ## 아직 구현되지 않은 기능
 
@@ -43,12 +44,16 @@
 - WebRTC 음성 수집·전송·signaling
 - durable 작업 큐와 실시간 STT pipeline
 - Backend의 실제 AI HTTP client와 durable 작업 처리
-- FE의 실제 WebRTC 음성·자막 연동
+- 운영 토론 화면의 WebRTC 음성·자막 연동
 - 운영용 User 회원가입·저장 흐름과 migration
 - 운영 환경에서는 카카오 로그인과 Bearer JWT를 사용하며, 개발·테스트 호환을 위해 `X-Dummy-User-Id`를 설정으로 유지한다.
 - AI 피드백과 성장 분석 로직
 
-현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_url`을 다운로드해 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
+현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_key`로 MinIO object를 읽어 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
+
+Backend에는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑해 LiveKit join JWT를 생성하는 Service와 `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`이 추가되었다. 첫 참가자의 유효한 토큰 접속으로 LiveKit room이 자동 생성되며, Frontend의 `/dev/livekit` 페이지가 토큰으로 연결·publish·subscribe를 테스트한다. 실제 토론 화면의 LiveKit 통합과 토론방 권한 검증은 아직 구현하지 않았다.
+
+Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> user -> utterance` 구조와 발언 메타데이터를 먼저 등록한다. STT 전사 성공 시 기존 발언의 `content`와 상태만 갱신하며, 이는 피드백 생성 전 단계의 process-local context다. 실제 평가·피드백 생성 로직과 영속 저장은 아직 구현 범위가 아니다.
 
 ## 명시적으로 제외하거나 아직 확인할 수 없는 범위
 
@@ -63,7 +68,7 @@
 
 ## 현재 개발 상태
 
-AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.1 기반 토론·리포트 Entity·Repository가 있다.
+AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.5 기반 토론·리포트 Entity·Repository가 있다.
 
 ## 주요 용어
 
@@ -76,7 +81,7 @@ AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사�
 ## 미정 또는 추가 논의 필요
 
 - 현재 브랜치의 실험 목표를 공통 제품 아키텍처에 반영할지 여부
-- WebRTC signaling과 미디어 수신을 AI 서버에 둘지 Backend에 둘지
+- LiveKit signaling과 미디어 수신은 LiveKit SFU가 담당하고, Backend는 토큰 서명만 담당한다.
 - GMS 외부 음성 데이터 보관·동의 정책
 - WebRTC signaling과 외부 네트워크 노출, HTTPS, STUN/TURN 구성
 - FE 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략 (아래 FE 기술 스택 참고)
@@ -99,12 +104,36 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 선생 역할은 5글자 교사 인증코드의 존재 여부, 만료 시각, 사용 한도를 검증한다.
 - 온보딩 상태 조회를 제공하고, 미완료 사용자의 일반 `/api/**` 접근을 차단한다.
 - BE-003 OAuth 연동 전까지 개발용 `X-Dummy-User-Id` 헤더로 사용자를 식별한다.
-- 개발용 더미 사용자는 `user_id=1` 교사와 `user_id=2` 학생이며, 새 DB에서는 온보딩 API로 역할을 설정한다. 교사코드는 `TCH01`이고 환경변수로 더미 기능을 비활성화할 수 있다.
+- 개발용 더미 데이터가 활성화되면 `user_id=1` 교사와 `user_id=2` 학생을 온보딩 완료 상태로 자동 생성한다. 교사코드는 `TCH01`이고 환경변수로 더미 기능과 더미 데이터 생성을 각각 비활성화할 수 있다.
 - `ROLE_ADMIN`은 온보딩 요청으로 선택할 수 없으며, 관리자 계정의 온보딩 상태 조회 응답에서만 `ADMIN`으로 표현한다.
 
-## ERD v1.2 JPA 모델 상태 (2026-07-28)
+## ERD 및 JPA 모델 상태 (2026-07-29)
 
-- `data/schema.sql`은 ERD v1.2의 16개 테이블 구조로 동기화되었다.
+- `data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷의 18개 테이블 구조를 기준으로 한다.
+- v1.5에서 `individual_report`의 학생 참조는 `debate_room_role_id` 대신 필수 `user_id`를 사용한다.
+- `final_report.debate_room_id`는 `debate_room` FK이자 공유 PK로 사용해 토론방당 최종 리포트가 최대 1개만 존재하도록 한다.
+- `debate_room`에는 중간·최종 준비시간 활성화 여부와 초 단위 설정 컬럼이 추가되었다.
 - Backend에는 기존 User·온보딩·그룹 모델과 함께 토론, AI 리포트, 알림, 도움 요청, 금칙어 JPA Entity·Repository 패키지가 추가되었다.
 - 모듈 간 참조는 기존 그룹 모델과 동일하게 FK 식별자 값을 저장하며, 실제 참조 무결성은 PostgreSQL FK로 보장한다.
 - ERD의 `banned.Field`는 이름·타입이 정해지지 않은 자리표시자이므로 구현에서 제외했다.
+
+## BE 그룹 조회·학생 관리 상태 (2026-07-29)
+
+- 교사는 자신이 소유한 관리 그룹 목록과 각 그룹의 학생 목록·학생 상세를 조회할 수 있다.
+- 학생은 자신이 가입한 참여 그룹 목록을 조회할 수 있다.
+- 그룹 학생 목록은 `keyword`로 학생 실명 부분 일치 필터를 지원한다.
+- 학생 목록은 `page=0`, `size=10`을 기본값으로 사용하며 이름 오름차순으로 조회한다.
+- 학생 목록과 상세에는 `individual_report` 기준 해당 그룹·학생의 최신 개인 평가 1건이 포함되며, 평가가 없으면 `recentEvaluation`은 `null`이다.
+- 최근 평가는 `individual_report → ai_report → debate_room`으로 그룹을 제한하고 `individual_report.user_id`로 학생을 제한한다.
+- 학생별 참여 토론 수와 최신 개인 리포트의 `P1`~`P4` 기준별 판정·숫자 점수를 함께 제공한다.
+
+## BE 학생 토론 이력·누적 평가·호출 기록 상태 (2026-07-29)
+
+- 학생은 자신의 마이페이지에서 최신 `user_ai_report` 기반 전체 평가와 참여 토론 이력을 최신순으로 조회할 수 있다.
+- 교사는 자신이 소유한 그룹의 학생에 한해 같은 상세 정보를 조회할 수 있으며, 교사용 조회에서는 지정한 그룹의 토론만 제공한다.
+- 토론별 학생 개인 평가는 `individual_report → ai_report_criterion`으로 조회하고, 평가가 없으면 `evaluation`은 `null`이다.
+- 토론 상세에서는 해당 학생의 `debate_room_role`에 연결된 `debate_transcript`를 발언 시각순으로 제공하고, 각 발언의 `transcript_ai_report`와 평가 기준 코드를 함께 제공한다.
+- 교사는 자신이 소유한 그룹의 `help_request_log`를 최신순·페이지 단위로 조회할 수 있다. 다른 교사의 그룹과 학생 사용자는 호출 기록을 조회할 수 없다.
+- 학생은 자신이 참여한 토론방에서 교사를 호출할 수 있다. 호출 대상은 토론방 소속 그룹의 `owner_user_id`로 결정하며 `help_request_log.handled_by_user_id`에 저장한다.
+- 호출 생성 시 대상 교사의 `HELP_REQUEST` 알림을 함께 저장한다. 교사는 알림 목록·미확인 개수 조회와 읽음 처리를 사용할 수 있고, 저장 커밋 후 SSE `help-request` 이벤트를 받는다.
+- 기존 S15P11A605-186 학생 목록·상세 계약은 변경하지 않고, 상세 마이페이지와 토론 상세를 별도 API로 제공한다.

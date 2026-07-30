@@ -5,7 +5,7 @@
 코드와 빌드 파일에서 확인되는 기술은 다음과 같다.
 
 - AI: Python, FastAPI, Uvicorn
-- Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper
+- Backend: Java 17, Spring Boot 4.0.7, Gradle Wrapper, LiveKit Server SDK
 - Backend 의존성: Spring Data JPA, validation, MVC, WebSocket, PostgreSQL JDBC, springdoc OpenAPI
 - FE: React 19, TypeScript, Vite 8, styled-components, oxlint, Prettier
 - 컨테이너: AI, Backend, FE Dockerfile과 개발용 Docker Compose
@@ -17,19 +17,23 @@
 
 ```mermaid
 flowchart LR
-    FE[FE React+Vite\n초기 골격, 화면 미구현]
+    FE[FE React+Vite\n/dev/livekit 개발 테스트 페이지]
     AI[AI FastAPI\nAI-001 jobs + GMS background transcription]
     GMS[SSAFY GMS\nWhisper API]
-    BE[Backend Spring Boot\n그룹 API + 초기 엔트리포인트]
+    BE[Backend Spring Boot\n그룹 API + LiveKit token service]
+    LK[LiveKit SFU\nlocal Docker service]
     DB[(PostgreSQL 개발 스키마 + Docker init)]
-    FE -. 미구현 .-> AI
-    FE -. 미구현 .-> BE
+    FE -. /api proxy·개발 테스트 .-> BE
     BE -->|전사 작업 접수·상태 조회| AI
     BE -->|그룹 저장·가입| DB
+    BE -->|개발용 join JWT signing| LK
+    FE -->|Room.connect + media publish/subscribe| LK
     AI -->|multipart audio + whisper-1| GMS
 ```
 
-현재 AI의 전사 흐름은 `Backend JSON request -> 202 job -> audio_url download -> GMS Whisper -> job result`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다.
+현재 AI의 전사 흐름은 `Backend JSON request -> 202 job -> MinIO audio_key read -> GMS Whisper -> job result`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다.
+
+Backend가 `POST /debate-contexts`로 토론·팀·사용자·발언 메타데이터를 먼저 등록하면 process-local `debate_context_store`가 이를 보관한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. STT 성공 시 기존 발언의 `content`와 `transcription_status`만 갱신하며, order·role·시간 정보는 사전 등록값을 유지한다. 팀 기준 T1~T4, 개인 기준 P1~P4는 컨텍스트 생성 시 기본 생성하고 평가 단계에서 채운다. 요청에 `user_id`가 있으면 이를 사용하고 없으면 AI-001 호환용 `speaker_id`를 사용한다.
 
 ## 주요 디렉터리
 
@@ -37,10 +41,11 @@ flowchart LR
 AI/
 ├── main.py
 ├── app/
-│   ├── api/health.py, jobs.py
+│   ├── api/health.py, jobs.py, debate_contexts.py
 │   ├── clients/audio_source.py, gms.py
 │   ├── core/config.py
 │   ├── services/jobs.py, transcription.py
+│   ├── stores/debate_context.py
 │   └── schemas/
 ├── requirements.txt
 ├── requirements-dev.txt
@@ -54,6 +59,7 @@ backend/
 ├── gradlew*
 └── src/
     ├── main/java/com/ssafy/MalhaeBom/MalhaeBomApplication.java
+    ├── main/java/com/ssafy/MalhaeBom/livekit/
     ├── main/resources/application.properties
     ├── main/java/com/ssafy/MalhaeBom/group/
     │   ├── controller/
@@ -88,12 +94,16 @@ docs/ai/
 - AI `app/main.py`: canonical FastAPI app, 공통 응답·오류 처리와 router 등록을 담당한다.
 - AI `main.py`: Uvicorn·Docker Compose 호환 진입점으로 `app.main.app`을 노출한다.
 - AI `app/api/jobs.py`: AI-001 전사·평가 작업 접수와 job 조회·재시도를 담당한다.
-- AI `app/clients/audio_source.py`: `audio_url`에서 제한된 크기의 오디오를 다운로드한다.
+- AI `app/clients/audio_source.py`: MinIO의 `audio_key` object를 제한된 크기로 읽는다.
 - AI `app/clients/gms.py`: GMS API 호출과 provider 응답을 내부 text 결과로 변환한다.
 - AI `app/services/transcription.py`: 오디오 검증과 GMS 전사 pipeline을 담당한다.
 - AI `app/services/jobs.py`: in-memory job 상태 전이와 background 전사 실행을 담당한다.
+- AI `app/api/debate_contexts.py`: 토론 컨텍스트 사전 생성·조회·상태 전이를 담당한다.
+- AI `app/stores/debate_context.py`: 토론 세션별 전사·리포트·feedback context를 process-local map으로 보관한다.
 - Backend `MalhaeBomApplication`: Spring Boot 애플리케이션 시작만 담당한다.
-- FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 `ThemeProvider`/`GlobalStyle` 적용만 담당한다. 실제 화면, 라우팅, API 연동은 구현되어 있지 않다.
+- Backend `livekit`: 토론방 ID 기반 LiveKit room 이름과 participant/spectator join JWT를 생성한다. 첫 참가자 접속에 의한 room 자동 생성만 사용하며 RoomService create/delete API는 호출하지 않는다. 개발용 Controller는 더미 인증 모드에서만 노출된다.
+- Backend `LiveKitDevController`: `X-Dummy-User-Id`와 요청의 토론방·참가자 유형으로 개발용 join token 응답을 만든다. 토론방 존재·권한 검증은 이 개발 범위에 포함하지 않는다.
+- FE `App.tsx`/`main.tsx`: React 앱 부트스트랩과 라우팅을 담당한다. `/dev/livekit`은 개발용 LiveKit token API 호출과 `livekit-client`의 연결·track 정리를 담당한다. 기존 `/rooms/:roomId/debate` 화면은 이번 범위에서 변경하지 않는다.
 - 공통 계층: `common/response`의 `ApiResponseBodyAdvice`가 Controller 성공 응답을 공통 형식으로 감싸고, `common/exception`이 공통 오류 코드와 전역 예외 처리를 담당한다. 이미 `ApiResponse`인 오류 응답과 Swagger/OpenAPI 응답은 Advice가 다시 감싸지 않는다.
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
 - 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
@@ -117,10 +127,35 @@ Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 
 
 - `POST /api/groups`: 교사 그룹 생성
 - `POST /api/groups/join`: 학생의 4자리 초대코드 가입
+- `GET /api/groups/managed`: 교사의 관리 그룹 목록 조회
+- `GET /api/groups/participating`: 학생의 참여 그룹 목록 조회
+- `GET /api/groups/{groupId}/students?keyword=&page=0&size=10`: 관리 그룹 학생 목록과 이름 필터, 페이징, 사용자별 최근 평가 요약 조회
+- `GET /api/groups/{groupId}/students/{studentId}`: 관리 그룹 학생 상세와 최근 평가 요약 조회
+- `GET /api/users/me/student-profile`: 학생 본인의 전체 평가와 참여 토론 이력 조회
+- `GET /api/users/me/debates/{debateRoomId}`: 학생 본인의 토론별 개인 평가·발언·발언 AI 리포트 조회
+- `GET /api/groups/{groupId}/students/{studentId}/profile`: 교사가 관리 학생의 전체 평가와 해당 그룹 토론 이력 조회
+- `GET /api/groups/{groupId}/students/{studentId}/debates/{debateRoomId}`: 교사가 관리 학생의 토론 상세 조회
+- `GET /api/groups/{groupId}/help-requests?page=0&size=10`: 교사가 관리 그룹의 학생 호출 기록을 최신순으로 조회
+- `POST /api/debate-rooms/{debateRoomId}/help-requests`: 참여 학생의 호출 기록과 그룹 관리자 알림 저장
+- `GET /api/notifications?page=0&size=20`: 현재 교사의 알림 목록 조회
+- `GET /api/notifications/unread-count`: 현재 교사의 읽지 않은 알림 개수 조회
+- `PATCH /api/notifications/{notificationId}/read`: 현재 교사 소유 알림 읽음 처리
+- `GET /api/notifications/stream`: 커밋 완료된 호출을 대상 교사에게 전달하는 SSE 연결
+
+S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의 `owner_user_id`인지 먼저 검증한다. 다른 교사의 그룹에는 `403`을 반환하며, 그룹에 속하지 않은 학생 상세에는 `404`를 반환한다. 학생 목록은 0부터 시작하는 페이지 번호와 기본 10명 크기를 사용하고 이름 오름차순으로 정렬한다. 페이지 크기는 1~100만 허용한다. 최근 평가 요약은 ERD v1.5에 따라 `individual_report → ai_report → debate_room`으로 그룹을 제한하고 `individual_report.user_id`로 학생을 제한한 뒤 생성 시각이 가장 최근인 1건을 사용한다. 목록의 참여 토론 수는 해당 그룹에서 학생에게 역할이 배정된 서로 다른 토론방 수로 계산한다. 최신 개인 리포트의 `ai_report_criterion`은 `criterionCode`, 원본 `speechScore`, 화면 표시용 숫자 `score`를 제공한다.
+
+개인 평가 기준은 `P1` 주장·근거, `P2` 상대 이해·대응, `P3` 역할·팀 기여, `P4` 명료·존중으로 해석한다. 화면 표시 점수는 `잘함=3`, `부분수행=2`, `개선필요=1`, `판단불가=0`으로 변환한다.
+
+S15P11A605-195의 학생 마이페이지는 최신 `user_ai_report` 1건과 `debate_room_role → debate_room` 참여 토론을 최신순으로 제공한다. 토론별 평가는 `individual_report → ai_report_criterion`, 발언 상세는 `debate_transcript → transcript_ai_report → ai_report_criterion` 경로를 사용한다. 학생 본인은 자신의 데이터만 조회하고, 교사는 소유 그룹의 그룹원과 해당 그룹 토론만 조회한다. `help_request_log` 조회도 토론방의 그룹이 요청 교사의 소유 그룹인지 검증하며 `created_at` 내림차순으로 페이지 처리한다.
+
+LiveKit은 로컬 Compose 서비스로 실행된다. Backend의 개발용 `POST /api/dev/livekit/token`은 `DUMMY_AUTH_ENABLED=true`에서만 등록되며, `LIVEKIT_URL`·토큰·room 이름·identity·TTL을 응답한다. API Key와 Secret은 Backend 환경변수로만 주입하고, Frontend는 응답 토큰으로 LiveKit에 직접 접속한다.
 
 AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 
 - `POST /internal/ai/v1/transcriptions`
+- `POST /internal/ai/v1/debate-contexts`
+- `GET /internal/ai/v1/debate-contexts/{debate_id}`
+- `PATCH /internal/ai/v1/debate-contexts/{debate_id}/status`
 - `POST /internal/ai/v1/evaluations`
 - `GET /internal/ai/v1/jobs/{jobId}`
 - `POST /internal/ai/v1/jobs/{jobId}/retry`
@@ -131,24 +166,24 @@ AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-전사 job은 presigned `audio_url`을 읽어 다음 GMS endpoint로 전달한다.
+전사 job은 MinIO bucket의 `audio_key` object를 읽어 다음 GMS endpoint로 전달한다.
 
 ```text
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·presigned URL·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
+GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·MinIO credential·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
 
 ## 변경 시 주의할 경계
 
 - AI의 FastAPI 엔트리포인트에 모델 추론과 무거운 작업을 무계획으로 직접 추가하지 않는다.
 - Backend 의존성만 보고 DB·인증·WebSocket 계약을 확정하지 않는다.
-- WebRTC·STT·FE를 추가할 때 Backend와 AI의 책임 및 signaling 위치를 먼저 결정한다. 현재 STT는 AI-001 비동기 작업 계약과 GMS background 전사로 구성된다.
+- WebRTC 미디어와 signaling은 LiveKit SFU가 담당하고, Backend는 LiveKit join token을 서명한다. 개발 테스트 페이지는 연결되지만 실제 토론 화면과 토론방 권한 검증은 별도 범위다.
 - 미성년자의 음성·STT·평가 데이터를 저장하거나 전송하는 경우 권한·보관·비식별화 정책을 먼저 확인한다.
 
 ## 현재 기술적 제약
 
-- FE는 초기 골격만 있고 실제 화면·라우팅·API 연동이 없다.
+- FE에는 `/dev/livekit` 개발 테스트 페이지와 Backend token API proxy가 있으나, `/rooms/:roomId/debate` 실제 토론 화면에는 아직 통합하지 않았다.
 - AI requirements에 Whisper와 WebRTC 의존성이 없다.
 - 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
 - Backend-AI API 계약은 AI-001 범위에서 정의되어 있으나 Backend의 실제 HTTP client 연동은 별도 확인이 필요하다.
@@ -164,12 +199,15 @@ flowchart LR
     BE[backend\nJava 17 + Spring Boot\n:8080]
     AI[ai\nFastAPI + Uvicorn\n:8000]
     DB[(postgres\nPostgreSQL 16\n:5432)]
+    LK[LiveKit SFU\n:7880/:7881/:7882]
 
     Browser --> FE
     Browser -. Swagger 헤더 사용자 식별·그룹 API .-> BE
     Browser -. Swagger·health 확인 .-> AI
     BE -->|postgres:5432| DB
-    AI -->|HTTPS audio download| ObjectStorage[Audio Object Storage]
+    BE -.->|token signing config| LK
+    Browser -.->|future ws://localhost:7880| LK
+    AI -->|MinIO object read| ObjectStorage[MinIO]
     AI -->|HTTPS multipart + whisper-1| GMS
 ```
 
@@ -189,15 +227,15 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 
 온보딩 완료 요청의 역할은 학생·교사만 허용한다. 관리자 역할은 운영 인증 또는 관리 경계에서 부여되는 값이므로 온보딩 요청 DTO에는 노출하지 않고, 상태 응답에서는 기존 관리자 계정을 표현할 수 있도록 `ADMIN`을 제공한다.
 
-## Backend ERD v1.2 도메인 구조 (2026-07-28)
+## Backend ERD 도메인 구조 (2026-07-29)
 
-`data/schema.sql`과 Backend JPA 모델은 `1.2v-snapshot.json`을 기준으로 다음 경계로 구성한다.
+`data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷을 기준으로 한다.
 
 - `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
-- `debate`: 토론방, 토론 역할 정의·배정, 토론 구간, 발언 기록
-- `report`: 토론 종합 리포트, 평가 기준, 발언별 AI 리포트, 사용자 AI 리포트
+- `debate`: 토론방, 토론 역할 정의·배정, 발언 기록
+- `report`: 공통 AI 리포트, 팀·개인·최종 리포트, 평가 기준, 발언별 AI 리포트, 사용자 AI 리포트
 - `notification`: 사용자 알림
 - `support`: 도움 요청 이력
 - `moderation`: 금칙어
 
-모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 `@ManyToOne` 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이며 JPA 메타데이터도 ERD v1.2와 동기화한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`를 참고한다.
+모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 유지한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`와 `docs/ai/decisions/S15P11A605-189-v1.5-schema.md`를 참고한다.

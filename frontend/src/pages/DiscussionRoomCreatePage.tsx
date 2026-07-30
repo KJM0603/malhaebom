@@ -6,6 +6,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { AVATARS } from '../constants/avatars';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 import type {
   CreateDiscussionRoomPayload,
   CustomDebateStep,
@@ -132,9 +133,10 @@ const NarrowMain = styled(Main)`
 
 const IntroText = styled.p`
   margin-bottom: ${({ theme }) => theme.spacing.xl};
-  color: ${({ theme }) => theme.colors.textMuted};
+  color: ${({ theme }) => theme.colors.text};
   text-align: center;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-size: ${({ theme }) => theme.fontSizes.lg};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
 `;
 
 const FormStack = styled.div`
@@ -143,15 +145,21 @@ const FormStack = styled.div`
   gap: ${({ theme }) => theme.spacing.lg};
 `;
 
+const BasicInfoField = styled.div`
+  label {
+    font-size: ${({ theme }) => theme.fontSizes.md};
+  }
+`;
+
 const Field = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.xs};
+  gap: ${({ theme }) => theme.spacing.md};
 `;
 
 const Label = styled.label`
-  color: #6b5d48;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.md};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
 `;
 
@@ -177,6 +185,7 @@ const TypeButton = styled.button<{ $active: boolean }>`
   background: ${({ theme }) => theme.colors.backwhite};
   color: ${({ theme }) => theme.colors.textMuted};
   font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: 14px;
   transition:
     background ${({ theme }) => theme.transitions.fast},
     border-color ${({ theme }) => theme.transitions.fast};
@@ -184,9 +193,9 @@ const TypeButton = styled.button<{ $active: boolean }>`
   ${({ $active, theme }) =>
     $active &&
     css`
+      border-width: 2px;
       border-color: ${theme.colors.primary};
-      background: ${theme.colors.primaryLight};
-      color: ${theme.colors.primaryPressed};
+      color: ${theme.colors.primary};
     `}
 `;
 
@@ -201,6 +210,7 @@ const FormatSummary = styled(Card)`
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
   background: ${({ theme }) => theme.colors.surface};
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
 `;
 
 const SummaryHeader = styled.div`
@@ -211,7 +221,8 @@ const SummaryHeader = styled.div`
 `;
 
 const SummaryTitle = styled.h2`
-  font-size: ${({ theme }) => theme.fontSizes.lg};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  color: ${({ theme }) => theme.colors.textMuted};
 `;
 
 const Highlight = styled.span`
@@ -222,7 +233,7 @@ const Chip = styled.span`
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.full};
   background: ${({ theme }) => theme.colors.backwhite};
-  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+  padding: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.md};
   color: ${({ theme }) => theme.colors.textMuted};
   font-size: ${({ theme }) => theme.fontSizes.xs};
 `;
@@ -241,7 +252,7 @@ const HintText = styled.p<{ $error?: boolean }>`
 const ActionRow = styled.div`
   display: flex;
   gap: ${({ theme }) => theme.spacing.sm};
-  margin-top: ${({ theme }) => theme.spacing['2xs']};
+  margin-top: ${({ theme }) => theme.spacing.md};
 `;
 
 const CountRow = styled.div`
@@ -261,8 +272,9 @@ const StepSectionHeader = styled.div`
 `;
 
 const StepSectionTitle = styled.h2`
-  font-size: ${({ theme }) => theme.fontSizes.sm};
-  color: #6b5d48;
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+  color: ${({ theme }) => theme.colors.text};
 `;
 
 const StepSectionNotice = styled.p<{ $error?: boolean }>`
@@ -271,6 +283,15 @@ const StepSectionNotice = styled.p<{ $error?: boolean }>`
   font-size: ${({ theme }) => theme.fontSizes.xs};
   line-height: ${({ theme }) => theme.lineHeights.base};
   text-align: right;
+`;
+
+const CountHintText = styled(HintText)`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
+const StepCountNotice = styled(StepSectionNotice)`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
 `;
 
 const Counter = styled.div`
@@ -291,7 +312,7 @@ const IconButton = styled.button`
   height: 30px;
   border-radius: ${({ theme }) => theme.radii.sm};
   background: #f3e7d0;
-  color: #6b5d48;
+  color: ${({ theme }) => theme.colors.text};
   font-size: ${({ theme }) => theme.fontSizes.lg};
 
   &:disabled {
@@ -304,7 +325,7 @@ const CountValue = styled.span`
   min-width: 50px;
   text-align: center;
   font-family: ${({ theme }) => theme.fonts.heading};
-  font-size: ${({ theme }) => theme.fontSizes.lg};
+  font-size: ${({ theme }) => theme.fontSizes.md};
 `;
 
 const StepList = styled.div`
@@ -336,7 +357,7 @@ const StepRowWrap = styled.div<{ $dropTarget: boolean }>`
 
 const StepRow = styled.div<{ $dragging: boolean; $dropTarget: boolean; $invalid: boolean }>`
   display: grid;
-  grid-template-columns: 30px 30px auto minmax(0, 1fr) 76px 18px 76px 18px 30px;
+  grid-template-columns: 30px 30px auto minmax(0, 1fr) 56px 18px 56px 18px 30px;
   align-items: center;
   gap: ${({ theme }) => theme.spacing.sm};
   border: 1px solid ${({ theme }) => theme.colors.borderMuted};
@@ -382,15 +403,20 @@ const StepRow = styled.div<{ $dragging: boolean; $dropTarget: boolean; $invalid:
   }
 `;
 
-const DragHandle = styled.button`
-  display: inline-flex;
-  align-items: center;
+const ROW_ITEM_HEIGHT = '40px';
+const SIDE_CONTROL_HEIGHT = '30px';
+
+const DragHandle = styled.span`
+  display: inline-grid;
+  grid-template-columns: repeat(2, 4px);
+  grid-template-rows: repeat(3, 4px);
+  align-content: center;
   justify-content: center;
+  gap: 3px;
   width: 24px;
-  height: 30px;
+  height: ${SIDE_CONTROL_HEIGHT};
   padding: 0;
   color: #c9b48f;
-  font-size: ${({ theme }) => theme.fontSizes.lg};
   cursor: grab;
 
   &:active {
@@ -398,12 +424,19 @@ const DragHandle = styled.button`
   }
 `;
 
+const DragDot = styled.span`
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+`;
+
 const StepNumber = styled.span`
   display: flex;
   align-items: center;
   justify-content: center;
   width: 26px;
-  height: 26px;
+  height: ${SIDE_CONTROL_HEIGHT};
   border-radius: ${({ theme }) => theme.radii.sm};
   background: #fff1e1;
   color: ${({ theme }) => theme.colors.primaryHover};
@@ -413,6 +446,7 @@ const StepNumber = styled.span`
 
 const SideGroup = styled.div`
   display: flex;
+  align-items: center;
   gap: ${({ theme }) => theme.spacing['2xs']};
 
   @media (max-width: 820px) {
@@ -421,26 +455,30 @@ const SideGroup = styled.div`
 `;
 
 const SideButton = styled.button<{ $active: boolean; $side: DebateStepSide }>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: ${SIDE_CONTROL_HEIGHT};
   border-radius: ${({ theme }) => theme.radii.sm};
   border: 1px solid
     ${({ $active, $side, theme }) => {
       if (!$active) return '#d9c8a8';
       if ($side === 'pro') return theme.colors.secondary;
       if ($side === 'both') return '#a9997f';
-      return theme.colors.primary;
+      return theme.colors.primaryHover;
     }};
   background: ${({ $active, $side, theme }) => {
     if (!$active) return '#fffdf7';
     if ($side === 'pro') return theme.colors.secondaryLight;
     if ($side === 'both') return '#f4ecd9';
-    return theme.colors.primaryLight;
+    return theme.colors.surface;
   }};
-  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};
+  padding: 0 ${({ theme }) => theme.spacing.sm};
   color: ${({ $active, $side, theme }) => {
     if (!$active) return theme.colors.textMuted;
     if ($side === 'pro') return theme.colors.secondaryPressed;
     if ($side === 'both') return '#7d6d55';
-    return theme.colors.primaryPressed;
+    return theme.colors.primaryHover;
   }};
   font-family: ${({ theme }) => theme.fonts.heading};
   font-size: ${({ theme }) => theme.fontSizes.xs};
@@ -449,9 +487,10 @@ const SideButton = styled.button<{ $active: boolean; $side: DebateStepSide }>`
 const StepInput = styled.input`
   width: 100%;
   min-width: 0;
+  height: ${ROW_ITEM_HEIGHT};
   border: 1.5px solid #eedfc2;
   border-radius: ${({ theme }) => theme.radii.sm};
-  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  padding: 0 ${({ theme }) => theme.spacing.md};
   background: ${({ theme }) => theme.colors.backwhite};
   color: ${({ theme }) => theme.colors.text};
   font-family: ${({ theme }) => theme.fonts.body};
@@ -472,7 +511,8 @@ const StepInput = styled.input`
 `;
 
 const TimeInput = styled(StepInput)`
-  text-align: center;
+  padding-right: ${({ theme }) => theme.spacing.sm};
+  text-align: right;
   appearance: textfield;
 
   &::-webkit-outer-spin-button,
@@ -495,11 +535,11 @@ const DeleteStepButton = styled.button`
   align-items: center;
   justify-content: center;
   width: 26px;
-  height: 26px;
+  height: ${SIDE_CONTROL_HEIGHT};
   border: 1px solid #f0d8c0;
   border-radius: ${({ theme }) => theme.radii.sm};
   background: ${({ theme }) => theme.colors.backwhite};
-  color: #d2603a;
+  color: ${({ theme }) => theme.colors.primaryHover};
 
   &:disabled {
     cursor: not-allowed;
@@ -521,8 +561,8 @@ const AddStepButton = styled.button`
 
 const PrepTitle = styled.h2`
   margin: ${({ theme }) => theme.spacing['2xl']} 0 ${({ theme }) => theme.spacing.md};
-  color: #6b5d48;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.md};
 `;
 
 const PrepStack = styled.div`
@@ -606,7 +646,7 @@ const CompleteSummary = styled.div`
   border-radius: ${({ theme }) => theme.radii.md};
   background: #fcf6ea;
   padding: ${({ theme }) => theme.spacing.lg};
-  color: #6b5d48;
+  color: ${({ theme }) => theme.colors.text};
   text-align: left;
   font-size: ${({ theme }) => theme.fontSizes.sm};
   line-height: ${({ theme }) => theme.lineHeights.loose};
@@ -687,10 +727,12 @@ const buildPayload = (
   };
 };
 
-const initialFormat = getFormat('kp');
+const initialFormat = getFormat('minsa');
 
 export function DiscussionRoomCreatePage() {
   const navigate = useNavigate();
+  const { user } = useCurrentUser();
+  const avatar = AVATARS.find((candidate) => candidate.id === user.avatarId) ?? AVATARS[0];
   const stepRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [view, setView] = useState<'basic' | 'settings' | 'complete'>('basic');
   const [basicInfo, setBasicInfo] = useState<DiscussionRoomBasicInfo>({
@@ -804,7 +846,7 @@ export function DiscussionRoomCreatePage() {
     });
   };
 
-  const handleStepDragStart = (event: DragEvent<HTMLButtonElement>, id: number) => {
+  const handleStepDragStart = (event: DragEvent<HTMLSpanElement>, id: number) => {
     setDraggingStepId(id);
     setDropTargetStepId(null);
     event.dataTransfer.effectAllowed = 'move';
@@ -893,44 +935,48 @@ export function DiscussionRoomCreatePage() {
     <Page>
       <AppHeader
         title={headerTitle}
-        role="teacher"
-        avatarSrc={AVATARS[0].icon}
-        avatarAlt={AVATARS[0].label}
-        notificationCount={3}
+        role={user.role}
+        avatarSrc={avatar.icon}
+        avatarAlt={avatar.label}
+        notificationCount={user.role === 'teacher' ? 3 : undefined}
       />
 
       {view === 'basic' && (
         <NarrowMain>
           <IntroText>우리 그룹 친구들과 함께 토론할 방을 만들어요</IntroText>
           <FormStack>
-            <Input
-              label="방 제목"
-              placeholder="예: 4반 1조"
-              value={basicInfo.title}
-              onChange={(event) =>
-                setBasicInfo((current) => ({ ...current, title: event.target.value }))
-              }
-              error={showErrors && basicInfo.title.trim().length === 0}
-              helperText={
-                showErrors && basicInfo.title.trim().length === 0
-                  ? '방 제목을 입력해 주세요.'
-                  : undefined
-              }
-            />
-            <Input
-              label="토론 주제(논제)"
-              placeholder="예: 교실에서 일회용품을 금지해야 한다"
-              value={basicInfo.topic}
-              onChange={(event) =>
-                setBasicInfo((current) => ({ ...current, topic: event.target.value }))
-              }
-              error={showErrors && basicInfo.topic.trim().length === 0}
-              helperText={
-                showErrors && basicInfo.topic.trim().length === 0
-                  ? '토론 주제를 입력해 주세요.'
-                  : undefined
-              }
-            />
+            <BasicInfoField>
+              <Input
+                label="방 제목"
+                placeholder="예: 4반 1조"
+                value={basicInfo.title}
+                onChange={(event) =>
+                  setBasicInfo((current) => ({ ...current, title: event.target.value }))
+                }
+                error={showErrors && basicInfo.title.trim().length === 0}
+                helperText={
+                  showErrors && basicInfo.title.trim().length === 0
+                    ? '방 제목을 입력해 주세요.'
+                    : undefined
+                }
+              />
+            </BasicInfoField>
+            <BasicInfoField>
+              <Input
+                label="토론 주제 (논제)"
+                placeholder="예: 교실에서 일회용품을 금지해야 한다"
+                value={basicInfo.topic}
+                onChange={(event) =>
+                  setBasicInfo((current) => ({ ...current, topic: event.target.value }))
+                }
+                error={showErrors && basicInfo.topic.trim().length === 0}
+                helperText={
+                  showErrors && basicInfo.topic.trim().length === 0
+                    ? '토론 주제를 입력해 주세요.'
+                    : undefined
+                }
+              />
+            </BasicInfoField>
             <Field>
               <Label>토론 유형</Label>
               <TypeGrid>
@@ -970,7 +1016,7 @@ export function DiscussionRoomCreatePage() {
                 메인으로
               </Button>
               <Button variant="primary" fullWidth onClick={goSettings}>
-                다음 →
+                다음
               </Button>
             </ActionRow>
           </FormStack>
@@ -1027,19 +1073,19 @@ export function DiscussionRoomCreatePage() {
                 +
               </IconButton>
             </Counter>
-            <HintText>2~8명 중 선택</HintText>
+            <CountHintText>2~8명 중 선택</CountHintText>
           </CountRow>
 
           <StepSectionHeader>
             <StepSectionTitle>발언 순서 · 시간</StepSectionTitle>
-            <HintText>
+            <CountHintText>
               총 {settings.steps.length}단계 · {formatSeconds(totalSeconds)}
-            </HintText>
-            <StepSectionNotice $error={invalidShortStepIds.length > 0}>
+            </CountHintText>
+            <StepCountNotice $error={invalidShortStepIds.length > 0}>
               {invalidShortStepIds.length > 0
                 ? '한 번 발언 할때에는 최소 20초 이상 발언해야 합니다'
                 : '1인당 발언 시간은 20초 이상 3분 미만으로 설정해주세요'}
-            </StepSectionNotice>
+            </StepCountNotice>
           </StepSectionHeader>
 
           <StepList>
@@ -1063,7 +1109,6 @@ export function DiscussionRoomCreatePage() {
                   onDrop={(event) => handleStepDrop(event, step.id)}
                 >
                   <DragHandle
-                    type="button"
                     title="드래그해서 순서 변경"
                     draggable
                     onDragStart={(event) => handleStepDragStart(event, step.id)}
@@ -1072,7 +1117,12 @@ export function DiscussionRoomCreatePage() {
                       setDropTargetStepId(null);
                     }}
                   >
-                    ⠿
+                    <DragDot />
+                    <DragDot />
+                    <DragDot />
+                    <DragDot />
+                    <DragDot />
+                    <DragDot />
                   </DragHandle>
                   <StepNumber>{index + 1}</StepNumber>
                   <SideGroup>
@@ -1132,7 +1182,7 @@ export function DiscussionRoomCreatePage() {
             + 순서 추가
           </AddStepButton>
 
-          <PrepTitle>⏱ 준비시간 설정</PrepTitle>
+          <PrepTitle>준비시간 설정</PrepTitle>
           <PrepStack>
             <PrepRow>
               <PrepBody>

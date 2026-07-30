@@ -40,8 +40,8 @@ const solidStyles = {
     color: ${({ theme }) => theme.colors.white};
   `,
   inProgress: css`
-    background: ${({ theme }) => theme.colors.accent};
-    color: ${({ theme }) => theme.colors.accentHover};
+    background: ${({ theme }) => theme.colors.primary};
+    color: ${({ theme }) => theme.colors.white};
   `,
   completed: css`
     background: ${({ theme }) => theme.colors.textSubtle};

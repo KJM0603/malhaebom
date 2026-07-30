@@ -20,6 +20,12 @@ GMS_MODEL=whisper-1
 GMS_TIMEOUT_SECONDS=60
 MAX_AUDIO_BYTES=26214400
 
+MINIO_ENDPOINT=minio:9000
+MINIO_ACCESS_KEY=minioadmin
+MINIO_SECRET_KEY=minioadmin-local
+MINIO_BUCKET=stt-audio
+MINIO_SECURE=false
+
 AI_APP_NAME=malhaebom-ai
 AI_ENVIRONMENT=local
 AI_VERSION=0.1.0
@@ -27,6 +33,20 @@ AI_API_PREFIX=/internal/ai/v1
 AI_REQUEST_TIMEOUT_SECONDS=30
 AI_BACKEND_BASE_URL=http://backend:8080
 ```
+
+Backend의 LiveKit 토큰 Service는 다음 환경변수를 사용한다. API Secret은 `.env`에만 기록한다.
+
+```text
+LIVEKIT_NODE_IP=127.0.0.1
+LIVEKIT_URL=ws://localhost:7880
+LIVEKIT_API_KEY=devkey
+LIVEKIT_API_SECRET=dev-secret-please-change-1234567890
+LIVEKIT_TOKEN_TTL_SECONDS=3600
+```
+
+개발용 LiveKit SFU는 `docker-compose.yaml`의 `livekit` 서비스로 실행된다. 첫 참가자가 유효한 join token으로 접속하면 `malhaebom-debate-{debateRoomId}` room이 자동 생성된다. 개발 테스트에서는 Backend의 `/api/dev/livekit/token`이 토큰을 발급하고 Frontend의 `/dev/livekit` 페이지가 해당 토큰으로 접속한다. 이 Controller는 `DUMMY_AUTH_ENABLED=true`일 때만 등록된다.
+
+같은 네트워크의 다른 컴퓨터에서 접속할 때는 `LIVEKIT_NODE_IP`를 LiveKit을 실행하는 호스트의 LAN IPv4로 설정한다. 예를 들어 호스트 주소가 `70.12.247.124`라면 `.env`에 `LIVEKIT_NODE_IP=70.12.247.124`를 설정한 뒤 LiveKit을 재생성해야 한다. 접속 URL은 `ws://70.12.247.124:7880`을 사용한다.
 
 ## AI 실행
 
@@ -52,7 +72,34 @@ GET http://localhost:8000/
 GET http://localhost:8000/health
 ```
 
-AI는 로컬 Whisper 모델을 실행하지 않고 `audio_url`의 오디오를 SSAFY GMS Whisper API로 전달한다. 요청은 `202`로 접수되고 job polling으로 결과를 확인한다.
+AI는 로컬 Whisper 모델을 실행하지 않고 `audio_key`로 MinIO object를 읽어 SSAFY GMS Whisper API로 전달한다. Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에서 들어오므로, 생성된 컨텍스트는 `IN_PROGRESS` 상태로 바로 시작한다. 이후 전사 요청은 `202`로 접수되고 job polling으로 결과를 확인한다.
+
+토론 컨텍스트 생성:
+
+```text
+POST http://localhost:8000/internal/ai/v1/debate-contexts
+Content-Type: application/json
+
+{
+  "debate_id":"D-001",
+  "topic":"학교 휴대폰 사용을 제한해야 한다",
+  "teams":[
+    {
+      "team_id":"AFF",
+      "stance":"AFF",
+      "users":[
+        {
+          "user_id":"AFF1",
+          "utterances":[
+            {"utterance_id":"U001","order":1,"role":"입론자"}
+          ]
+        }
+      ]
+    },
+    {"team_id":"NEG","stance":"NEG","users":[]}
+  ]
+}
+```
 
 전사 작업 접수:
 
@@ -63,12 +110,13 @@ curl.exe -X POST http://localhost:8000/internal/ai/v1/transcriptions `
     "debate_id":"D-001",
     "utterance_id":"U001",
     "speaker_id":"AFF1",
+    "user_id":"AFF1",
     "team_id":"AFF",
     "format":"modified_karl_popper_3v3",
     "stage":"opening",
     "role":"입론자",
     "sequence":1,
-    "audio_url":"https://storage.example.com/audio/U001.wav",
+    "audio_key":"samples/U001.wav",
     "language":"ko"
   }'
 ```
@@ -80,7 +128,30 @@ curl.exe http://localhost:8000/internal/ai/v1/jobs/{jobId}
 curl.exe -X POST http://localhost:8000/internal/ai/v1/jobs/{jobId}/retry
 ```
 
+토론 종료:
+
+```text
+PATCH http://localhost:8000/internal/ai/v1/debate-contexts/D-001/status
+Content-Type: application/json
+
+{"status":"ENDED"}
+```
+
 GMS key가 없거나 GMS·오디오 원본 요청이 실패하면 job이 `FAILED`가 된다. GMS key와 오디오 원문은 로그나 job 결과에 저장하지 않는다.
+
+전사가 성공하면 사전에 생성한 피드백용 전역 map의 해당 발언 `content`가 갱신된다. map은 `debate_id`를 최상위 key로 사용하고, `teams[team_id].users[user_id].utterances[utterance_id]`에서 발언을 조회한다. 기존 요청처럼 `user_id`가 없으면 `speaker_id`가 호환용 사용자 key로 사용된다.
+
+## MinIO 샘플 업로드
+
+MinIO는 Compose의 `minio` 서비스로 실행되며, 예시 음성은 `AI/testdata/audio/samples/`에 둔다. `minio-seed` 서비스는 Compose 시작 시 샘플을 `stt-audio/samples/` 아래에 업로드한다.
+
+수동 업로드:
+
+```powershell
+docker compose run --rm ai python scripts/seed_minio.py
+```
+
+MinIO API는 `http://localhost:9000`, Console은 `http://localhost:9001`에서 확인한다. 기본 개발 계정은 `.env`의 `MINIO_ACCESS_KEY`와 `MINIO_SECRET_KEY`로 설정하며 실제 비밀번호는 커밋하지 않는다.
 
 ## AI Docker 실행
 
@@ -111,6 +182,32 @@ npm run preview
 ```
 
 `npm install` 시 `prepare` 스크립트가 husky Git hook을 저장소 루트에 연결한다(`core.hooksPath`가 저장소 전체에 적용됨). Node 버전은 `frontend/.nvmrc`를 따른다.
+
+### LiveKit 직접 연결 테스트
+
+Compose로 `livekit`, `backend`, `frontend`를 실행한 뒤 브라우저에서 다음 페이지를 연다.
+
+```text
+http://localhost:5173/dev/livekit
+```
+
+페이지에서 토론방 ID와 더미 사용자 ID를 입력하고 `PARTICIPANT` 또는 `SPECTATOR`를 선택한 다음 접속한다. 이 개발용 LiveKit 경로는 온보딩 인터셉터를 적용하지 않으므로 별도 온보딩 없이 테스트할 수 있다. 같은 토론방 ID로 두 탭을 열고 사용자 ID를 다르게 입력하면 참여자 간 카메라·마이크 track을 확인할 수 있다. 관전자는 원격 track을 구독하지만 자신의 카메라·마이크를 publish하지 않는다.
+
+Frontend의 `/api` 요청은 Vite 개발 서버가 Backend로 proxy한다. 호스트에서 Frontend를 직접 실행할 때 기본 target은 `http://localhost:8080`이고, Compose에서는 `BACKEND_PROXY_TARGET=http://backend:8080`을 사용한다.
+
+개발용 토큰 API의 요청은 다음과 같다.
+
+```text
+POST http://localhost:8080/api/dev/livekit/token
+X-Dummy-User-Id: 1
+Content-Type: application/json
+
+{"debateRoomId":1,"participantType":"PARTICIPANT"}
+```
+
+응답의 `data.serverUrl`과 `data.token`은 페이지가 LiveKit `Room.connect()`에 사용한다. API Secret은 Backend에서만 사용하며 응답·로그·Frontend에 전달하지 않는다.
+
+다른 PC에서 접속할 때는 LiveKit을 실행하는 호스트의 LAN IPv4를 `.env`의 `LIVEKIT_NODE_IP`와 `LIVEKIT_URL=ws://호스트-LAN-IP:7880`에 설정하고 `livekit`과 `backend`를 재생성한다. 브라우저의 보안 컨텍스트, 방화벽, ICE/STUN/TURN 조건은 로컬망 환경에 따라 별도로 확인해야 한다.
 
 ## Backend 실행
 
@@ -236,7 +333,31 @@ GET http://localhost:8080/api-docs
 GET http://localhost:8080/swagger-ui.html
 ```
 
+S15P11A605-195 학생 이력·호출 기록 조회:
+
+```text
+GET /api/users/me/student-profile
+GET /api/users/me/debates/{debateRoomId}
+GET /api/groups/{groupId}/students/{studentId}/profile
+GET /api/groups/{groupId}/students/{studentId}/debates/{debateRoomId}
+GET /api/groups/{groupId}/help-requests?page=0&size=10
+```
+
+앞의 두 API는 학생만 자신의 데이터에 접근할 수 있다. 뒤의 세 API는 교사가 소유한 그룹 범위에서만 접근할 수 있으며, 그룹원이 아니거나 해당 그룹 토론이 아닌 학생 데이터는 조회할 수 없다. 호출 기록은 `created_at` 내림차순으로 반환한다.
+
 그룹 생성 응답의 `data.inviteCode`를 복사하고 Swagger `Authorize`의 `dummyUser` 값을 `2`로 바꿔 `/api/groups/join`을 호출한다. 헤더가 없으면 `401`, 역할이 맞지 않으면 `403`이 반환된다.
+
+S15P11A605-189 학생 호출·교사 알림:
+
+```text
+POST /api/debate-rooms/{debateRoomId}/help-requests
+GET /api/notifications?page=0&size=20
+GET /api/notifications/unread-count
+PATCH /api/notifications/{notificationId}/read
+GET /api/notifications/stream
+```
+
+호출 요청 본문은 `reason`과 선택적인 `etcText`를 사용한다. 호출 대상 교사는 토론방 소속 그룹의 관리자로 서버가 결정한다. SSE 연결은 `text/event-stream`으로 유지되며 호출 저장 트랜잭션 커밋 후 `help-request` 이벤트를 전달한다. 연결 중 놓친 이벤트는 알림 목록과 미확인 개수 API로 다시 조회한다.
 
 FE (저장소 루트에서 `cd frontend` 후 실행):
 
@@ -339,7 +460,7 @@ BE-003 OAuth 연동 전 개발용 온보딩 호출에는 다음 헤더를 사용
 X-Dummy-User-Id: 1
 ```
 
-개발용 더미 사용자는 `1`번 교사와 `2`번 학생이며, 교사 인증코드는 `TCH01`이다. 온보딩 API는 다음과 같다.
+개발용 더미 데이터가 활성화되면 `1`번 교사와 `2`번 학생은 각각 교사·학생 역할의 온보딩 완료 상태로 자동 생성되며, 교사 인증코드는 `TCH01`이다. 온보딩 API는 다음과 같다.
 
 ```text
 GET  /api/onboarding/status

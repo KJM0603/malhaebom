@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomRole;
-import com.ssafy.MalhaeBom.debate.domain.DebateSection;
 import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
 import com.ssafy.MalhaeBom.group.domain.GroupMember;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
@@ -15,6 +14,9 @@ import com.ssafy.MalhaeBom.report.domain.AiReport;
 import com.ssafy.MalhaeBom.report.domain.AiReportCriterion;
 import com.ssafy.MalhaeBom.report.domain.TranscriptAiReport;
 import com.ssafy.MalhaeBom.report.domain.UserAiReport;
+import com.ssafy.MalhaeBom.report.domain.IndividualReport;
+import com.ssafy.MalhaeBom.report.domain.TeamReport;
+import com.ssafy.MalhaeBom.report.domain.FinalReport;
 import com.ssafy.MalhaeBom.support.domain.HelpRequestLog;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -40,16 +42,25 @@ class JpaForeignKeyMappingTests {
                 "debateRoleDefinition",
                 "debate_role_definition_id",
                 "fk_debate_room_role_definition"),
-            fk(DebateSection.class, "debateRoom", "debate_room_id", "fk_debate_section_room"),
             fk(
                 DebateTranscript.class,
                 "debateRoomRole",
                 "debate_room_role_id",
                 "fk_debate_transcript_role"),
-            fk(DebateTranscript.class, "section", "section_id", "fk_debate_transcript_section"),
             fk(AiReport.class, "debateRoom", "debate_room_id", "fk_ai_report_room"),
-            fk(AiReport.class, "debateRoomRole", "debate_room_role_id", "fk_ai_report_role"),
+            fk(TeamReport.class, "report", "report_id", "fk_team_report_report"),
             fk(AiReportCriterion.class, "report", "report_id", "fk_ai_report_criterion_report"),
+            fk(
+                IndividualReport.class,
+                "report",
+                "report_id",
+                "fk_individual_report_report"),
+            fk(
+                IndividualReport.class,
+                "user",
+                "user_id",
+                "fk_individual_report_user"),
+            fk(FinalReport.class, "debateRoom", "debate_room_id", "fk_final_report_room"),
             fk(
                 TranscriptAiReport.class,
                 "transcript",
@@ -74,10 +85,14 @@ class JpaForeignKeyMappingTests {
                 "fk_help_request_log_handler"),
             fk(Notification.class, "recipient", "recipient_user_id", "fk_notifications_recipient"));
 
-    assertEquals(21, expected.size());
+    assertEquals(22, expected.size());
     for (ExpectedForeignKey relation : expected) {
       Field field = relation.entityType().getDeclaredField(relation.fieldName());
-      assertNotNull(field.getAnnotation(ManyToOne.class), relation.toString());
+      assertNotNull(
+          field.getAnnotation(ManyToOne.class) != null
+              ? field.getAnnotation(ManyToOne.class)
+              : field.getAnnotation(jakarta.persistence.OneToOne.class),
+          relation.toString());
 
       JoinColumn joinColumn = field.getAnnotation(JoinColumn.class);
       assertNotNull(joinColumn, relation.toString());

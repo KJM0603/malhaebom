@@ -30,6 +30,10 @@ public class ApiResponseBodyAdvice implements ResponseBodyAdvice<Object> {
       return body;
     }
 
+    if (MediaType.TEXT_EVENT_STREAM.includes(selectedContentType)) {
+      return body;
+    }
+
     return ApiResponse.success(body);
   }
 

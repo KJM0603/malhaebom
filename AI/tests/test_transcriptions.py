@@ -1,14 +1,16 @@
-"""GMS Whisper 내부 서비스와 background job 처리를 검증한다."""
+"""MinIO -> GMS Whisper 전사 pipeline 테스트."""
 
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 
 import httpx
 import pytest
+from minio.error import S3Error
 
-from app.clients.audio_source import AudioSourceClient, DownloadedAudio
+from app.clients.audio_source import DownloadedAudio, MinioAudioSourceClient
 from app.clients.gms import (
     GmsProviderError,
     GmsResponseError,
@@ -18,14 +20,19 @@ from app.clients.gms import (
 from app.core.config import Settings
 from app.errors import TranscriptionError
 from app.schemas.jobs import JobFailure, JobStatus, JobType
+from app.schemas.debate_context import (
+    DebateContextCreateRequest,
+    TeamContextCreateRequest,
+    UserContextCreateRequest,
+    UtteranceContextCreateRequest,
+)
 from app.schemas.transcription import TranscriptionRequest, TranscriptionResponse
 from app.services.jobs import job_store, process_transcription_job
 from app.services.transcription import TranscriptionService, validate_audio
+from app.stores.debate_context import debate_context_store
 
 
 def make_payload() -> TranscriptionRequest:
-    """외부 데이터 없이 사용할 합성 전사 요청을 만든다."""
-
     return TranscriptionRequest(
         debate_id="D-001",
         utterance_id="U001",
@@ -35,26 +42,82 @@ def make_payload() -> TranscriptionRequest:
         stage="opening",
         role="입론자",
         sequence=1,
-        audio_url="https://example.com/audio/sample.mp3",
+        audio_key="samples/sample.mp3",
         language="ko",
     )
 
 
+def create_context_for_payload(payload: TranscriptionRequest) -> None:
+    debate_context_store.create(
+        DebateContextCreateRequest(
+            debate_id=payload.debate_id,
+            topic="테스트 주제",
+            teams=[
+                TeamContextCreateRequest(
+                    team_id=payload.team_id,
+                    stance=payload.team_id,
+                    users=[
+                        UserContextCreateRequest(
+                            user_id=payload.resolved_user_id,
+                            utterances=[
+                                UtteranceContextCreateRequest(
+                                    utterance_id=payload.utterance_id,
+                                    order=payload.sequence,
+                                    role=payload.role,
+                                )
+                            ],
+                        )
+                    ],
+                ),
+                TeamContextCreateRequest(team_id="NEG", stance="NEG"),
+            ],
+        )
+    )
+
+
+class RecordingMinioResponse:
+    """MinIO SDK response의 bounded read와 close를 흉내 내는 mock."""
+
+    def __init__(self, content: bytes, content_type: str = "audio/mpeg") -> None:
+        self._stream = io.BytesIO(content)
+        self.headers = {"Content-Type": content_type}
+        self.closed = False
+        self.released = False
+
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size)
+
+    def close(self) -> None:
+        self.closed = True
+        self._stream.close()
+
+    def release_conn(self) -> None:
+        self.released = True
+
+
+class RecordingMinio:
+    def __init__(self, response: RecordingMinioResponse) -> None:
+        self.response = response
+        self.calls: list[tuple[str, str]] = []
+
+    def get_object(self, bucket: str, object_key: str) -> RecordingMinioResponse:
+        self.calls.append((bucket, object_key))
+        return self.response
+
+
 class RecordingSource:
-    """전사 서비스에 전달된 URL을 기록하는 오디오 source mock."""
+    """전사 서비스에 전달된 MinIO object key를 기록하는 source mock."""
 
     def __init__(self, audio: DownloadedAudio) -> None:
         self.audio = audio
-        self.urls: list[str] = []
+        self.keys: list[str] = []
 
-    async def download(self, source_url: str) -> DownloadedAudio:
-        self.urls.append(source_url)
+    async def download(self, object_key: str) -> DownloadedAudio:
+        self.keys.append(object_key)
         return self.audio
 
 
 class RecordingGmsClient:
-    """GMS 호출 인자를 기록하는 provider mock."""
-
     def __init__(self, text: str = "테스트 전사") -> None:
         self.text = text
         self.calls: list[dict[str, object]] = []
@@ -64,50 +127,89 @@ class RecordingGmsClient:
         return self.text
 
 
-def test_audio_source_downloads_stream_without_exposing_url() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            headers={"content-type": "audio/mpeg"},
-            content=b"audio-bytes",
-            request=request,
-        )
+def minio_settings(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "gms_key": "test-key",
+        "minio_access_key": "minio-user",
+        "minio_secret_key": "minio-secret",
+    }
+    values.update(overrides)
+    return Settings(**values)
 
-    source = AudioSourceClient(
-        Settings(gms_key="test-key"),
-        transport=httpx.MockTransport(handler),
-    )
 
-    audio = asyncio.run(source.download("https://example.com/sample.mp3?signature=secret"))
+def test_minio_source_reads_requested_object_and_releases_response() -> None:
+    response = RecordingMinioResponse(b"audio-bytes")
+    minio = RecordingMinio(response)
+    source = MinioAudioSourceClient(minio_settings(), client=minio)  # type: ignore[arg-type]
 
+    audio = asyncio.run(source.download("samples/sample.mp3"))
+
+    assert minio.calls == [("stt-audio", "samples/sample.mp3")]
     assert audio.filename == "sample.mp3"
     assert audio.content == b"audio-bytes"
     assert audio.content_type == "audio/mpeg"
+    assert response.closed is True
+    assert response.released is True
 
 
-def test_audio_source_rejects_content_larger_than_limit() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=b"1234", request=request)
+def test_minio_source_rejects_path_traversal() -> None:
+    source = MinioAudioSourceClient(minio_settings(), client=RecordingMinio(RecordingMinioResponse(b"audio")))  # type: ignore[arg-type]
 
-    source = AudioSourceClient(
-        Settings(gms_key="test-key", max_audio_bytes=3),
-        transport=httpx.MockTransport(handler),
+    with pytest.raises(TranscriptionError) as error:
+        asyncio.run(source.download("samples/../secret.wav"))
+
+    assert error.value.code == "INVALID_AUDIO_KEY"
+    assert error.value.status_code == 422
+
+
+def test_minio_source_rejects_content_larger_than_limit() -> None:
+    source = MinioAudioSourceClient(
+        minio_settings(max_audio_bytes=3),
+        client=RecordingMinio(RecordingMinioResponse(b"1234")),  # type: ignore[arg-type]
     )
 
     with pytest.raises(TranscriptionError) as error:
-        asyncio.run(source.download("https://example.com/sample.mp3"))
+        asyncio.run(source.download("samples/sample.mp3"))
 
     assert error.value.code == "AUDIO_TOO_LARGE"
     assert error.value.status_code == 413
 
 
-def test_transcription_service_passes_downloaded_audio_to_gms() -> None:
-    settings = Settings(gms_key="test-key")
+def test_minio_source_maps_missing_object_to_safe_error() -> None:
+    class MissingObject:
+        def get_object(self, _bucket: str, _object_key: str) -> None:
+            raise S3Error(None, "NoSuchKey", "missing", "object", "request", "host")
+
+    source = MinioAudioSourceClient(minio_settings(), client=MissingObject())  # type: ignore[arg-type]
+
+    with pytest.raises(TranscriptionError) as error:
+        asyncio.run(source.download("samples/missing.wav"))
+
+    assert error.value.code == "AUDIO_OBJECT_NOT_FOUND"
+    assert error.value.status_code == 404
+
+
+def test_minio_source_maps_timeout_to_safe_error() -> None:
+    class TimeoutObject:
+        def get_object(self, _bucket: str, _object_key: str) -> None:
+            raise TimeoutError
+
+    source = MinioAudioSourceClient(minio_settings(), client=TimeoutObject())  # type: ignore[arg-type]
+
+    with pytest.raises(TranscriptionError) as error:
+        asyncio.run(source.download("samples/sample.wav"))
+
+    assert error.value.code == "AUDIO_STORAGE_TIMEOUT"
+    assert error.value.status_code == 504
+
+
+def test_transcription_service_passes_audio_key_audio_to_gms() -> None:
+    settings = minio_settings()
     source = RecordingSource(
         DownloadedAudio("sample.mp3", b"audio-bytes", "audio/mpeg")
     )
     gms = RecordingGmsClient()
-    service = TranscriptionService(settings, source_client=source, gms_client=gms)
+    service = TranscriptionService(settings, source_client=source, gms_client=gms)  # type: ignore[arg-type]
 
     result = asyncio.run(service.transcribe(make_payload()))
 
@@ -116,7 +218,7 @@ def test_transcription_service_passes_downloaded_audio_to_gms() -> None:
         language="ko",
         model="whisper-1",
     )
-    assert source.urls == ["https://example.com/audio/sample.mp3"]
+    assert source.keys == ["samples/sample.mp3"]
     assert gms.calls == [
         {
             "filename": "sample.mp3",
@@ -127,22 +229,22 @@ def test_transcription_service_passes_downloaded_audio_to_gms() -> None:
     ]
 
 
-def test_missing_gms_key_does_not_download_or_call_provider() -> None:
+def test_missing_gms_key_does_not_read_minio_or_call_provider() -> None:
     source = RecordingSource(
         DownloadedAudio("sample.mp3", b"audio-bytes", "audio/mpeg")
     )
     gms = RecordingGmsClient()
     service = TranscriptionService(
         Settings(gms_key=None),
-        source_client=source,
-        gms_client=gms,
+        source_client=source,  # type: ignore[arg-type]
+        gms_client=gms,  # type: ignore[arg-type]
     )
 
     with pytest.raises(TranscriptionError) as error:
         asyncio.run(service.transcribe(make_payload()))
 
     assert error.value.code == "GMS_NOT_CONFIGURED"
-    assert source.urls == []
+    assert source.keys == []
     assert gms.calls == []
 
 
@@ -180,7 +282,7 @@ def test_gms_client_sends_expected_multipart_request() -> None:
         captured["body"] = request.read()
         return httpx.Response(200, json={"text": "GMS 결과"}, request=request)
 
-    settings = Settings(gms_key="test-key")
+    settings = minio_settings()
     provider = GmsTranscriptionClient(
         settings,
         transport=httpx.MockTransport(handler),
@@ -219,11 +321,11 @@ def test_gms_provider_errors_are_converted_to_safe_transcription_errors(
             raise provider_error
 
     service = TranscriptionService(
-        Settings(gms_key="test-key"),
+        minio_settings(),
         source_client=RecordingSource(
             DownloadedAudio("sample.mp3", b"audio", "audio/mpeg")
-        ),
-        gms_client=FailingGmsClient(),
+        ),  # type: ignore[arg-type]
+        gms_client=FailingGmsClient(),  # type: ignore[arg-type]
     )
 
     with pytest.raises(TranscriptionError) as error:
@@ -251,11 +353,11 @@ def test_gms_timeout_and_response_errors_are_mapped(
             raise provider_error
 
     service = TranscriptionService(
-        Settings(gms_key="test-key"),
+        minio_settings(),
         source_client=RecordingSource(
             DownloadedAudio("sample.mp3", b"audio", "audio/mpeg")
-        ),
-        gms_client=FailingGmsClient(),
+        ),  # type: ignore[arg-type]
+        gms_client=FailingGmsClient(),  # type: ignore[arg-type]
     )
 
     with pytest.raises(TranscriptionError) as error:
@@ -272,7 +374,7 @@ def test_gms_client_logs_status_without_secret_or_audio(
         return httpx.Response(401, json={"error": "unauthorized"}, request=request)
 
     provider = GmsTranscriptionClient(
-        Settings(gms_key="test-key"),
+        minio_settings(),
         transport=httpx.MockTransport(handler),
     )
     audio_content = b"private-audio-content"
@@ -295,7 +397,9 @@ def test_gms_client_logs_status_without_secret_or_audio(
 
 def test_background_job_completes_with_transcription_result() -> None:
     job_store.clear()
+    debate_context_store.clear()
     payload = make_payload()
+    create_context_for_payload(payload)
     job = job_store.create(
         job_type=JobType.TRANSCRIPTION,
         debate_id=payload.debate_id,
@@ -322,11 +426,19 @@ def test_background_job_completes_with_transcription_result() -> None:
         "language": "ko",
         "model": "whisper-1",
     }
+    context = debate_context_store.get("D-001")
+    assert context is not None
+    assert (
+        context.teams["AFF"].users["AFF1"].utterances["U001"].content
+        == "완료된 전사"
+    )
 
 
 def test_background_job_failure_is_safe_and_retryable() -> None:
     job_store.clear()
+    debate_context_store.clear()
     payload = make_payload()
+    create_context_for_payload(payload)
     job = job_store.create(
         job_type=JobType.TRANSCRIPTION,
         debate_id=payload.debate_id,
@@ -342,8 +454,7 @@ def test_background_job_failure_is_safe_and_retryable() -> None:
                 status_code=504,
             )
 
-    service = FailingService()
-    asyncio.run(process_transcription_job(job.job_id, service))
+    asyncio.run(process_transcription_job(job.job_id, FailingService()))
 
     failed = job_store.get(job.job_id)
     assert failed is not None

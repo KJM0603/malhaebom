@@ -12,6 +12,7 @@ from app.schemas.jobs import JobType
 from app.schemas.transcription import TranscriptionRequest
 from app.services.jobs import job_store, process_transcription_job
 from app.services.transcription import TranscriptionService
+from app.stores.debate_context import debate_context_store
 
 router = APIRouter()
 TranscriptionJobRunner = Callable[[UUID], Awaitable[None]]
@@ -52,6 +53,9 @@ async def request_transcription(
     runner: TranscriptionJobRunner = Depends(get_transcription_job_runner),
 ) -> SuccessResponse:
     """요청을 접수하고 GMS 전사를 background task로 시작한다."""
+
+    # 토론 생성 시 미리 등록된 발언만 전사할 수 있도록 접수 단계에서 확인한다.
+    debate_context_store.validate_transcription_target(payload)
 
     job = job_store.create(
         job_type=JobType.TRANSCRIPTION,
@@ -110,9 +114,22 @@ async def retry_job(
 ) -> SuccessResponse:
     """실패한 전사 작업을 다시 접수하고 background task를 등록한다."""
 
+    existing_job = job_store.get(job_id)
+    if existing_job is None:
+        raise HTTPException(status_code=404, detail="AI 작업을 찾을 수 없습니다.")
+
+    if existing_job.job_type == JobType.TRANSCRIPTION:
+        payload = job_store.get_transcription_request(job_id)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="전사 요청을 찾을 수 없습니다.")
+        debate_context_store.validate_transcription_target(payload)
+
     job = job_store.retry(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="AI 작업을 찾을 수 없습니다.")
     if job.job_type == JobType.TRANSCRIPTION:
+        payload = job_store.get_transcription_request(job_id)
+        if payload is not None:
+            debate_context_store.reset_transcription(payload)
         background_tasks.add_task(runner, job.job_id)
     return success(request, job)

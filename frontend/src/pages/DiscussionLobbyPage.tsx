@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -9,6 +10,7 @@ import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type TeamSide = 'pro' | 'con';
 type LobbyMode = 'participant' | 'spectator';
+type LobbyPhase = 'waiting' | 'countdown';
 
 interface LobbyParticipant {
   id: string;
@@ -37,12 +39,13 @@ interface ChatMessage {
 }
 
 const MOCK_PARTICIPANTS: LobbyParticipant[] = [
-  { id: 'u1', name: '최유나', avatarId: 'panda', status: 'waiting' },
   { id: 'u2', name: '김민준', avatarId: 'fox', status: 'ready' },
-  { id: 'u3', name: '이서연', avatarId: 'cat', status: 'waiting' },
+  { id: 'u3', name: '이서연', avatarId: 'cat', status: 'ready' },
   { id: 'u4', name: '박지호', avatarId: 'rabbit', status: 'ready' },
-  { id: 'u5', name: '정하윤', avatarId: 'dog', status: 'waiting' },
-  { id: 'u6', name: '문하람', avatarId: 'hamster', status: 'waiting' },
+  { id: 'u5', name: '정하윤', avatarId: 'dog', status: 'ready' },
+  { id: 'u6', name: '문하람', avatarId: 'hamster', status: 'ready' },
+  { id: 'u7', name: '강태오', avatarId: 'panda', status: 'ready' },
+  { id: 'u8', name: '서준우', avatarId: 'tiger', status: 'ready' },
 ];
 
 const MOCK_SPECTATORS: LobbyParticipant[] = [
@@ -61,7 +64,7 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
     title: '찬성 입론',
     description: '입장과 핵심 근거를 먼저 제시해요',
     seconds: 120,
-    assignedUserId: 'u2',
+    assignedUserId: 'u1',
   },
   {
     id: 'con-opening',
@@ -79,6 +82,7 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
     title: '찬성 반론',
     description: '반대 근거의 약한 부분을 짚어요',
     seconds: 90,
+    assignedUserId: 'u3',
   },
   {
     id: 'con-rebuttal',
@@ -87,6 +91,7 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
     title: '반대 반론',
     description: '찬성 근거를 반박하고 대안을 말해요',
     seconds: 90,
+    assignedUserId: 'u5',
   },
   {
     id: 'pro-final',
@@ -95,6 +100,7 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
     title: '찬성 2차 반론',
     description: '앞선 논박과 예외 쟁점을 검토해요',
     seconds: 120,
+    assignedUserId: 'u7',
   },
   {
     id: 'con-final',
@@ -103,6 +109,7 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
     title: '반대 2차 반론',
     description: '남은 쟁점과 전제를 다시 짚어요',
     seconds: 120,
+    assignedUserId: 'u6',
   },
   {
     id: 'pro-closing',
@@ -111,6 +118,7 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
     title: '찬성 최종 발언',
     description: '핵심 반론 답변과 최종 결론을 말해요',
     seconds: 120,
+    assignedUserId: 'u2',
   },
   {
     id: 'con-closing',
@@ -119,6 +127,7 @@ const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
     title: '반대 최종 발언',
     description: '마지막 반박과 결론을 전달해요',
     seconds: 120,
+    assignedUserId: 'u8',
   },
 ];
 
@@ -150,12 +159,29 @@ const MOCK_CHAT_MESSAGES: ChatMessage[] = [
 ];
 
 const MAX_CHAT_LENGTH = 120;
+const COUNTDOWN_SECONDS = 5;
+const MOCK_HOST_USER_ID = 'u1';
+const INAPPROPRIATE_CHAT_PATTERNS = [
+  '시발',
+  '씨발',
+  '병신',
+  '바보',
+  '멍청',
+  '꺼져',
+  '죽어',
+  '좆',
+  '뒤져',
+  '새끼',
+  '머저리',
+  '등신',
+];
 
 const ROOM_INFO = {
   title: '일회용품 금지 토론',
   topic: '교실에서 일회용품 사용을 금지해야 한다',
   formatName: '칼 포퍼 토론',
   participantLimit: 8,
+  hostUserId: MOCK_HOST_USER_ID,
 };
 
 const Page = styled.div`
@@ -721,17 +747,6 @@ const ChatMeta = styled.span`
   color: ${({ theme }) => theme.colors.textSubtle};
 `;
 
-const FilterBadge = styled.span`
-  display: inline-flex;
-  width: fit-content;
-  margin-top: ${({ theme }) => theme.spacing.xs};
-  border-radius: ${({ theme }) => theme.radii.sm};
-  padding: 3px 7px;
-  color: ${({ theme }) => theme.colors.accentHover};
-  background: ${({ theme }) => theme.colors.accentLight};
-  font-size: 11px;
-`;
-
 const ChatForm = styled.form`
   display: flex;
   align-items: stretch;
@@ -822,6 +837,132 @@ const ActionGroup = styled.div`
   }
 `;
 
+const CountdownOverlay = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: ${({ theme }) => theme.zIndex.overlay};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: ${({ theme }) => theme.spacing['3xl']};
+  background: rgba(32, 29, 23, 0.72);
+  backdrop-filter: blur(2px);
+`;
+
+const CountdownPanel = styled.div`
+  width: min(1040px, 100%);
+  min-height: min(760px, calc(100svh - 96px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing.lg};
+  border: 2px solid rgba(255, 197, 49, 0.42);
+  border-radius: 36px;
+  padding: ${({ theme }) => theme.spacing['4xl']} ${({ theme }) => theme.spacing['3xl']};
+  background: #2c281f;
+  box-shadow: 0 28px 64px rgba(15, 13, 10, 0.45);
+  text-align: center;
+
+  @media (max-width: 760px) {
+    min-height: calc(100svh - 48px);
+    padding: ${({ theme }) => theme.spacing['3xl']} ${({ theme }) => theme.spacing.lg};
+  }
+`;
+
+const CountdownEyebrow = styled.div`
+  border-radius: ${({ theme }) => theme.radii.full};
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.xl};
+  background: rgba(255, 197, 49, 0.16);
+  color: #ffe1a5;
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+`;
+
+const CountdownNumber = styled.div`
+  color: #ffcf4a;
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: 180px;
+  line-height: 1;
+  text-shadow: 0 18px 36px rgba(255, 197, 49, 0.16);
+
+  @media (max-width: 560px) {
+    font-size: 128px;
+  }
+`;
+
+const CountdownTitle = styled.h2`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.white};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes['3xl']};
+`;
+
+const CountdownDescription = styled.p`
+  max-width: 620px;
+  margin: 0;
+  color: #d8cfbf;
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
+const CountdownTeamGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: ${({ theme }) => theme.spacing.md};
+  width: min(560px, 100%);
+  margin-top: ${({ theme }) => theme.spacing.sm};
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const CountdownTeamCard = styled.div<{ $side: TeamSide }>`
+  min-height: 108px;
+  border: 2px solid
+    ${({ $side, theme }) => ($side === 'pro' ? theme.colors.secondary : theme.colors.accent)};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
+  background: ${({ $side }) =>
+    $side === 'pro' ? 'rgba(146, 190, 84, 0.12)' : 'rgba(255, 197, 49, 0.11)'};
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+const CountdownTeamTitle = styled.h2<{ $side: TeamSide }>`
+  margin: 0;
+  color: ${({ $side, theme }) => ($side === 'pro' ? theme.colors.secondary : theme.colors.accent)};
+  font-size: ${({ theme }) => theme.fontSizes.lg};
+`;
+
+const CountdownNameList = styled.ul`
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+`;
+
+const CountdownName = styled.li`
+  color: ${({ theme }) => theme.colors.white};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  white-space: nowrap;
+`;
+
+const CountdownCancelButton = styled(Button)`
+  min-width: 220px;
+  margin-top: ${({ theme }) => theme.spacing.md};
+  background: rgba(255, 255, 255, 0.08);
+  color: ${({ theme }) => theme.colors.white};
+`;
+
 function getAvatarSrc(avatarId: string) {
   return AVATARS.find((avatar) => avatar.id === avatarId)?.icon ?? AVATARS[0].icon;
 }
@@ -847,18 +988,50 @@ function sideEmoji(side: TeamSide) {
   return side === 'pro' ? '👍' : '👎';
 }
 
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function maskInappropriateChatText(text: string) {
+  let maskedText = text;
+  const matchedPatterns = new Set<string>();
+
+  INAPPROPRIATE_CHAT_PATTERNS.forEach((pattern) => {
+    const matcher = new RegExp(escapeRegExp(pattern), 'gi');
+
+    maskedText = maskedText.replace(matcher, (matched) => {
+      matchedPatterns.add(pattern);
+      return '*'.repeat(matched.length);
+    });
+  });
+
+  return {
+    text: maskedText,
+    filterResult: matchedPatterns.size > 0 ? 'masked' : 'clean',
+  } satisfies Pick<ChatMessage, 'text' | 'filterResult'>;
+}
+
 export function DiscussionLobbyPage() {
+  const navigate = useNavigate();
+  const { roomId = 'mock-room' } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
+  const deviceCheckComplete =
+    window.sessionStorage.getItem(`room:${roomId}:device-check`) === 'complete';
   const currentUserId = user.id;
   const [lobbyMode, setLobbyMode] = useState<LobbyMode>('participant');
+  const [lobbyPhase, setLobbyPhase] = useState<LobbyPhase>('waiting');
+  const [countdownRemaining, setCountdownRemaining] = useState(COUNTDOWN_SECONDS);
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
+  const [releasedRoleIds, setReleasedRoleIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(MOCK_CHAT_MESSAGES);
   const [chatText, setChatText] = useState('');
-  const [chatNotice, setChatNotice] = useState('필터 결과는 서버 응답이 연결되면 표시돼요.');
+  const [chatNotice, setChatNotice] = useState('');
   const [chatNoticeError, setChatNoticeError] = useState(false);
   const chatListRef = useRef<HTMLDivElement>(null);
   const isSpectating = lobbyMode === 'spectator';
+  const isHost = currentUserId === ROOM_INFO.hostUserId;
+  const countdownActive = lobbyPhase === 'countdown';
   const currentUserParticipant = useMemo<LobbyParticipant>(
     () => ({
       id: currentUserId,
@@ -892,8 +1065,13 @@ export function DiscussionLobbyPage() {
   }, [currentUserId, currentUserParticipant, lobbyMode]);
 
   const selectedSlots = useMemo(
-    () => MOCK_ROLE_SLOTS.filter((slot) => selectedRoleIds.includes(slot.id)),
-    [selectedRoleIds],
+    () =>
+      MOCK_ROLE_SLOTS.filter(
+        (slot) =>
+          selectedRoleIds.includes(slot.id) ||
+          (slot.assignedUserId === currentUserId && !releasedRoleIds.includes(slot.id)),
+      ),
+    [currentUserId, releasedRoleIds, selectedRoleIds],
   );
   const selectedSide = selectedSlots[0]?.side;
   const selectedTeamLabel = selectedSide ? sideLabel(selectedSide) : undefined;
@@ -901,28 +1079,74 @@ export function DiscussionLobbyPage() {
     selectedSlots.length > 0
       ? `${selectedTeamLabel} ${selectedSlots.map((slot) => slot.title).join(', ')} 선택됨`
       : '아직 선택한 역할이 없어요. 한 팀의 역할을 골라 주세요.';
-  const assignedCount =
-    MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId).length + selectedRoleIds.length;
+  const assignedCount = MOCK_ROLE_SLOTS.filter(
+    (slot) =>
+      selectedRoleIds.includes(slot.id) ||
+      (!!slot.assignedUserId && !releasedRoleIds.includes(slot.id)),
+  ).length;
   const footerSummary = isSpectating
     ? '관전 중입니다. 관전을 취소하면 토론 역할을 다시 선택할 수 있어요.'
-    : selectedSummary;
+    : isHost
+      ? `${selectedSummary} 방장은 모두 준비되면 토론을 시작할 수 있어요.`
+      : selectedSummary;
   const participantSeatFull =
     lobbyMode === 'spectator' && participants.length >= ROOM_INFO.participantLimit;
   const spectatorButtonDisabled =
-    (lobbyMode === 'participant' && selectedRoleIds.length > 0) ||
+    (lobbyMode === 'participant' && selectedSlots.length > 0) ||
     (lobbyMode === 'spectator' && participantSeatFull);
   const spectatorButtonHint =
-    lobbyMode === 'participant' && selectedRoleIds.length > 0
+    lobbyMode === 'participant' && selectedSlots.length > 0
       ? '역할 선택을 해제하면 관전할 수 있어요.'
       : lobbyMode === 'spectator' && participantSeatFull
         ? '참여자 정원이 가득 차서 돌아갈 수 없어요.'
         : undefined;
-  const readyButtonDisabled = isSpectating || selectedRoleIds.length === 0;
+  const readyButtonDisabled = isSpectating || selectedSlots.length === 0;
   const readyButtonHint = isSpectating
     ? '관전자는 준비할 수 없어요.'
-    : selectedRoleIds.length === 0
+    : selectedSlots.length === 0
       ? '역할을 먼저 선택해 주세요.'
       : undefined;
+  const readyTargetParticipants = participants.filter(
+    (participant) => participant.id !== ROOM_INFO.hostUserId,
+  );
+  const readyParticipantCount = readyTargetParticipants.filter(
+    (participant) => participant.status === 'ready',
+  ).length;
+  const allParticipantsReady =
+    readyTargetParticipants.length > 0 && readyParticipantCount === readyTargetParticipants.length;
+  const missingRoleSlotCount = MOCK_ROLE_SLOTS.filter(
+    (slot) =>
+      !selectedRoleIds.includes(slot.id) &&
+      (!slot.assignedUserId || releasedRoleIds.includes(slot.id)),
+  ).length;
+  const allRoleSlotsAssigned = missingRoleSlotCount === 0;
+  const assignedParticipantIds = new Set(
+    MOCK_ROLE_SLOTS.flatMap((slot) => {
+      if (selectedRoleIds.includes(slot.id)) {
+        return [currentUserId];
+      }
+
+      if (releasedRoleIds.includes(slot.id)) {
+        return [];
+      }
+
+      return slot.assignedUserId ? [slot.assignedUserId] : [];
+    }),
+  );
+  const unassignedParticipantCount = participants.filter(
+    (participant) => !assignedParticipantIds.has(participant.id),
+  ).length;
+  const allParticipantsAssigned = participants.length > 0 && unassignedParticipantCount === 0;
+  const startBlockedReason = !isHost
+    ? '방장만 토론을 시작할 수 있어요.'
+    : !allRoleSlotsAssigned
+      ? `아직 비어 있는 역할이 ${missingRoleSlotCount}개 있어요.`
+      : !allParticipantsAssigned
+        ? `아직 역할을 선택하지 않은 참여자가 ${unassignedParticipantCount}명 있어요.`
+        : !allParticipantsReady
+          ? `아직 준비하지 않은 참여자가 ${readyTargetParticipants.length - readyParticipantCount}명 있어요.`
+          : undefined;
+  const startButtonDisabled = countdownActive || !!startBlockedReason;
 
   const participantRoleByUserId = useMemo(() => {
     const map = new Map<string, DebateRoleSlot[]>();
@@ -930,7 +1154,9 @@ export function DiscussionLobbyPage() {
     MOCK_ROLE_SLOTS.forEach((slot) => {
       const assignedUserId = selectedRoleIds.includes(slot.id)
         ? currentUserId
-        : slot.assignedUserId;
+        : releasedRoleIds.includes(slot.id)
+          ? undefined
+          : slot.assignedUserId;
       if (!assignedUserId) {
         return;
       }
@@ -938,12 +1164,48 @@ export function DiscussionLobbyPage() {
     });
 
     return map;
-  }, [currentUserId, selectedRoleIds]);
+  }, [currentUserId, releasedRoleIds, selectedRoleIds]);
 
   const participantById = useMemo(
     () => new Map(participants.map((participant) => [participant.id, participant])),
     [participants],
   );
+  const countdownTeamMembers = useMemo(() => {
+    const teamMembers: Record<TeamSide, string[]> = {
+      pro: [],
+      con: [],
+    };
+    const seen = {
+      pro: new Set<string>(),
+      con: new Set<string>(),
+    } satisfies Record<TeamSide, Set<string>>;
+
+    MOCK_ROLE_SLOTS.forEach((slot) => {
+      const assignedUserId = selectedRoleIds.includes(slot.id)
+        ? currentUserId
+        : releasedRoleIds.includes(slot.id)
+          ? undefined
+          : slot.assignedUserId;
+
+      if (!assignedUserId || seen[slot.side].has(assignedUserId)) {
+        return;
+      }
+
+      const participant =
+        assignedUserId === currentUserId
+          ? currentUserParticipant
+          : participantById.get(assignedUserId);
+      if (!participant) {
+        return;
+      }
+
+      seen[slot.side].add(assignedUserId);
+      teamMembers[slot.side].push(participant.name);
+    });
+
+    return teamMembers;
+  }, [currentUserId, currentUserParticipant, participantById, releasedRoleIds, selectedRoleIds]);
+
   useEffect(() => {
     const list = chatListRef.current;
     if (!list) {
@@ -953,30 +1215,87 @@ export function DiscussionLobbyPage() {
     list.scrollTop = list.scrollHeight;
   }, [chatMessages]);
 
+  useEffect(() => {
+    if (!countdownActive) {
+      return;
+    }
+
+    const timerId = window.setInterval(() => {
+      setCountdownRemaining((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timerId);
+          navigate(`/rooms/${roomId}/debate`);
+          return 0;
+        }
+
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timerId);
+  }, [countdownActive, navigate, roomId]);
+
   const handleRoleClick = (slot: DebateRoleSlot) => {
     const occupiedByOther = !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
+    const assignedToMe = slot.assignedUserId === currentUserId;
+    const selectedByMe =
+      selectedRoleIds.includes(slot.id) || (assignedToMe && !releasedRoleIds.includes(slot.id));
     const lockedByOppositeTeam = !!selectedSide && selectedSide !== slot.side;
 
-    if (isSpectating || occupiedByOther || lockedByOppositeTeam) {
+    if (
+      countdownActive ||
+      isSpectating ||
+      occupiedByOther ||
+      (!selectedByMe && lockedByOppositeTeam)
+    ) {
       return;
     }
 
     setReady(false);
-    setSelectedRoleIds((prev) =>
-      prev.includes(slot.id) ? prev.filter((roleId) => roleId !== slot.id) : [...prev, slot.id],
-    );
+    setReleasedRoleIds((prev) => {
+      if (selectedByMe && assignedToMe) {
+        return prev.includes(slot.id) ? prev : [...prev, slot.id];
+      }
+
+      return prev.filter((roleId) => roleId !== slot.id);
+    });
+    setSelectedRoleIds((prev) => {
+      if (selectedByMe) {
+        return prev.filter((roleId) => roleId !== slot.id);
+      }
+
+      return [...prev, slot.id];
+    });
   };
 
   const resetRoles = () => {
+    if (countdownActive) {
+      return;
+    }
+
     setReady(false);
     setSelectedRoleIds([]);
+    setReleasedRoleIds(
+      MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId === currentUserId).map(
+        (slot) => slot.id,
+      ),
+    );
   };
 
   const toggleSpectatorMode = () => {
+    if (countdownActive) {
+      return;
+    }
+
     if (lobbyMode === 'participant') {
       setLobbyMode('spectator');
       setReady(false);
       setSelectedRoleIds([]);
+      setReleasedRoleIds(
+        MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId === currentUserId).map(
+          (slot) => slot.id,
+        ),
+      );
       return;
     }
 
@@ -986,6 +1305,7 @@ export function DiscussionLobbyPage() {
 
     setLobbyMode('participant');
     setReady(false);
+    setReleasedRoleIds([]);
   };
 
   const handleChatSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -998,19 +1318,38 @@ export function DiscussionLobbyPage() {
       return;
     }
 
+    const filteredChat = maskInappropriateChatText(nextText);
     const nextMessage: ChatMessage = {
       id: `local-${Date.now()}`,
       senderId: currentUserId,
       senderName: user.name,
-      text: nextText,
+      text: filteredChat.text,
       createdAt: new Date(),
-      filterResult: 'clean',
+      filterResult: filteredChat.filterResult,
     };
 
     setChatMessages((prev) => [...prev, nextMessage]);
     setChatText('');
-    setChatNotice('전송됐어요. 서버 연결 후에는 필터 결과가 함께 반영돼요.');
+    setChatNotice('');
     setChatNoticeError(false);
+  };
+
+  const handleStartCountdown = () => {
+    if (startButtonDisabled) {
+      return;
+    }
+
+    setCountdownRemaining(COUNTDOWN_SECONDS);
+    setLobbyPhase('countdown');
+  };
+
+  const handleCancelCountdown = () => {
+    if (!isHost) {
+      return;
+    }
+
+    setCountdownRemaining(COUNTDOWN_SECONDS);
+    setLobbyPhase('waiting');
   };
 
   const roleRows = [];
@@ -1042,7 +1381,7 @@ export function DiscussionLobbyPage() {
     <Page>
       <AppHeader
         title="토론 대기방"
-        role="student"
+        role={user.role}
         avatarSrc={getAvatarSrc(user.avatarId)}
         avatarAlt={user.name}
       />
@@ -1056,7 +1395,8 @@ export function DiscussionLobbyPage() {
             </RoomMeta>
           </RoomTitleGroup>
           <HeaderChips>
-            <StatusBadge status="waiting" tone="solid" />
+            <StatusBadge status={countdownActive ? 'inProgress' : 'waiting'} tone="solid" />
+            {isHost && <Chip $tone="orange">방장</Chip>}
             <Chip $tone="orange">
               {assignedCount}/{ROOM_INFO.participantLimit} 역할 선택
             </Chip>
@@ -1164,14 +1504,22 @@ export function DiscussionLobbyPage() {
             {roleRows.map((row) => (
               <RolePair key={row.map((slot) => slot.id).join('-')}>
                 {row.map((slot) => {
-                  const selected = selectedRoleIds.includes(slot.id);
-                  const assignedUserId = selected ? currentUserId : slot.assignedUserId;
+                  const assignedToMe = slot.assignedUserId === currentUserId;
+                  const releasedByMe = releasedRoleIds.includes(slot.id);
+                  const selected =
+                    selectedRoleIds.includes(slot.id) || (assignedToMe && !releasedByMe);
+                  const assignedUserId = selected
+                    ? currentUserId
+                    : releasedByMe
+                      ? undefined
+                      : slot.assignedUserId;
                   const assignee = assignedUserId ? participantById.get(assignedUserId) : undefined;
                   const assigneeLabel =
                     assignedUserId === currentUserId ? '나' : (assignee?.name ?? '');
                   const occupiedByOther =
                     !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
                   const disabled =
+                    countdownActive ||
                     isSpectating ||
                     occupiedByOther ||
                     (!!selectedSide && selectedSide !== slot.side);
@@ -1231,7 +1579,6 @@ export function DiscussionLobbyPage() {
                   <ChatMeta>{formatChatTime(message.createdAt)}</ChatMeta>
                 </ChatWho>
                 <ChatText>{message.text}</ChatText>
-                {message.filterResult === 'masked' && <FilterBadge>마스킹됨</FilterBadge>}
               </ChatBubble>
             ))}
           </ChatList>
@@ -1244,7 +1591,7 @@ export function DiscussionLobbyPage() {
               onChange={(event) => {
                 setChatText(event.target.value);
                 if (chatNoticeError) {
-                  setChatNotice('필터 결과는 서버 응답이 연결되면 표시돼요.');
+                  setChatNotice('');
                   setChatNoticeError(false);
                 }
               }}
@@ -1254,7 +1601,8 @@ export function DiscussionLobbyPage() {
             </Button>
           </ChatForm>
           <ChatNotice $error={chatNoticeError}>
-            {chatNotice} {chatText.length}/{MAX_CHAT_LENGTH}
+            {chatNotice && `${chatNotice} `}
+            {chatText.length}/{MAX_CHAT_LENGTH}
           </ChatNotice>
         </ChatPanel>
       </Main>
@@ -1262,32 +1610,86 @@ export function DiscussionLobbyPage() {
       <FooterBar>
         <FooterInner>
           <DeviceStatusGroup>
-            <Chip $tone="green">카메라 OK</Chip>
-            <Chip $tone="green">마이크 OK</Chip>
+            <Chip $tone={deviceCheckComplete ? 'green' : 'orange'}>
+              {deviceCheckComplete ? '장치 확인 완료' : '장치 확인 전'}
+            </Chip>
           </DeviceStatusGroup>
           <FooterStatus>
-            {footerSummary}
-            {!isSpectating && ready && selectedRoleIds.length > 0 && ' · 준비 완료 상태예요.'}
+            {countdownActive
+              ? '모든 참여자가 같은 시점에 토론 화면으로 이동하도록 카운트다운 중이에요.'
+              : footerSummary}
+            {!countdownActive &&
+              !isSpectating &&
+              !isHost &&
+              ready &&
+              selectedSlots.length > 0 &&
+              ' · 준비 완료 상태예요.'}
+            {!countdownActive &&
+              isHost &&
+              startBlockedReason &&
+              ` · 시작 조건: ${startBlockedReason}`}
           </FooterStatus>
           <ActionGroup>
-            {selectedRoleIds.length > 0 && (
+            {selectedSlots.length > 0 && !countdownActive && (
               <Button variant="outline" onClick={resetRoles}>
                 다시 선택하기
               </Button>
             )}
-            <LobbyActionButton
-              variant={ready ? 'primary' : 'secondary'}
-              $disabledShadow={ready ? 'primary' : 'secondary'}
-              disabled={readyButtonDisabled}
-              title={readyButtonHint}
-              onClick={() => setReady((prev) => !prev)}
-            >
-              {ready ? '준비 취소' : '준비 완료'}
-            </LobbyActionButton>
+            {!isHost && (
+              <LobbyActionButton
+                variant={ready ? 'primary' : 'secondary'}
+                $disabledShadow={ready ? 'primary' : 'secondary'}
+                disabled={countdownActive || readyButtonDisabled}
+                title={readyButtonHint}
+                onClick={() => setReady((prev) => !prev)}
+              >
+                {ready ? '준비 취소' : '준비 완료'}
+              </LobbyActionButton>
+            )}
+            {isHost && (
+              <LobbyActionButton
+                variant="primary"
+                $disabledShadow="primary"
+                disabled={startButtonDisabled}
+                title={startBlockedReason}
+                onClick={handleStartCountdown}
+              >
+                토론 시작
+              </LobbyActionButton>
+            )}
           </ActionGroup>
           {selectedRoleIds.length === 0}
         </FooterInner>
       </FooterBar>
+      {countdownActive && (
+        <CountdownOverlay role="status" aria-live="assertive">
+          <CountdownPanel>
+            <CountdownEyebrow>토론 시작까지</CountdownEyebrow>
+            <CountdownNumber>{countdownRemaining}</CountdownNumber>
+            <CountdownTitle>{ROOM_INFO.title}</CountdownTitle>
+            <CountdownDescription>
+              준비가 완료됐어요. 카운트다운이 끝나면 토론 화면으로 이동합니다.
+            </CountdownDescription>
+            <CountdownTeamGrid>
+              {(['pro', 'con'] as TeamSide[]).map((side) => (
+                <CountdownTeamCard key={side} $side={side}>
+                  <CountdownTeamTitle $side={side}>{sideLabel(side)}</CountdownTeamTitle>
+                  <CountdownNameList>
+                    {countdownTeamMembers[side].map((name) => (
+                      <CountdownName key={`${side}-${name}`}>{name}</CountdownName>
+                    ))}
+                  </CountdownNameList>
+                </CountdownTeamCard>
+              ))}
+            </CountdownTeamGrid>
+            {isHost && (
+              <CountdownCancelButton variant="outline" onClick={handleCancelCountdown}>
+                준비 해제 (시작 취소)
+              </CountdownCancelButton>
+            )}
+          </CountdownPanel>
+        </CountdownOverlay>
+      )}
     </Page>
   );
 }
