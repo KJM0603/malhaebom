@@ -984,7 +984,13 @@ export function DiscussionLobbyPage() {
       ),
     [currentUserId, releasedRoleIds, roleSlots, selectedRoleIds],
   );
-  const selectedSide = selectedSlots[0]?.side;
+  const currentParticipantTeam = waitingState?.participants.find(
+    (participant) => String(participant.userId) === currentUserId,
+  )?.team;
+  const selectedSide =
+    currentParticipantTeam === 'pro' || currentParticipantTeam === 'con'
+      ? currentParticipantTeam
+      : selectedSlots[0]?.side;
   const selectedTeamLabel = selectedSide ? sideLabel(selectedSide) : undefined;
   const selectedSummary =
     selectedSlots.length > 0
