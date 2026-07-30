@@ -15,6 +15,7 @@ import com.ssafy.MalhaeBom.debate.repository.DebateRoleDefinitionRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
+import com.ssafy.MalhaeBom.livekit.exception.LiveKitControlException;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
 import java.time.Instant;
@@ -43,6 +44,7 @@ public class DebateStartService {
     private final DebateTranscriptRepository debateTranscriptRepository;
     private final DebateStateMachine debateStateMachine;
     private final DebateRoomStatePublisher statePublisher;
+    private final DebateControlExecutor controlExecutor;
 
     @Transactional
     public WaitingRoomStateRes start(Long debateRoomId) {
@@ -106,6 +108,11 @@ public class DebateStartService {
             debateStateMachine.speakerIds(session, firstStageOrder),
             INITIAL_PREPARATION_SECONDS,
             now.toEpochMilli());
+        try {
+            controlExecutor.applyOrThrow(session, sessionBeforeStart(session));
+        } catch (LiveKitControlException exception) {
+            throw new BusinessException(ErrorCode.DEBATE_MEDIA_CONTROL_FAILED);
+        }
         session.advanceStateVersion();
         persistSession(session);
 
@@ -145,6 +152,29 @@ public class DebateStartService {
     private void persistSession(DebateRoomSession session) {
         debateRoomSessionRepository.deleteById(session.getDebateRoomId());
         debateRoomSessionRepository.save(session);
+    }
+
+    private DebateRoomSession sessionBeforeStart(DebateRoomSession session) {
+        return DebateRoomSession.builder()
+            .debateRoomId(session.getDebateRoomId())
+            .hostUserId(session.getHostUserId())
+            .debateType(session.getDebateType())
+            .participantCount(session.getParticipantCount())
+            .prepBetweenEnabled(session.isPrepBetweenEnabled())
+            .prepBetweenSeconds(session.getPrepBetweenSeconds())
+            .prepFinalEnabled(session.isPrepFinalEnabled())
+            .prepFinalSeconds(session.getPrepFinalSeconds())
+            .status(DebateRoomSession.STATUS_WAITING)
+            .stateVersion(session.getStateVersion())
+            .currentStageOrder(null)
+            .currentSpeakerIds(new java.util.ArrayList<>())
+            .remainingStageTimeSeconds(null)
+            .stageElapsedSeconds(null)
+            .stageEndsAtEpochMillis(null)
+            .steps(session.getSteps())
+            .roleAssignments(session.getRoleAssignments())
+            .members(session.getMembers())
+            .build();
     }
 
     private DebateRoom findRoom(Long debateRoomId) {

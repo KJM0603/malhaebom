@@ -51,6 +51,19 @@ class LiveKitTokenServiceTests {
   }
 
   @Test
+  void supportsExplicitPublishRestrictionForLowLevelTokenCreation() throws Exception {
+    LiveKitTokenService service = service(API_KEY, API_SECRET, 3600);
+
+    String token = service.createJoinToken(12L, 34L, ParticipantType.PARTICIPANT, false);
+    Map<String, Object> videoGrant = videoGrant(token);
+
+    assertThat(videoGrant)
+        .containsEntry("canPublish", false)
+        .containsEntry("canSubscribe", true)
+        .containsEntry("canPublishData", false);
+  }
+
+  @Test
   void rejectsMissingLiveKitCredentials() {
     LiveKitTokenService service = service("", "", 3600);
 

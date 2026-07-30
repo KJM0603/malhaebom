@@ -1,0 +1,108 @@
+package com.ssafy.MalhaeBom.livekit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
+import java.util.List;
+import java.util.Set;
+import livekit.LivekitModels;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+class LiveKitControlServiceTests {
+
+  private final LiveKitTokenService tokenService = Mockito.mock(LiveKitTokenService.class);
+  private final LiveKitRoomAdminClient roomAdminClient = Mockito.mock(LiveKitRoomAdminClient.class);
+  private final LiveKitTrackRegistryService trackRegistryService =
+      Mockito.mock(LiveKitTrackRegistryService.class);
+  private LiveKitControlService service;
+
+  @BeforeEach
+  void setUp() {
+    service = new LiveKitControlService(tokenService, roomAdminClient, trackRegistryService);
+    when(tokenService.roomName(10L)).thenReturn("room-10");
+    when(tokenService.identity(1L)).thenReturn("user-1");
+    when(tokenService.identity(2L)).thenReturn("user-2");
+    when(tokenService.identity(3L)).thenReturn("user-3");
+    when(roomAdminClient.mutePublishedTrack(any(), any(), any(), any(Boolean.class)))
+        .thenReturn(true);
+  }
+
+  @Test
+  void unmutesAllSpeakersAndMutesTheRestWithoutChangingPublishPermission() {
+    LivekitModels.ParticipantInfo user1 = participant("user-1");
+    LivekitModels.ParticipantInfo user2 = participant("user-2");
+    LivekitModels.ParticipantInfo user3 = participant("user-3");
+    when(roomAdminClient.listParticipants("room-10"))
+        .thenReturn(List.of(user1, user2, user3));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, "audio-1", "video-1"));
+    when(trackRegistryService.mergeVisibleTracks(10L, 2L, user2))
+        .thenReturn(registry(2L, "audio-2", "video-2"));
+    when(trackRegistryService.mergeVisibleTracks(10L, 3L, user3))
+        .thenReturn(registry(3L, "audio-3", "video-3"));
+
+    Set<Long> failed = service.apply(session(List.of(1L, 3L), DebateRoomSession.STATUS_IN_PROGRESS),
+        Set.of(1L, 2L, 3L));
+
+    assertThat(failed).isEmpty();
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", false);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", false);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-2", "audio-2", true);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-2", "video-2", true);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-3", "audio-3", false);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-3", "video-3", false);
+  }
+
+  @Test
+  void keepsParticipantInFailedListWhenRequiredTrackIsMissing() {
+    LivekitModels.ParticipantInfo user1 = participant("user-1");
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of(user1));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, "audio-1", null));
+
+    Set<Long> failed = service.apply(session(List.of(1L), DebateRoomSession.STATUS_IN_PROGRESS), Set.of(1L));
+
+    assertThat(failed).containsExactly(1L);
+    verify(roomAdminClient, never()).mutePublishedTrack(any(), any(), any(), any(Boolean.class));
+  }
+
+  @Test
+  void deletesTrackRegistryAfterSuccessfulFinish() {
+    LivekitModels.ParticipantInfo user1 = participant("user-1");
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of(user1));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, "audio-1", "video-1"));
+
+    Set<Long> failed = service.apply(session(List.of(), DebateRoomSession.STATUS_FINISHED), Set.of(1L));
+
+    assertThat(failed).isEmpty();
+    verify(trackRegistryService).delete(10L, 1L);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", true);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", true);
+  }
+
+  private LivekitModels.ParticipantInfo participant(String identity) {
+    LivekitModels.ParticipantInfo participant = Mockito.mock(LivekitModels.ParticipantInfo.class);
+    when(participant.getIdentity()).thenReturn(identity);
+    when(participant.getSid()).thenReturn("sid-" + identity);
+    return participant;
+  }
+
+  private LiveKitTrackRegistry registry(Long userId, String audioSid, String videoSid) {
+    return LiveKitTrackRegistry.of(10L, userId, "sid-user-" + userId, audioSid, videoSid, 1L);
+  }
+
+  private DebateRoomSession session(List<Long> speakerIds, String status) {
+    return DebateRoomSession.builder()
+        .debateRoomId(10L)
+        .status(status)
+        .currentSpeakerIds(speakerIds)
+        .build();
+  }
+}

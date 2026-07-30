@@ -51,6 +51,12 @@ public class WaitingRoomStateRes {
     @Schema(description = "현재 단계 종료 예정 시각")
     private Instant stageEndsAt;
 
+    @Schema(description = "팀별 전체 발언 시간(초). 같은 stage는 그룹 전체 제한시간이므로 한 번만 합산")
+    private Map<String, Integer> teamTotalTimeSeconds;
+
+    @Schema(description = "서버가 계산한 팀별 남은 발언 시간(초). key는 slot의 side")
+    private Map<String, Integer> remainingTeamTimeSeconds;
+
     @Schema(description = "참여자 목록")
     private List<Participant> participants;
 
@@ -107,6 +113,7 @@ public class WaitingRoomStateRes {
                             .stepOrder(slot.getStepOrder())
                             .side(slot.getSide())
                             .roleLabel(slot.getRoleLabel())
+                            .speechSeconds(session.speechSecondsFor(slot))
                             .occupantUserId(slot.getUserId())
                             .occupantName(
                                 slot.getUserId() == null ? null : nameByUser.get(slot.getUserId()))
@@ -125,6 +132,8 @@ public class WaitingRoomStateRes {
             .remainingStageTimeSeconds(session.getRemainingStageTimeSeconds())
             .stageElapsedSeconds(session.getStageElapsedSeconds())
             .stageEndsAt(toInstant(session.getStageEndsAtEpochMillis()))
+            .teamTotalTimeSeconds(session.teamTotalTimeSeconds())
+            .remainingTeamTimeSeconds(session.remainingTeamTimeSeconds(Instant.now().toEpochMilli()))
             .participants(participants)
             .spectators(spectators)
             .slots(slots)
@@ -163,6 +172,8 @@ public class WaitingRoomStateRes {
         private int stepOrder;
         private String side;
         private String roleLabel;
+        @Schema(description = "해당 슬롯의 발언 제한 시간(초)")
+        private int speechSeconds;
         private Long occupantUserId;
         private String occupantName;
     }

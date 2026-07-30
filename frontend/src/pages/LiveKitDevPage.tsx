@@ -13,6 +13,15 @@ interface RemoteTrackEntry {
   id: string;
   identity: string;
   track: RemoteTrack;
+  muted: boolean;
+  kind: string;
+  sid: string;
+}
+
+interface EventLogEntry {
+  id: string;
+  occurredAt: string;
+  message: string;
 }
 
 const Page = styled.div`
@@ -131,6 +140,18 @@ const TrackLabel = styled.p`
   font-size: ${({ theme }) => theme.fontSizes.xs};
 `;
 
+const TrackBadge = styled.span<{ $muted: boolean }>`
+  display: inline-block;
+  margin-left: ${({ theme }) => theme.spacing.xs};
+  padding: 2px 6px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ $muted }) => ($muted ? '#7a3f2d' : '#2e704b')};
+  color: ${({ theme }) => theme.colors.white};
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  letter-spacing: 0.04em;
+`;
+
 const TrackContainer = styled.div`
   min-height: 140px;
 
@@ -145,6 +166,54 @@ const TrackContainer = styled.div`
     width: 100%;
     margin: 48px 0;
   }
+`;
+
+const EventPanel = styled.div`
+  margin-top: ${({ theme }) => theme.spacing.lg};
+  padding: ${({ theme }) => theme.spacing.md};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ theme }) => theme.colors.backwhite};
+`;
+
+const TrackStateList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xs};
+`;
+
+const EventPanelTitle = styled.h3`
+  margin: 0 0 ${({ theme }) => theme.spacing.sm};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+`;
+
+const EventList = styled.div`
+  display: flex;
+  max-height: 180px;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xs};
+  overflow-y: auto;
+`;
+
+const EventRow = styled.div`
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: ${({ theme }) => theme.spacing.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
+const EventTime = styled.span`
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-variant-numeric: tabular-nums;
+`;
+
+const EmptyState = styled.p`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
 `;
 
 function TrackView({ track }: { track: LocalTrack | RemoteTrack }) {
@@ -180,8 +249,57 @@ export function LiveKitDevPage() {
   const [roomName, setRoomName] = useState('');
   const [localTracks, setLocalTracks] = useState<LocalTrack[]>([]);
   const [remoteTracks, setRemoteTracks] = useState<RemoteTrackEntry[]>([]);
+  const [eventLogs, setEventLogs] = useState<EventLogEntry[]>([]);
+  const [, setLocalTrackRevision] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const roomRef = useRef<Room | null>(null);
+
+  const appendEventLog = (message: string) => {
+    const now = new Date();
+    setEventLogs((previous) =>
+      [
+        {
+          id: `${now.getTime()}-${message}`,
+          occurredAt: now.toLocaleTimeString(),
+          message,
+        },
+        ...previous,
+      ].slice(0, 100),
+    );
+  };
+
+  const upsertRemoteTrack = (
+    track: RemoteTrack,
+    publication: { trackSid: string; isMuted: boolean },
+    participant: RemoteParticipant,
+  ) => {
+    const trackId = `${participant.identity}-${publication.trackSid}`;
+    setRemoteTracks((previous) => {
+      const nextEntry: RemoteTrackEntry = {
+        id: trackId,
+        identity: participant.identity,
+        track,
+        muted: publication.isMuted,
+        kind: track.kind,
+        sid: publication.trackSid,
+      };
+      const existingIndex = previous.findIndex((entry) => entry.id === trackId);
+      if (existingIndex === -1) {
+        return [...previous, nextEntry];
+      }
+      const next = [...previous];
+      next[existingIndex] = nextEntry;
+      return next;
+    });
+  };
+
+  const updateRemoteTrackMute = (identity: string, trackSid: string, muted: boolean) => {
+    setRemoteTracks((previous) =>
+      previous.map((entry) =>
+        entry.id === `${identity}-${trackSid}` ? { ...entry, muted } : entry,
+      ),
+    );
+  };
 
   const disconnectRoom = async () => {
     const room = roomRef.current;
@@ -191,6 +309,8 @@ export function LiveKitDevPage() {
     }
     setLocalTracks([]);
     setRemoteTracks([]);
+    setEventLogs([]);
+    setLocalTrackRevision(0);
     setRoomName('');
     setStatus('disconnected');
   };
@@ -218,6 +338,7 @@ export function LiveKitDevPage() {
     }
 
     setErrorMessage('');
+    setEventLogs([]);
     setStatus('connecting');
 
     try {
@@ -226,31 +347,100 @@ export function LiveKitDevPage() {
       const room = new Room({ adaptiveStream: true, dynacast: true });
       roomRef.current = room;
 
-      room.on(RoomEvent.Connected, () => setStatus('connected'));
+      room.on(RoomEvent.Connected, () => {
+        setStatus('connected');
+        appendEventLog(`CONNECTED room=${tokenData.roomName}`);
+      });
       room.on(RoomEvent.Disconnected, () => {
         setStatus('disconnected');
         setLocalTracks([]);
         setRemoteTracks([]);
+        setLocalTrackRevision((revision) => revision + 1);
+        appendEventLog('DISCONNECTED');
+      });
+      room.on(RoomEvent.Reconnecting, () => appendEventLog('RECONNECTING'));
+      room.on(RoomEvent.Reconnected, () => appendEventLog('RECONNECTED'));
+      room.on(RoomEvent.ParticipantConnected, (participant) => {
+        appendEventLog(`PARTICIPANT_CONNECTED ${participant.identity}`);
+      });
+      room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+        setRemoteTracks((previous) =>
+          previous.filter((entry) => entry.identity !== participant.identity),
+        );
+        appendEventLog(`PARTICIPANT_DISCONNECTED ${participant.identity}`);
+      });
+      room.on(RoomEvent.TrackPublished, (publication, participant) => {
+        appendEventLog(
+          `TRACK_PUBLISHED ${participant.identity} ${publication.kind} sid=${publication.trackSid}`,
+        );
       });
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant: RemoteParticipant) => {
-        setRemoteTracks((previous) => [
-          ...previous,
-          {
-            id: `${participant.identity}-${publication.trackSid}`,
-            identity: participant.identity,
-            track,
-          },
-        ]);
+        upsertRemoteTrack(track, publication, participant);
+        appendEventLog(
+          `TRACK_SUBSCRIBED ${participant.identity} ${publication.kind} sid=${publication.trackSid}`,
+        );
+      });
+      room.on(RoomEvent.TrackSubscriptionFailed, (trackSid, participant) => {
+        appendEventLog(`TRACK_SUBSCRIPTION_FAILED ${participant.identity} sid=${trackSid}`);
+      });
+      room.on(RoomEvent.TrackUnpublished, (publication, participant) => {
+        setRemoteTracks((previous) =>
+          previous.filter(
+            (entry) => entry.id !== `${participant.identity}-${publication.trackSid}`,
+          ),
+        );
+        appendEventLog(
+          `TRACK_UNPUBLISHED ${participant.identity} ${publication.kind} sid=${publication.trackSid}`,
+        );
       });
       room.on(
         RoomEvent.TrackUnsubscribed,
         (_track, publication, participant: RemoteParticipant) => {
           const trackId = `${participant.identity}-${publication.trackSid}`;
           setRemoteTracks((previous) => previous.filter((entry) => entry.id !== trackId));
+          appendEventLog(
+            `TRACK_UNSUBSCRIBED ${participant.identity} ${publication.kind} sid=${publication.trackSid}`,
+          );
         },
       );
+      room.on(RoomEvent.TrackMuted, (publication, participant) => {
+        if (participant.identity === room.localParticipant.identity) {
+          setLocalTrackRevision((revision) => revision + 1);
+        } else {
+          updateRemoteTrackMute(participant.identity, publication.trackSid, true);
+        }
+        appendEventLog(
+          `TRACK_MUTED ${participant.identity} ${publication.kind} sid=${publication.trackSid}`,
+        );
+      });
+      room.on(RoomEvent.TrackUnmuted, (publication, participant) => {
+        if (participant.identity === room.localParticipant.identity) {
+          setLocalTrackRevision((revision) => revision + 1);
+        } else {
+          updateRemoteTrackMute(participant.identity, publication.trackSid, false);
+        }
+        appendEventLog(
+          `TRACK_UNMUTED ${participant.identity} ${publication.kind} sid=${publication.trackSid}`,
+        );
+      });
+      room.on(RoomEvent.LocalTrackPublished, (publication) => {
+        setLocalTrackRevision((revision) => revision + 1);
+        appendEventLog(`LOCAL_TRACK_PUBLISHED ${publication.kind} sid=${publication.trackSid}`);
+      });
+      room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
+        setLocalTrackRevision((revision) => revision + 1);
+        appendEventLog(`LOCAL_TRACK_UNPUBLISHED ${publication.kind} sid=${publication.trackSid}`);
+      });
 
       await room.connect(tokenData.serverUrl, tokenData.token);
+
+      room.remoteParticipants.forEach((participant) => {
+        participant.trackPublications.forEach((publication) => {
+          if (publication.track instanceof RemoteTrack) {
+            upsertRemoteTrack(publication.track, publication, participant);
+          }
+        });
+      });
 
       if (participantType === 'PARTICIPANT') {
         await room.localParticipant.enableCameraAndMicrophone();
@@ -354,6 +544,49 @@ export function LiveKitDevPage() {
                 </TrackCard>
               ))}
             </TrackGrid>
+            <EventPanel>
+              <EventPanelTitle>Track state</EventPanelTitle>
+              <TrackStateList>
+                {localTracks.map((track) => (
+                  <EventRow key={`state-local-${track.sid}`}>
+                    <EventTime>LOCAL</EventTime>
+                    <span>
+                      {track.kind} sid={track.sid}
+                      <TrackBadge $muted={track.isMuted}>
+                        {track.isMuted ? 'MUTED' : 'LIVE'}
+                      </TrackBadge>
+                    </span>
+                  </EventRow>
+                ))}
+                {remoteTracks.map((entry) => (
+                  <EventRow key={`state-${entry.id}`}>
+                    <EventTime>{entry.identity}</EventTime>
+                    <span>
+                      {entry.kind} sid={entry.sid}
+                      <TrackBadge $muted={entry.muted}>{entry.muted ? 'MUTED' : 'LIVE'}</TrackBadge>
+                    </span>
+                  </EventRow>
+                ))}
+                {localTracks.length === 0 && remoteTracks.length === 0 && (
+                  <EmptyState>연결된 미디어 트랙이 없습니다.</EmptyState>
+                )}
+              </TrackStateList>
+            </EventPanel>
+            <EventPanel>
+              <EventPanelTitle>LiveKit event log</EventPanelTitle>
+              {eventLogs.length === 0 ? (
+                <EmptyState>연결 후 LiveKit 이벤트가 표시됩니다.</EmptyState>
+              ) : (
+                <EventList>
+                  {eventLogs.map((entry) => (
+                    <EventRow key={entry.id}>
+                      <EventTime>{entry.occurredAt}</EventTime>
+                      <span>{entry.message}</span>
+                    </EventRow>
+                  ))}
+                </EventList>
+              )}
+            </EventPanel>
           </Stage>
         </Layout>
       </Main>

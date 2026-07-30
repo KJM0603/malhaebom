@@ -108,7 +108,7 @@ docs/ai/
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
 - 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
 - Backend WebSocket은 `/topic/debate-rooms/{debateRoomId}/state`에서 대기실·토론 진행 상태 snapshot을 STOMP 이벤트 envelope로 broadcast한다. 현재 대기실 REST 액션과 상태 버전이 연결되어 있으며, 더미 헤더 식별은 개발 검증용이므로 OAuth 연동 시 WebSocket Principal 기반 인증·구독 권한으로 교체한다.
-- `DebateStartService`는 방장 시작 요청 시 Redis 대기실의 역할 배정을 `debate_role_definition`, `debate_room_role`, `debate_transcript`로 사전 기록하고 Redis 상태를 5초 `PREPARING`으로 초기화한다. `DebateStateScheduler`는 만료된 준비·발언 단계를 `DebateStateMachine`으로 전환하고 동일 topic에 상태 이벤트를 broadcast한다. 현재 scheduler는 단일 Backend 프로세스 기준이며 재시작 복구와 LiveKit 미디어 제어는 후속 범위다.
+- `DebateStartService`는 방장 시작 요청 시 Redis 대기실의 역할 배정을 `debate_role_definition`, `debate_room_role`, `debate_transcript`로 사전 기록하고 Redis 상태를 5초 `PREPARING`으로 초기화한다. `DebateStateScheduler`는 만료된 준비·발언 단계를 `DebateStateMachine`으로 전환하고 동일 topic에 상태 이벤트를 broadcast한다. `DebateControlExecutor`는 상태 전환 때 참가자별 LiveKit audio/video mute 상태를 최대 3회 재시도하며, 최종 실패 시 이전 Redis 상태를 유지한다. 현재 scheduler는 단일 Backend 프로세스 기준이며 재시작 복구는 후속 범위다.
 
 ## 데이터베이스와 저장소
 
@@ -149,7 +149,7 @@ S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의
 
 S15P11A605-195의 학생 마이페이지는 최신 `user_ai_report` 1건과 `debate_room_role → debate_room` 참여 토론을 최신순으로 제공한다. 토론별 평가는 `individual_report → ai_report_criterion`, 발언 상세는 `debate_transcript → transcript_ai_report → ai_report_criterion` 경로를 사용한다. 학생 본인은 자신의 데이터만 조회하고, 교사는 소유 그룹의 그룹원과 해당 그룹 토론만 조회한다. `help_request_log` 조회도 토론방의 그룹이 요청 교사의 소유 그룹인지 검증하며 `created_at` 내림차순으로 페이지 처리한다.
 
-LiveKit은 로컬 Compose 서비스로 실행된다. Backend의 개발용 `POST /api/dev/livekit/token`은 `DUMMY_AUTH_ENABLED=true`에서만 등록되며, `LIVEKIT_URL`·토큰·room 이름·identity·TTL을 응답한다. API Key와 Secret은 Backend 환경변수로만 주입하고, Frontend는 응답 토큰으로 LiveKit에 직접 접속한다.
+LiveKit은 로컬 Compose 서비스로 실행된다. Backend의 개발용 `POST /api/dev/livekit/token`은 `DUMMY_AUTH_ENABLED=true`에서만 등록되며, `LIVEKIT_URL`·토큰·room 이름·identity·TTL을 응답한다. 실제 토큰 발급은 `POST /api/debate-rooms/{debateRoomId}/livekit/token`에서 Redis 세션의 참가자 여부와 `group_member`의 그룹 소속을 확인하며, `WAITING`·`PREPARING`·`IN_PROGRESS` 참가자는 계속 publish할 수 있고 관전자는 subscribe만 할 수 있다. `LiveKitControlService`는 LiveKit Room Service의 audio/video 트랙만 mute/unmute하고, `LiveKitTrackRegistry`는 mute 이후 누락될 수 있는 participant·track SID를 Redis에 6시간 보관한다. API Key와 Secret은 Backend 환경변수로만 주입하고, Frontend는 응답 토큰으로 LiveKit에 직접 접속한다.
 
 AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 
@@ -179,7 +179,7 @@ GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·MinIO credentia
 
 - AI의 FastAPI 엔트리포인트에 모델 추론과 무거운 작업을 무계획으로 직접 추가하지 않는다.
 - Backend 의존성만 보고 DB·인증·WebSocket 계약을 확정하지 않는다.
-- WebRTC 미디어와 signaling은 LiveKit SFU가 담당하고, Backend는 LiveKit join token을 서명한다. 개발 테스트 페이지는 연결되지만 실제 토론 화면과 토론방 권한 검증은 별도 범위다.
+- WebRTC 미디어와 signaling은 LiveKit SFU가 담당하고, Backend는 LiveKit join token 서명과 토론 상태에 따른 audio/video track mute 제어를 담당한다. 단계 전환 때 publish 권한을 회수하지 않으므로 프론트의 재연결·재발행은 필요하지 않다. 개발 테스트 페이지는 연결되지만 `/rooms/:roomId/debate` 실제 토론 화면과 STT 연결은 별도 범위다.
 - 미성년자의 음성·STT·평가 데이터를 저장하거나 전송하는 경우 권한·보관·비식별화 정책을 먼저 확인한다.
 
 ## 현재 기술적 제약

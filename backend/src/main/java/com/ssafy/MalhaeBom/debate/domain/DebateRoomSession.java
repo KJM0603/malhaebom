@@ -3,7 +3,13 @@ package com.ssafy.MalhaeBom.debate.domain;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -220,6 +226,110 @@ public class DebateRoomSession {
 
     public long advanceStateVersion() {
         return ++stateVersion;
+    }
+
+    /** Returns the configured speech time for a slot. */
+    public int speechSecondsFor(RoleAssignment assignment) {
+        return Math.toIntExact(
+            steps.stream()
+                .filter(step -> step.getOrder() == assignment.getStepOrder())
+                .filter(step -> Objects.equals(step.getSide(), assignment.getSide()))
+                .filter(step -> Objects.equals(step.getLabel(), assignment.getRoleLabel()))
+                .mapToLong(Step::getSeconds)
+                .findFirst()
+                .orElseGet(() -> stageSecondsFor(assignment.getStepOrder())));
+    }
+
+    /** Returns the shared speech time for a stage. */
+    public int stageSecondsFor(int stageOrder) {
+        return Math.toIntExact(
+            steps.stream()
+                .filter(step -> step.getOrder() == stageOrder)
+                .mapToLong(Step::getSeconds)
+                .max()
+                .orElseThrow(() -> new IllegalStateException("발언 단계 설정이 없습니다.")));
+    }
+
+    /**
+     * Returns the configured total speech time per side.
+     * Multiple slots in the same stage share one group-wide timer and are counted once.
+     */
+    public Map<String, Integer> teamTotalTimeSeconds() {
+        Map<String, Set<Integer>> stageOrdersByTeam = stageOrdersByTeam();
+        Map<Integer, Integer> stageSecondsByOrder = stageSecondsByOrder();
+        Map<String, Integer> result = new LinkedHashMap<>();
+
+        stageOrdersByTeam.forEach(
+            (team, stageOrders) ->
+                result.put(
+                    team,
+                    stageOrders.stream()
+                        .mapToInt(stageOrder -> stageSecondsByOrder.get(stageOrder))
+                        .sum()));
+        return result;
+    }
+
+    /**
+     * Returns the remaining speech time per side at the given server time.
+     * Preparation time does not consume a team's speech time.
+     */
+    public Map<String, Integer> remainingTeamTimeSeconds(long nowEpochMillis) {
+        Map<String, Integer> total = teamTotalTimeSeconds();
+        Map<String, Integer> remaining = new LinkedHashMap<>(total);
+
+        if (STATUS_FINISHED.equals(status) || currentStageOrder == null) {
+            if (STATUS_FINISHED.equals(status)) {
+                remaining.replaceAll((team, ignored) -> 0);
+            }
+            return remaining;
+        }
+
+        Map<Integer, Integer> stageSecondsByOrder = stageSecondsByOrder();
+        Map<String, Set<Integer>> stageOrdersByTeam = stageOrdersByTeam();
+        int currentStage = currentStageOrder;
+
+        stageOrdersByTeam.forEach(
+            (team, stageOrders) -> {
+                int consumed = stageOrders.stream()
+                    .filter(stageOrder -> stageOrder < currentStage)
+                    .mapToInt(stageOrder -> stageSecondsByOrder.get(stageOrder))
+                    .sum();
+
+                if (STATUS_IN_PROGRESS.equals(status)
+                    && stageOrders.contains(currentStage)
+                    && stageEndsAtEpochMillis != null) {
+                    int stageSeconds = stageSecondsByOrder.get(currentStage);
+                    long stageStartedAt = stageEndsAtEpochMillis - stageSeconds * 1000L;
+                    long elapsedSeconds = Math.max(
+                        0L,
+                        Math.min(
+                            stageSeconds,
+                            (nowEpochMillis - stageStartedAt) / 1000L));
+                    consumed += Math.toIntExact(elapsedSeconds);
+                }
+
+                remaining.put(team, Math.max(0, total.get(team) - consumed));
+            });
+        return remaining;
+    }
+
+    private Map<Integer, Integer> stageSecondsByOrder() {
+        return steps.stream()
+            .collect(
+                Collectors.toMap(
+                    Step::getOrder,
+                    step -> Math.toIntExact(step.getSeconds()),
+                    Math::max,
+                    LinkedHashMap::new));
+    }
+
+    private Map<String, Set<Integer>> stageOrdersByTeam() {
+        Map<String, Set<Integer>> result = new LinkedHashMap<>();
+        for (Step step : steps) {
+            result.computeIfAbsent(step.getSide(), ignored -> new LinkedHashSet<>())
+                .add(step.getOrder());
+        }
+        return result;
     }
 
     /** 참여자가 1명 이상 있고, 모든 참여자가 발언 순서를 하나 이상 맡은 경우 true. */

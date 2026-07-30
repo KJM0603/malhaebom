@@ -3,6 +3,7 @@ package com.ssafy.MalhaeBom.debate.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class DebateRoomSessionTests {
@@ -48,5 +49,79 @@ class DebateRoomSessionTests {
         assertThat(session.getRoleAssignments())
             .extracting(DebateRoomSession.RoleAssignment::getUserId)
             .containsExactly(1L, 2L);
+    }
+
+    @Test
+    void calculatesSlotAndTeamSpeechTimesWithoutDoubleCountingSharedStages() {
+        DebateRoomSession session = timedSession();
+
+        assertThat(session.speechSecondsFor(session.getRoleAssignments().get(0))).isEqualTo(2);
+        assertThat(session.teamTotalTimeSeconds())
+            .containsExactlyEntriesOf(Map.of("pro", 5, "con", 2));
+
+        session.beginPreparing(1, List.of(10L, 20L), 5, 0L);
+        assertThat(session.remainingTeamTimeSeconds(4_999L))
+            .containsExactlyEntriesOf(Map.of("pro", 5, "con", 2));
+
+        session.beginSpeech(2, 5_000L);
+        assertThat(session.remainingTeamTimeSeconds(6_000L))
+            .containsExactlyEntriesOf(Map.of("pro", 4, "con", 1));
+
+        session.beginPreparing(2, List.of(10L), 1, 7_000L);
+        assertThat(session.remainingTeamTimeSeconds(7_000L))
+            .containsExactlyEntriesOf(Map.of("pro", 3, "con", 0));
+
+        session.beginSpeech(3, 8_000L);
+        assertThat(session.remainingTeamTimeSeconds(9_000L))
+            .containsExactlyEntriesOf(Map.of("pro", 2, "con", 0));
+
+        session.finish();
+        assertThat(session.remainingTeamTimeSeconds(10_000L))
+            .containsExactlyEntriesOf(Map.of("pro", 0, "con", 0));
+    }
+
+    private DebateRoomSession timedSession() {
+        return DebateRoomSession.builder()
+            .debateRoomId(10L)
+            .status(DebateRoomSession.STATUS_WAITING)
+            .steps(List.of(
+                DebateRoomSession.Step.builder()
+                    .order(1)
+                    .side("pro")
+                    .label("찬성 입론")
+                    .seconds(2L)
+                    .build(),
+                DebateRoomSession.Step.builder()
+                    .order(1)
+                    .side("con")
+                    .label("반대 입론")
+                    .seconds(2L)
+                    .build(),
+                DebateRoomSession.Step.builder()
+                    .order(2)
+                    .side("pro")
+                    .label("찬성 반론")
+                    .seconds(3L)
+                    .build()))
+            .roleAssignments(List.of(
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(1)
+                    .side("pro")
+                    .roleLabel("찬성 입론")
+                    .userId(10L)
+                    .build(),
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(1)
+                    .side("con")
+                    .roleLabel("반대 입론")
+                    .userId(20L)
+                    .build(),
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(2)
+                    .side("pro")
+                    .roleLabel("찬성 반론")
+                    .userId(10L)
+                    .build()))
+            .build();
     }
 }
