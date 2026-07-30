@@ -803,12 +803,17 @@ const CountdownTeamGrid = styled.div`
 
 const CountdownTeamCard = styled.div<{ $side: TeamSide }>`
   min-height: 108px;
-  border: 2px solid
-    ${({ $side, theme }) => ($side === 'pro' ? theme.colors.secondary : theme.colors.accent)};
+  border: 2px solid ${({ $side }) => ($side === 'pro' ? '#b9e879' : '#ffd36a')};
   border-radius: ${({ theme }) => theme.radii.lg};
   padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
   background: ${({ $side }) =>
-    $side === 'pro' ? 'rgba(146, 190, 84, 0.12)' : 'rgba(255, 197, 49, 0.11)'};
+    $side === 'pro'
+      ? 'linear-gradient(135deg, rgba(143, 198, 61, 0.92), rgba(94, 138, 31, 0.82))'
+      : 'linear-gradient(135deg, rgba(255, 197, 49, 0.94), rgba(255, 122, 47, 0.84))'};
+  box-shadow: ${({ $side }) =>
+    $side === 'pro'
+      ? '0 12px 28px rgba(94, 138, 31, 0.28)'
+      : '0 12px 28px rgba(255, 122, 47, 0.24)'};
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -817,8 +822,9 @@ const CountdownTeamCard = styled.div<{ $side: TeamSide }>`
 
 const CountdownTeamTitle = styled.h2<{ $side: TeamSide }>`
   margin: 0;
-  color: ${({ $side, theme }) => ($side === 'pro' ? theme.colors.secondary : theme.colors.accent)};
+  color: ${({ theme }) => theme.colors.white};
   font-size: ${({ theme }) => theme.fontSizes.lg};
+  text-shadow: 0 1px 2px rgba(45, 36, 20, 0.35);
 `;
 
 const CountdownNameList = styled.ul`
@@ -835,6 +841,7 @@ const CountdownName = styled.li`
   color: ${({ theme }) => theme.colors.white};
   font-family: ${({ theme }) => theme.fonts.heading};
   font-size: ${({ theme }) => theme.fontSizes.md};
+  text-shadow: 0 1px 2px rgba(45, 36, 20, 0.38);
   white-space: nowrap;
 `;
 
