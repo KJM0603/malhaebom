@@ -1,15 +1,12 @@
 package com.ssafy.MalhaeBom.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.ssafy.MalhaeBom.auth.dto.TokenResponse;
-import com.ssafy.MalhaeBom.common.exception.BusinessException;
-import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
 import java.time.LocalDateTime;
@@ -67,23 +64,30 @@ class AuthServiceTests {
   }
 
   @Test
-  void rejectsWithdrawnKakaoUser() {
-    User user = new User(1L, 1234L, "user@example.com");
-    user.withdraw(LocalDateTime.now());
+  void createsNewUserWhenWithdrawnKakaoUserLogsInAgain() {
+    User legacyWithdrawnUser = mock(User.class);
+    given(legacyWithdrawnUser.isWithdrawn()).willReturn(true);
+    given(legacyWithdrawnUser.getId()).willReturn(1L);
     given(kakaoOAuthClient.fetchUser("code"))
         .willReturn(
             new KakaoOAuthClient.KakaoUser(
                 1234L,
                 new KakaoOAuthClient.KakaoAccount(
                     "user@example.com", new KakaoOAuthClient.KakaoProfile("닉네임"))));
-    given(userRepository.findByKakaoId(1234L)).willReturn(Optional.of(user));
+    given(userRepository.findByKakaoId(1234L)).willReturn(Optional.of(legacyWithdrawnUser));
+    given(userRepository.existsById(any())).willReturn(false);
 
-    assertThatThrownBy(() -> authService.login("code"))
-        .isInstanceOf(BusinessException.class)
-        .satisfies(
-            exception ->
-                assertThat(((BusinessException) exception).errorCode())
-                    .isEqualTo(ErrorCode.ACCOUNT_WITHDRAWN));
+    TokenResponse response = authService.login("code");
+
+    ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+    verify(legacyWithdrawnUser).disconnectKakaoIdentity();
+    verify(userRepository).flush();
+    verify(userRepository).save(userCaptor.capture());
+    User recreatedUser = userCaptor.getValue();
+    assertThat(recreatedUser.getId()).isNotEqualTo(legacyWithdrawnUser.getId());
+    assertThat(recreatedUser.getKakaoId()).isEqualTo(1234L);
+    assertThat(recreatedUser.isOnboardingCompleted()).isFalse();
+    assertThat(response.onboardingCompleted()).isFalse();
   }
 
   @Test

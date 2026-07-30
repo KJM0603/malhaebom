@@ -27,6 +27,7 @@ class UserTests {
 
     assertThat(user.isWithdrawn()).isTrue();
     assertThat(user.getWithdrawnAt()).isEqualTo(withdrawnAt);
+    assertThat(user.getKakaoId()).isNull();
     assertThat(user.getRefreshTokenHash()).isNull();
     assertThat(user.getRefreshTokenExpiresAt()).isNull();
   }
