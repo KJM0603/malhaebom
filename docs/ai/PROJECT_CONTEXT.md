@@ -147,4 +147,5 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 교사 학생 관리 화면은 그룹 API가 제공하는 이름·프로필·참여 횟수·최신 개인 평가와 `P1`~`P4` 기준 점수를 사용한다. 누적 토론 이력은 그룹 API 계약에 포함되지 않아 이 화면에서 임의 생성하지 않는다.
 - 학생 마이페이지는 `/api/users/me/student-profile`로 누적 피드백과 참여 토론을 조회하고, 결과 화면은 `/api/users/me/debates/{debateRoomId}`로 개인 평가와 본인 발언·발언별 AI 피드백을 조회한다. 학생 토론 상세 계약에 없는 팀 평가는 임의 생성하지 않는다.
 - 토론 대기방은 참여자·관전자·발언 슬롯·준비·시작 가능 상태를 WaitingRoom REST API 응답으로 표시하고, 입장·관전 전환·역할 선택/초기화·준비·시작 동작을 서버에 반영한다. WebSocket 상태 구독 전까지 다른 사용자의 변경은 3초 간격 재조회로 동기화한다. 채팅 REST API는 없으므로 목업 메시지와 로컬 전송은 사용하지 않는다.
-- 학생 토론 화면은 `/api/debate-rooms/{debateRoomId}/help-requests`로 소속 그룹 교사에게 호출을 생성한다. 교사 대시보드는 관리 그룹별 `/api/groups/{groupId}/help-requests`를 전체 페이지 조회해 최신순으로 합치고, 최근 14일 호출을 헤더 알림에 표시한다.
+- 학생 토론 화면은 `/api/debate-rooms/{debateRoomId}/help-requests`로 소속 그룹 교사에게 호출을 생성한다. 교사 대시보드는 관리 그룹별 `/api/groups/{groupId}/help-requests`를 전체 페이지 조회해 최신순으로 합쳐 전체 호출 기록에 표시한다.
+- 교사 화면의 공통 헤더는 알림 목록·미읽음 개수·읽음 처리 API를 사용하고, Bearer 인증 헤더를 포함한 `fetch` 스트림으로 `/api/notifications/stream`의 `help-request` SSE 이벤트를 구독한다. 실시간 이벤트 수신 시 목록과 미읽음 개수를 다시 조회한다.
