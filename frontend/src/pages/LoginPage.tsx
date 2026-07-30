@@ -1,5 +1,8 @@
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import styled, { keyframes } from 'styled-components';
+import { buildKakaoAuthorizeUrl } from '../api/auth';
+import { useCurrentUser } from '../hooks/useCurrentUser';
 
 const floaty = keyframes`
   0%,
@@ -156,12 +159,26 @@ const Terms = styled.p`
   text-align: center;
 `;
 
+const ErrorText = styled.p`
+  margin: ${({ theme }) => theme.spacing.md} 0 0;
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.danger};
+  text-align: center;
+`;
+
 export function LoginPage() {
-  const navigate = useNavigate();
+  const { status } = useCurrentUser();
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  if (status === 'ready') return <Navigate to="/" replace />;
+  if (status === 'needsOnboarding') return <Navigate to="/onboarding" replace />;
 
   const handleKakaoLogin = () => {
-    // TODO: API 연동 계층이 생기면 카카오 OAuth 리다이렉트로 교체한다.
-    navigate('/');
+    try {
+      window.location.href = buildKakaoAuthorizeUrl();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : '카카오 로그인을 시작할 수 없어요.');
+    }
   };
 
   return (
@@ -190,6 +207,7 @@ export function LoginPage() {
             </KakaoSymbol>
             <KakaoLabel>카카오 로그인</KakaoLabel>
           </KakaoButton>
+          {errorMessage && <ErrorText>{errorMessage}</ErrorText>}
           <Terms>로그인 시 이용약관 및 개인정보처리방침에 동의하게 됩니다</Terms>
         </LoginCard>
       </Content>

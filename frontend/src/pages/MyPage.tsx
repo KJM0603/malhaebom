@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
+import { withdrawAccount } from '../api/user';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -352,6 +353,12 @@ const DeleteDescription = styled.div`
   margin-bottom: ${({ theme }) => theme.spacing.xl};
 `;
 
+const DeleteError = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing.md};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.danger};
+`;
+
 const EmptyState = styled.div`
   padding: ${({ theme }) => theme.spacing.xl};
   border-radius: ${({ theme }) => theme.radii.md};
@@ -363,10 +370,12 @@ const EmptyState = styled.div`
 
 export function MyPage() {
   const navigate = useNavigate();
-  const { user, setAvatarId } = useCurrentUser();
+  const { user, setAvatarId, logout } = useCurrentUser();
   const [isGearOpen, setIsGearOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [pendingAvatarId, setPendingAvatarId] = useState(user.avatarId);
   const gearRef = useRef<HTMLDivElement>(null);
 
@@ -392,6 +401,27 @@ export function MyPage() {
   const saveEdit = () => {
     setAvatarId(pendingAvatarId);
     setIsEditOpen(false);
+  };
+
+  const handleLogout = async () => {
+    setIsGearOpen(false);
+    await logout();
+    navigate('/login');
+  };
+
+  const handleWithdraw = async () => {
+    if (isWithdrawing) return;
+    setIsWithdrawing(true);
+    setWithdrawError(null);
+    try {
+      await withdrawAccount();
+      await logout();
+      navigate('/login');
+    } catch {
+      setWithdrawError('탈퇴에 실패했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setIsWithdrawing(false);
+    }
   };
 
   const studentAvatar = AVATARS.find((avatar) => avatar.id === user.avatarId) ?? AVATARS[0];
@@ -432,7 +462,7 @@ export function MyPage() {
                   프로필 수정
                 </GearMenuItem>
                 <GearDivider />
-                <GearMenuItem type="button" onClick={() => setIsGearOpen(false)}>
+                <GearMenuItem type="button" onClick={handleLogout}>
                   로그아웃
                 </GearMenuItem>
                 <GearDivider />
@@ -530,7 +560,15 @@ export function MyPage() {
         </ModalActions>
       </Modal>
 
-      <Modal isOpen={isDeleteOpen} onClose={() => setIsDeleteOpen(false)} maxWidth="400px">
+      <Modal
+        isOpen={isDeleteOpen}
+        onClose={() => {
+          if (isWithdrawing) return;
+          setIsDeleteOpen(false);
+          setWithdrawError(null);
+        }}
+        maxWidth="400px"
+      >
         <DeleteModalBody>
           <DeleteEmoji>🥲</DeleteEmoji>
           <ModalTitle>정말 탈퇴하시겠어요?</ModalTitle>
@@ -539,12 +577,21 @@ export function MyPage() {
             <br />
             모두 영구히 삭제되며 되돌릴 수 없어요.
           </DeleteDescription>
+          {withdrawError && <DeleteError>{withdrawError}</DeleteError>}
           <ModalActions>
-            <Button variant="outline" fullWidth onClick={() => setIsDeleteOpen(false)}>
+            <Button
+              variant="outline"
+              fullWidth
+              disabled={isWithdrawing}
+              onClick={() => {
+                setIsDeleteOpen(false);
+                setWithdrawError(null);
+              }}
+            >
               돌아가기
             </Button>
-            <Button variant="danger" fullWidth onClick={() => setIsDeleteOpen(false)}>
-              탈퇴하기
+            <Button variant="danger" fullWidth disabled={isWithdrawing} onClick={handleWithdraw}>
+              {isWithdrawing ? '탈퇴하는 중…' : '탈퇴하기'}
             </Button>
           </ModalActions>
         </DeleteModalBody>

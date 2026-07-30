@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
+import { ApiError } from '../api/client';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { AVATARS } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import type { UserRole } from '../types/user';
 
-/** 프로토타입 데모용 교사 인증 코드. 실제로는 백엔드가 검증한다. */
-const DEMO_TEACHER_CODE = '1111';
+/** 백엔드 TeacherInviteCode 형식: 학교별로 발급되는 5자리 코드. */
+const TEACHER_CODE_LENGTH = 5;
 
 const Page = styled.div`
   display: flex;
@@ -183,39 +184,55 @@ const SubmitHint = styled.p`
   text-align: center;
 `;
 
+const SubmitError = styled.p`
+  margin: ${({ theme }) => theme.spacing.sm} 0 0;
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  color: ${({ theme }) => theme.colors.danger};
+  text-align: center;
+`;
+
 export function OnboardingPage() {
   const navigate = useNavigate();
-  const {
-    setName: setUserName,
-    setAvatarId: setUserAvatarId,
-    setRole: setUserRole,
-  } = useCurrentUser();
+  const { user, submitOnboarding } = useCurrentUser();
 
-  const [name, setName] = useState('');
+  /** 카카오 로그인 응답의 suggestedName(닉네임)을 초기값으로 채워 준다. */
+  const [name, setName] = useState(user.name);
   const [avatarId, setAvatarId] = useState<string | null>(null);
   const [role, setRole] = useState<UserRole>('student');
   const [teacherCode, setTeacherCode] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const isTeacher = role === 'teacher';
   const trimmedName = name.trim();
-  const isTeacherCodeValid = teacherCode.length === 0 || teacherCode === DEMO_TEACHER_CODE;
-  const showTeacherCodeError =
-    isTeacher && teacherCode.length > 0 && teacherCode !== DEMO_TEACHER_CODE;
+  const isTeacherCodeValid = teacherCode.length === 0 || teacherCode.length === TEACHER_CODE_LENGTH;
+  const showTeacherCodeError = isTeacher && teacherCode.length > 0 && !isTeacherCodeValid;
 
   const canSubmit = useMemo(() => {
     if (trimmedName.length === 0 || !avatarId) return false;
-    if (isTeacher && teacherCode !== DEMO_TEACHER_CODE) return false;
+    if (isTeacher && teacherCode.length !== TEACHER_CODE_LENGTH) return false;
     return true;
   }, [trimmedName, avatarId, isTeacher, teacherCode]);
 
-  const handleSubmit = () => {
-    if (!canSubmit || !avatarId) return;
+  const handleSubmit = async () => {
+    const avatar = AVATARS.find((candidate) => candidate.id === avatarId);
+    if (!canSubmit || !avatar || isSubmitting) return;
 
-    // TODO: API 연동 계층이 생기면 아래 목업 대신 POST /api/onboarding 같은 요청으로 교체한다.
-    setUserName(trimmedName);
-    setUserAvatarId(avatarId);
-    setUserRole(role);
-    navigate('/');
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      await submitOnboarding({
+        realName: trimmedName,
+        profileImageId: avatar.profileImageId,
+        role: isTeacher ? 'TEACHER' : 'STUDENT',
+        teacherInviteCode: isTeacher ? teacherCode : undefined,
+      });
+      navigate('/');
+    } catch (error) {
+      setSubmitError(error instanceof ApiError ? error.message : '가입을 완료하지 못했어요.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -280,29 +297,34 @@ export function OnboardingPage() {
           {isTeacher && (
             <TeacherCodeBox>
               <TeacherCodeHint>
-                호스트가 공문으로 전달한 교사 인증 코드를 입력해 주세요{' '}
-                <b>(데모: {DEMO_TEACHER_CODE})</b>
+                호스트가 공문으로 전달한 <b>5자리 교사 인증 코드</b>를 입력해 주세요
               </TeacherCodeHint>
               <TeacherCodeInput
                 placeholder="교사 인증 코드"
                 value={teacherCode}
+                maxLength={TEACHER_CODE_LENGTH}
                 onChange={(event) => setTeacherCode(event.target.value.toUpperCase())}
                 $error={showTeacherCodeError}
               />
               {showTeacherCodeError && (
-                <TeacherCodeStatus $tone="error">코드를 다시 확인해 주세요</TeacherCodeStatus>
-              )}
-              {isTeacherCodeValid && teacherCode.length > 0 && (
-                <TeacherCodeStatus $tone="success">인증되었어요</TeacherCodeStatus>
+                <TeacherCodeStatus $tone="error">
+                  {TEACHER_CODE_LENGTH}자리 코드를 입력해 주세요
+                </TeacherCodeStatus>
               )}
             </TeacherCodeBox>
           )}
         </Field>
 
-        <Button variant="primary" fullWidth disabled={!canSubmit} onClick={handleSubmit}>
-          가입 완료 →
+        <Button
+          variant="primary"
+          fullWidth
+          disabled={!canSubmit || isSubmitting}
+          onClick={handleSubmit}
+        >
+          {isSubmitting ? '가입하는 중…' : '가입 완료 →'}
         </Button>
-        {!canSubmit && <SubmitHint>모든 항목을 입력해 주세요</SubmitHint>}
+        {submitError && <SubmitError>{submitError}</SubmitError>}
+        {!submitError && !canSubmit && <SubmitHint>모든 항목을 입력해 주세요</SubmitHint>}
       </Card>
     </Page>
   );
