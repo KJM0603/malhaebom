@@ -56,7 +56,9 @@ public class AuthService {
             .findByKakaoId(kakaoUser.id())
             .orElseGet(() -> createUser(kakaoUser.id(), kakaoUser.email()));
     if (user.isWithdrawn()) {
-      throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
+      user.disconnectKakaoIdentity();
+      userRepository.flush();
+      user = createUser(kakaoUser.id(), kakaoUser.email());
     }
     user.updateEmail(kakaoUser.email());
     return issueTokens(user, kakaoUser.nickname());
