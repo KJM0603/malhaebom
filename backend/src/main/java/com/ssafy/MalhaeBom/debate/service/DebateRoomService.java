@@ -1,0 +1,158 @@
+package com.ssafy.MalhaeBom.debate.service;
+
+import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
+import com.ssafy.MalhaeBom.common.exception.BusinessException;
+import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
+import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
+import com.ssafy.MalhaeBom.debate.dto.request.DebateRoomCreateReq;
+import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomCommonRes;
+import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomListRes;
+import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
+import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
+import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
+import com.ssafy.MalhaeBom.user.domain.User;
+import com.ssafy.MalhaeBom.user.domain.UserRole;
+import com.ssafy.MalhaeBom.user.repository.UserRepository;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class DebateRoomService {
+
+    private static final String STATUS_WAITING = "WAITING";
+    private static final int PAGE_SIZE = 10;
+
+    private final CurrentUserIdProvider currentUserIdProvider;
+    private final UserRepository userRepository;
+    private final LearningGroupRepository learningGroupRepository;
+    private final DebateRoomRepository debateRoomRepository;
+    private final DebateRoomSessionRepository debateRoomSessionRepository;
+
+    @Transactional
+    public DebateRoomCommonRes createDebateRoom(DebateRoomCreateReq request) {
+
+        User user = getCurrentUser();
+
+        validateGroupExistence(request.getGroupId());
+
+        DebateRoom debateRoom = DebateRoom.create(
+            request.getRoomName(),
+            request.getDebateTopic(),
+            request.getDebateType(),
+            user.getId(),
+            request.getGroupId());
+
+        DebateRoom savedDebateRoom = debateRoomRepository.save(debateRoom);
+
+        debateRoomSessionRepository.save(toSession(savedDebateRoom.getId(), user.getId(), request));
+
+        return DebateRoomCommonRes.from(savedDebateRoom.getId());
+    }
+
+    /**
+     * 그룹별 토론방 목록 조회(생성 최신순, 페이지당 10개 - QueryDSL)
+     */
+    public DebateRoomListRes readDebateRoomList(Long groupId, int page) {
+
+        validateGroupExistence(groupId);
+
+        Pageable pageable = PageRequest.of(Math.max(page, 0), PAGE_SIZE);
+
+        return DebateRoomListRes.of(debateRoomRepository.searchByGroup(groupId, pageable));
+    }
+
+    /**
+     * 토론방 삭제
+     */
+    @Transactional
+    public DebateRoomCommonRes deleteDebateRoom(Long debateRoomId) {
+
+        User user = getCurrentUser();
+        requireTeacher(user);
+
+        DebateRoom debateRoom = findDebateRoom(debateRoomId);
+
+        debateRoom.softDelete();
+        debateRoomSessionRepository.deleteById(debateRoomId);
+
+        return DebateRoomCommonRes.from(debateRoom.getId());
+    }
+
+    private void requireTeacher(User user) {
+
+        if (user.getRole() != UserRole.ROLE_TEACHER) {
+
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    private DebateRoomSession toSession(
+        Long debateRoomId, Long hostUserId, DebateRoomCreateReq request) {
+
+        List<DebateRoomSession.Step> steps = request.getSteps().stream()
+            .map(step -> DebateRoomSession.Step.builder()
+                .order(step.getOrder())
+                .side(step.getSide())
+                .label(step.getLabel())
+                .seconds(step.getSeconds())
+                .build())
+            .toList();
+
+        List<DebateRoomSession.RoleAssignment> roleAssignments = request.getSteps().stream()
+            .map(step -> DebateRoomSession.RoleAssignment.builder()
+                .stepOrder(step.getOrder())
+                .side(step.getSide())
+                .roleLabel(step.getLabel())
+                .userId(null)
+                .build())
+            .toList();
+
+        return DebateRoomSession.builder()
+            .debateRoomId(debateRoomId)
+            .hostUserId(hostUserId)
+            .participantCount(request.getParticipantCount())
+            .prepBetweenEnabled(request.getPrepBetweenEnabled())
+            .prepBetweenSeconds(request.getPrepBetweenSeconds())
+            .prepFinalEnabled(request.getPrepFinalEnabled())
+            .prepFinalSeconds(request.getPrepFinalSeconds())
+            .status(STATUS_WAITING)
+            .steps(steps)
+            .roleAssignments(roleAssignments)
+            .build();
+    }
+
+    private DebateRoom findDebateRoom(Long debateRoomId) {
+
+        return debateRoomRepository.findById(debateRoomId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.DEBATE_ROOM_NOT_FOUND));
+    }
+
+    private void validateGroupExistence(Long groupId) {
+
+        if (!learningGroupRepository.existsById(groupId)) {
+
+            throw new BusinessException(ErrorCode.GROUP_NOT_FOUND);
+        }
+    }
+
+    private User getCurrentUser() {
+
+        Long currentUserId = currentUserIdProvider.currentUserId();
+
+        User currentUser = userRepository.findById(currentUserId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+
+        if (currentUser.isWithdrawn()) {
+
+            throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
+        }
+
+        return currentUser;
+    }
+}
