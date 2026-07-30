@@ -116,6 +116,7 @@ public class DebateRoomService {
         return DebateRoomSession.builder()
             .debateRoomId(debateRoomId)
             .hostUserId(hostUserId)
+            .debateType(request.getDebateType())
             .participantCount(request.getParticipantCount())
             .prepBetweenEnabled(request.getPrepBetweenEnabled())
             .prepBetweenSeconds(request.getPrepBetweenSeconds())

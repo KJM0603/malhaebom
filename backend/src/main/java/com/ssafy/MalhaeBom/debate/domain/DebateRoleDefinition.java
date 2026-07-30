@@ -34,4 +34,15 @@ public class DebateRoleDefinition {
 
   @Column(name = "speech_seconds")
   private Integer speechSeconds;
+
+  public static DebateRoleDefinition create(
+      String debateType, String teamSide, String roleName, int stageOrder, int speechSeconds) {
+    DebateRoleDefinition definition = new DebateRoleDefinition();
+    definition.debateType = debateType;
+    definition.teamSide = teamSide;
+    definition.roleName = roleName;
+    definition.stageOrder = stageOrder;
+    definition.speechSeconds = speechSeconds;
+    return definition;
+  }
 }

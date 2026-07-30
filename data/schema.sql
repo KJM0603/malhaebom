@@ -78,6 +78,7 @@ CREATE TABLE debate_room (
     debate_type VARCHAR(30) NOT NULL,
     created_at TIMESTAMP(0) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ended_at TIMESTAMP(0),
+    deleted_at TIMESTAMP(0),
     prerp_between_enable BOOLEAN,
     prep_between_seconds BIGINT,
     prep_final_enabled BOOLEAN,

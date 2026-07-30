@@ -27,7 +27,9 @@ import org.springframework.data.redis.core.RedisHash;
 public class DebateRoomSession {
 
     public static final String STATUS_WAITING = "WAITING";
+    public static final String STATUS_PREPARING = "PREPARING";
     public static final String STATUS_IN_PROGRESS = "IN_PROGRESS";
+    public static final String STATUS_FINISHED = "FINISHED";
     public static final String ROLE_PARTICIPANT = "PARTICIPANT";
     public static final String ROLE_SPECTATOR = "SPECTATOR";
     public static final String SIDE_PRO = "pro";
@@ -37,6 +39,8 @@ public class DebateRoomSession {
     private Long debateRoomId;
 
     private Long hostUserId;
+
+    private String debateType;
 
     private int participantCount;
 
@@ -80,6 +84,7 @@ public class DebateRoomSession {
 
     /** 대기방 입장(참여자로). 이미 있으면 무시. */
     public void enter(Long userId, String userName) {
+        requireWaiting();
         if (findMember(userId) == null) {
             members.add(
                 Member.builder()
@@ -128,12 +133,13 @@ public class DebateRoomSession {
 
     /** 발언 순서 선택. 같은 팀의 발언 순서는 여러 개 선택 가능하고, 다른 팀 발언 순서는 선택할 수 없다. */
     public void selectSlot(Long userId, int stepOrder) {
+        requireWaiting();
         Member member = requireMember(userId);
         if (!ROLE_PARTICIPANT.equals(member.getRole())) {
             throw new BusinessException(ErrorCode.DEBATE_NOT_PARTICIPANT);
         }
 
-        RoleAssignment slot = findSlot(stepOrder);
+        RoleAssignment slot = findSelectableSlot(stepOrder, userId);
         if (slot == null) {
             throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND);
         }
@@ -153,6 +159,7 @@ public class DebateRoomSession {
 
     /** 다시 선택하기: 내가 고른 발언 순서/팀/준비 상태 일괄 해제. */
     public void resetSelection(Long userId) {
+        requireWaiting();
         Member member = requireMember(userId);
         releaseSlots(userId);
         member.setTeam(null);
@@ -160,6 +167,7 @@ public class DebateRoomSession {
     }
 
     public void setReady(Long userId, boolean ready) {
+        requireWaiting();
         Member member = requireMember(userId);
         if (!ROLE_PARTICIPANT.equals(member.getRole())) {
             throw new BusinessException(ErrorCode.DEBATE_NOT_PARTICIPANT);
@@ -175,10 +183,39 @@ public class DebateRoomSession {
         if (!requesterUserId.equals(hostUserId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
+        if (!STATUS_WAITING.equals(status)) {
+            throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+        }
         if (!canStart()) {
             throw new BusinessException(ErrorCode.DEBATE_START_NOT_READY);
         }
         this.status = STATUS_IN_PROGRESS;
+    }
+
+    public void beginPreparing(
+        int stageOrder, List<Long> speakerIds, int preparationSeconds, long nowEpochMillis) {
+        this.status = STATUS_PREPARING;
+        this.currentStageOrder = stageOrder;
+        this.currentSpeakerIds = new ArrayList<>(speakerIds);
+        this.remainingStageTimeSeconds = preparationSeconds;
+        this.stageElapsedSeconds = 0;
+        this.stageEndsAtEpochMillis = nowEpochMillis + preparationSeconds * 1000L;
+    }
+
+    public void beginSpeech(int speechSeconds, long nowEpochMillis) {
+        this.status = STATUS_IN_PROGRESS;
+        this.remainingStageTimeSeconds = speechSeconds;
+        this.stageElapsedSeconds = 0;
+        this.stageEndsAtEpochMillis = nowEpochMillis + speechSeconds * 1000L;
+    }
+
+    public void finish() {
+        this.status = STATUS_FINISHED;
+        this.currentStageOrder = null;
+        this.currentSpeakerIds = new ArrayList<>();
+        this.remainingStageTimeSeconds = null;
+        this.stageElapsedSeconds = null;
+        this.stageEndsAtEpochMillis = null;
     }
 
     public long advanceStateVersion() {
@@ -187,6 +224,9 @@ public class DebateRoomSession {
 
     /** 참여자가 1명 이상 있고, 모든 참여자가 발언 순서를 하나 이상 맡은 경우 true. */
     public boolean canStart() {
+        if (!STATUS_WAITING.equals(status)) {
+            return false;
+        }
         List<Member> participants =
             members.stream().filter(m -> ROLE_PARTICIPANT.equals(m.getRole())).toList();
         return !participants.isEmpty()
@@ -215,9 +255,16 @@ public class DebateRoomSession {
         return member;
     }
 
-    private RoleAssignment findSlot(int stepOrder) {
+    private void requireWaiting() {
+        if (!STATUS_WAITING.equals(status)) {
+            throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+        }
+    }
+
+    private RoleAssignment findSelectableSlot(int stepOrder, Long userId) {
         return roleAssignments.stream()
             .filter(slot -> slot.getStepOrder() == stepOrder)
+            .filter(slot -> slot.getUserId() == null || userId.equals(slot.getUserId()))
             .findFirst()
             .orElse(null);
     }

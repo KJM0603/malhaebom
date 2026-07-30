@@ -65,13 +65,6 @@ public class WaitingRoomService {
         return persist(session);
     }
 
-    public WaitingRoomStateRes start(Long debateRoomId) {
-        User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.start(user.getId());
-        return persist(session);
-    }
-
     private DebateRoomSession findSession(Long debateRoomId) {
         return debateRoomSessionRepository
             .findById(debateRoomId)

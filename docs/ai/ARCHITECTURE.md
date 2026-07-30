@@ -108,6 +108,7 @@ docs/ai/
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
 - 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
 - Backend WebSocket은 `/topic/debate-rooms/{debateRoomId}/state`에서 대기실·토론 진행 상태 snapshot을 STOMP 이벤트 envelope로 broadcast한다. 현재 대기실 REST 액션과 상태 버전이 연결되어 있으며, 더미 헤더 식별은 개발 검증용이므로 OAuth 연동 시 WebSocket Principal 기반 인증·구독 권한으로 교체한다.
+- `DebateStartService`는 방장 시작 요청 시 Redis 대기실의 역할 배정을 `debate_role_definition`, `debate_room_role`, `debate_transcript`로 사전 기록하고 Redis 상태를 5초 `PREPARING`으로 초기화한다. `DebateStateScheduler`는 만료된 준비·발언 단계를 `DebateStateMachine`으로 전환하고 동일 topic에 상태 이벤트를 broadcast한다. 현재 scheduler는 단일 Backend 프로세스 기준이며 재시작 복구와 LiveKit 미디어 제어는 후속 범위다.
 
 ## 데이터베이스와 저장소
 

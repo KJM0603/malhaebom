@@ -6,6 +6,7 @@ import com.ssafy.MalhaeBom.debate.dto.request.SelectRoleReq;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomStatePublisher;
+import com.ssafy.MalhaeBom.debate.service.DebateStartService;
 import com.ssafy.MalhaeBom.debate.service.WaitingRoomService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +23,7 @@ public class WaitingRoomController implements WaitingRoomApiSpec {
 
     private final WaitingRoomService waitingRoomService;
     private final DebateRoomStatePublisher statePublisher;
+    private final DebateStartService debateStartService;
 
     @Override
     public ResponseEntity<WaitingRoomStateRes> getState(Long debateRoomId) {
@@ -66,7 +68,7 @@ public class WaitingRoomController implements WaitingRoomApiSpec {
 
     @Override
     public ResponseEntity<WaitingRoomStateRes> start(Long debateRoomId) {
-        return ResponseEntity.ok(publish(waitingRoomService.start(debateRoomId)));
+        return ResponseEntity.ok(debateStartService.start(debateRoomId));
     }
 
     private WaitingRoomStateRes publish(WaitingRoomStateRes state) {
