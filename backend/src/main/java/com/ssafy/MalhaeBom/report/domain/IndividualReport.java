@@ -1,12 +1,13 @@
 package com.ssafy.MalhaeBom.report.domain;
 
-import com.ssafy.MalhaeBom.debate.domain.DebateRoomRole;
+import com.ssafy.MalhaeBom.user.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.ForeignKey;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
@@ -23,8 +24,8 @@ public class IndividualReport {
   @Column(name = "report_id")
   private Long reportId;
 
-  @Column(name = "debate_room_role_id")
-  private Long debateRoomRoleId;
+  @Column(name = "user_id", nullable = false)
+  private Long userId;
 
   @Column(name = "priority_improvement", columnDefinition = "TEXT")
   private String priorityImprovement;
@@ -37,11 +38,11 @@ public class IndividualReport {
       foreignKey = @ForeignKey(name = "fk_individual_report_report"))
   private AiReport report;
 
-  @OneToOne(fetch = FetchType.LAZY)
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(
-      name = "debate_room_role_id",
+      name = "user_id",
       insertable = false,
       updatable = false,
-      foreignKey = @ForeignKey(name = "fk_individual_report_role"))
-  private DebateRoomRole debateRoomRole;
+      foreignKey = @ForeignKey(name = "fk_individual_report_user"))
+  private User user;
 }

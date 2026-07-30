@@ -130,7 +130,7 @@ current_user: malhaebom
 spring.jpa.hibernate.ddl-auto=create
 ```
 
-Backend를 실행하면 JPA Entity를 기준으로 ERD v1.4의 18개 테이블과 22개 FK를 생성한다.
+Backend를 실행하면 JPA Entity를 기준으로 ERD v1.5의 18개 테이블과 22개 FK를 생성한다.
 
 ```powershell
 cd backend
@@ -279,7 +279,7 @@ WHERE schemaname = 'public'
 ORDER BY tablename;
 ```
 
-현재 ERD v1.4 기준으로 18개 테이블이 조회되어야 한다.
+현재 ERD v1.5 기준으로 18개 테이블이 조회되어야 한다.
 
 Backend 검증은 `ddl-auto=validate` 상태에서 수행한다. 다음 오류는 DB 초기화가 누락되었거나 Entity와 스키마가 다른 상태를 의미한다.
 

@@ -7,8 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface IndividualReportRepository extends JpaRepository<IndividualReport, Long> {
 
   Optional<IndividualReport>
-      findFirstByDebateRoomRoleUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
+      findFirstByUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
           Long userId, Long groupId);
 
-  Optional<IndividualReport> findByDebateRoomRoleId(Long debateRoomRoleId);
+  Optional<IndividualReport> findByUserIdAndReportDebateRoomId(Long userId, Long debateRoomId);
 }

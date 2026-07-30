@@ -238,7 +238,7 @@ class GroupServiceTests {
     assertThat(response.totalElements()).isEqualTo(1);
     assertThat(response.content().get(0).participationCount()).isEqualTo(7);
     verify(individualReportRepository)
-        .findFirstByDebateRoomRoleUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
+        .findFirstByUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
             20L, 1L);
   }
 
@@ -276,7 +276,7 @@ class GroupServiceTests {
     when(learningGroupRepository.findById(1L)).thenReturn(Optional.of(group("AB12", 1L, 10L)));
     when(groupMemberRepository.findById(new GroupMemberId(20L, 1L))).thenReturn(Optional.of(member));
     when(individualReportRepository
-            .findFirstByDebateRoomRoleUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
+            .findFirstByUserIdAndReportDebateRoomGroupIdOrderByReportCreatedAtDesc(
                 20L, 1L))
         .thenReturn(Optional.of(individualReport));
     when(individualReport.getReportId()).thenReturn(100L);

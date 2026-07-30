@@ -99,7 +99,7 @@ public class StudentHistoryService {
             .map(
                 role ->
                     StudentProfileResponse.DebateHistoryResponse.from(
-                        role, getEvaluation(role.getId())))
+                        role, getEvaluation(student.getId(), role.getDebateRoomId())))
             .toList();
     return StudentProfileResponse.from(
         student,
@@ -126,12 +126,13 @@ public class StudentHistoryService {
                         transcriptAiReportRepository.findAllByTranscriptIdOrderByCreatedAtAsc(
                             transcript.getId())))
             .toList();
-    return StudentDebateDetailResponse.from(role, getEvaluation(role.getId()), transcripts);
+    return StudentDebateDetailResponse.from(
+        role, getEvaluation(studentId, debateRoomId), transcripts);
   }
 
-  private StudentEvaluationResponse getEvaluation(Long debateRoomRoleId) {
+  private StudentEvaluationResponse getEvaluation(Long userId, Long debateRoomId) {
     return individualReportRepository
-        .findByDebateRoomRoleId(debateRoomRoleId)
+        .findByUserIdAndReportDebateRoomId(userId, debateRoomId)
         .map(this::toEvaluation)
         .orElse(null);
   }
