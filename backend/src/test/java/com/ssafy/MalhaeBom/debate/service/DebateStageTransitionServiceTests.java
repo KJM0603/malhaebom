@@ -11,8 +11,10 @@ import static org.mockito.Mockito.when;
 import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
+import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import java.util.List;
@@ -24,6 +26,7 @@ import org.mockito.Mockito;
 class DebateStageTransitionServiceTests {
 
     private final CurrentUserIdProvider currentUserIdProvider = Mockito.mock(CurrentUserIdProvider.class);
+    private final DebateRoomRepository roomRepository = Mockito.mock(DebateRoomRepository.class);
     private final DebateRoomSessionRepository sessionRepository =
         Mockito.mock(DebateRoomSessionRepository.class);
     private final DebateTranscriptRepository transcriptRepository =
@@ -32,6 +35,7 @@ class DebateStageTransitionServiceTests {
     private final DebateControlExecutor controlExecutor = Mockito.mock(DebateControlExecutor.class);
     private final DebateStageTransitionService service = new DebateStageTransitionService(
         currentUserIdProvider,
+        roomRepository,
         sessionRepository,
         transcriptRepository,
         new DebateStateMachine(),
@@ -90,6 +94,23 @@ class DebateStageTransitionServiceTests {
             .isEqualTo(ErrorCode.DEBATE_NOT_CURRENT_SPEAKER);
     }
 
+    @Test
+    void finalizesRoomAndPublishesFinishedStateAfterTheLastStage() {
+        DebateRoomSession session = finalStageSession();
+        DebateRoom room = DebateRoom.builder().id(10L).build();
+        when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+
+        var state = service.advanceByCurrentSpeaker(10L);
+
+        assertThat(state.getStatus()).isEqualTo(DebateRoomSession.STATUS_FINISHED);
+        assertThat(room.getEndedAt()).isNotNull();
+        verify(roomRepository).save(room);
+        verify(statePublisher).publish(
+            eq(DebateRoomStateEventType.DEBATE_FINISHED), any());
+    }
+
     private DebateRoomSession session() {
         return DebateRoomSession.builder()
             .debateRoomId(10L)
@@ -136,6 +157,38 @@ class DebateStageTransitionServiceTests {
                     .userName("user-2")
                     .role(DebateRoomSession.ROLE_PARTICIPANT)
                     .team("con")
+                    .build()))
+            .build();
+    }
+
+    private DebateRoomSession finalStageSession() {
+        return DebateRoomSession.builder()
+            .debateRoomId(10L)
+            .status(DebateRoomSession.STATUS_IN_PROGRESS)
+            .prepBetweenEnabled(false)
+            .currentStageOrder(1)
+            .currentSpeakerIds(List.of(1L))
+            .stageEndsAtEpochMillis(System.currentTimeMillis() + 60_000L)
+            .steps(List.of(
+                DebateRoomSession.Step.builder()
+                    .order(1)
+                    .side("pro")
+                    .label("찬성 입론")
+                    .seconds(60L)
+                    .build()))
+            .roleAssignments(List.of(
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(1)
+                    .side("pro")
+                    .roleLabel("찬성 입론")
+                    .userId(1L)
+                    .build()))
+            .members(List.of(
+                DebateRoomSession.Member.builder()
+                    .userId(1L)
+                    .userName("user-1")
+                    .role(DebateRoomSession.ROLE_PARTICIPANT)
+                    .team("pro")
                     .build()))
             .build();
     }

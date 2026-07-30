@@ -3,10 +3,12 @@ package com.ssafy.MalhaeBom.debate.service;
 import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
+import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import java.time.Instant;
@@ -25,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class DebateStageTransitionService {
 
     private final CurrentUserIdProvider currentUserIdProvider;
+    private final DebateRoomRepository roomRepository;
     private final DebateRoomSessionRepository sessionRepository;
     private final DebateTranscriptRepository transcriptRepository;
     private final DebateStateMachine stateMachine;
@@ -91,6 +94,7 @@ public class DebateStageTransitionService {
         }
 
         closeCurrentStageTranscript(previous, now);
+        finalizeRoomIfFinished(session, transition.eventType(), now);
         session.advanceStateVersion();
         sessionRepository.deleteById(session.getDebateRoomId());
         sessionRepository.save(session);
@@ -98,6 +102,18 @@ public class DebateStageTransitionService {
         WaitingRoomStateRes state = WaitingRoomStateRes.of(session);
         statePublisher.publish(transition.eventType(), state);
         return state;
+    }
+
+    private void finalizeRoomIfFinished(
+        DebateRoomSession session, DebateRoomStateEventType eventType, Instant endedAt) {
+        if (eventType != DebateRoomStateEventType.DEBATE_FINISHED) {
+            return;
+        }
+
+        DebateRoom room = roomRepository.findById(session.getDebateRoomId())
+            .orElseThrow(() -> new BusinessException(ErrorCode.DEBATE_ROOM_NOT_FOUND));
+        room.finish(LocalDateTime.ofInstant(endedAt, java.time.ZoneId.systemDefault()));
+        roomRepository.save(room);
     }
 
     private void closeCurrentStageTranscript(DebateRoomSession previous, Instant endedAt) {

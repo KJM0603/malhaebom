@@ -1,0 +1,133 @@
+# 프론트엔드 토론방 연동 가이드
+
+토론방의 입장, 대기, 시작, 발언자 전환, 종료까지 백엔드가 제공하는 REST·STOMP·LiveKit 계약을 정리한 문서다.
+프론트는 상태를 자체 계산해 확정하지 않고, 서버가 전달하는 전체 상태 스냅샷을 기준으로 화면을 갱신한다.
+
+## 1. REST API
+
+행위자 식별은 요청 바디의 `userId`가 아니라 인증 정보로 처리한다. 로컬 테스트에서는 `X-Dummy-User-Id`, 운영에서는 Bearer JWT를 사용한다.
+액션 성공 응답은 `WaitingRoomStateRes`이며, 대부분의 액션은 같은 상태를 STOMP로 방 전체에 broadcast한다.
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/debate-rooms/{id}/participants` | 현재 대기방·토론 상태 조회. broadcast하지 않음 |
+| POST | `/api/debate-rooms/{id}/enter` | 참여자로 입장 |
+| POST | `/api/debate-rooms/{id}/spectate` | 관전자로 입장 |
+| PATCH | `/api/debate-rooms/{id}/spectate/toggle` | 참여자와 관전자 전환 |
+| POST | `/api/debate-rooms/{id}/role` | 발언 슬롯 선택. body `{ "stepOrder": number }` |
+| POST | `/api/debate-rooms/{id}/role/reset` | 내 역할·팀·준비 상태 초기화 |
+| POST | `/api/debate-rooms/{id}/ready` | 준비 상태 변경. body `{ "ready": boolean }` |
+| POST | `/api/debate-rooms/{id}/start` | 방장이 토론 시작 |
+| POST | `/api/debate-rooms/{id}/advance` | 현재 단일 발언자가 제한시간 전에 다음 단계로 이동 |
+| POST | `/api/debate-rooms/{id}/livekit/token` | 참여자 또는 그룹 관전자의 LiveKit 토큰 발급 |
+
+`/advance`는 현재 발언자만 호출할 수 있다. 같은 순서에 여러 발언자가 있는 교차토론 단계는 제한시간 전 수동 전환을 허용하지 않는다.
+
+주요 `/advance` 오류는 다음과 같다.
+
+| 에러 코드 | 의미 |
+|---|---|
+| `DEBATE_NOT_IN_PROGRESS` | 현재 토론 중이 아님 |
+| `DEBATE_NOT_CURRENT_SPEAKER` | 현재 발언자가 아닌 사용자가 호출함 |
+| `DEBATE_EARLY_ADVANCE_NOT_ALLOWED` | 동시 발언 단계는 제한시간까지 진행해야 함 |
+| `DEBATE_MEDIA_CONTROL_FAILED` | LiveKit mute/unmute 반영에 3회 모두 실패함 |
+
+## 2. STOMP 상태 구독
+
+- WebSocket endpoint: `/ws`
+- 상태 destination: `/topic/debate-rooms/{debateRoomId}/state`
+- 서버가 상태 변경 시 push하며, 프론트가 상태 변경 요청을 보내기 위해 상태 topic에 publish하지 않는다.
+
+상태 이벤트 envelope:
+
+```json
+{
+  "eventId": "uuid",
+  "type": "TURN_STARTED",
+  "debateRoomId": 10,
+  "stateVersion": 4,
+  "occurredAt": "2026-07-30T08:00:00Z",
+  "serverNow": "2026-07-30T08:00:00Z",
+  "state": {
+    "status": "IN_PROGRESS",
+    "currentStageOrder": 2,
+    "currentSpeakerIds": [3],
+    "remainingStageTimeSeconds": 60,
+    "stageElapsedSeconds": 0,
+    "stageEndsAt": "2026-07-30T08:01:00Z",
+    "teamTotalTimeSeconds": { "pro": 180, "con": 180 },
+    "remainingTeamTimeSeconds": { "pro": 120, "con": 180 },
+    "participants": [],
+    "spectators": [],
+    "slots": []
+  }
+}
+```
+
+프론트는 `stateVersion`이 현재 상태보다 큰 이벤트만 반영한다. 화면은 항상 `event.state` 전체 스냅샷으로 렌더링하고 `type`은 카운트다운, 토스트, 라우팅 같은 일회성 UI 트리거로만 사용한다.
+
+상태의 주요 필드는 다음과 같다.
+
+| 필드 | 설명 |
+|---|---|
+| `currentSpeakerIds` | 현재 audio/video 송출이 허용된 발언자 ID 목록. 동시 발언이면 여러 명 |
+| `remainingStageTimeSeconds` | 현재 단계에 남은 그룹 전체 제한시간 |
+| `stageElapsedSeconds` | 현재 단계에서 경과한 시간 |
+| `stageEndsAt` | 서버 기준 단계 종료 예정 시각. 타이머의 기준값 |
+| `teamTotalTimeSeconds` | 팀별 전체 발언시간. 같은 stage는 한 번만 합산 |
+| `remainingTeamTimeSeconds` | 서버가 계산한 팀별 남은 발언시간 |
+| `slots[].speechSeconds` | 해당 슬롯의 발언 제한시간 |
+
+`teamTotalTimeSeconds`와 `remainingTeamTimeSeconds`의 key는 `pro`, `con`이다. 팀 전체 제한시간은 동시 발언자 수와 무관하게 한 번만 차감한다. 준비시간은 팀 시간에서 차감하지 않는다.
+
+## 3. 상태 진행 순서
+
+```text
+WAITING
+  └─ 방장 POST /start
+       └─ PREPARING (최초 5초)
+            └─ TURN_STARTED / IN_PROGRESS
+                 ├─ 제한시간 만료 → 다음 단계
+                 ├─ 현재 단일 발언자 POST /advance → 다음 단계
+                 └─ 동시 발언 단계 → 제한시간까지 유지
+                      └─ 모든 단계 종료 → FINISHED
+```
+
+단계 사이 준비시간이 설정되어 있으면 `DEBATE_PREPARING` 이벤트를 먼저 보낸다. 설정이 없으면 바로 `TURN_STARTED`를 보낸다. 단계 전환은 100ms 주기의 서버 스케줄러가 자동 처리하며, 프론트 타이머가 0이 된 뒤 별도 자동 전환 API를 호출하지 않는다.
+
+토론 시작 시 서버는 역할 정의, 방 역할, transcript 레코드를 미리 생성한다. 각 transcript의 `spokenAt`·`endedAt`은 예정 시각으로 먼저 기록되며, 단계가 실제로 끝나면 해당 단계의 `endedAt`을 실제 전환 시각으로 갱신한다.
+
+## 4. LiveKit 미디어 제어
+
+방 이름은 `malhaebom-debate-{debateRoomId}`, 참여자 identity는 `user-{userId}` 형식이다.
+
+- 참여자는 `WAITING`, `PREPARING`, `IN_PROGRESS` 동안 `canPublish=true`를 유지한다.
+- 관전자는 `canPublish=false`, `canSubscribe=true`다.
+- 단계 전환 때 publish 권한을 회수하거나 참가자를 재연결하지 않는다.
+- 서버가 LiveKit Room Service의 audio/video track mute·unmute만 변경한다.
+- 현재 `currentSpeakerIds`의 모든 참여자는 unmute하고, 나머지 참여자는 mute한다.
+- 필요한 트랙이 없으면 최대 3회 재시도한다. 최종 실패 시 `CONTROL_FAILED`를 보내고 이전 Redis 상태를 유지한다.
+
+따라서 프론트는 단계마다 카메라를 끊었다가 다시 publish하지 않는다. LiveKit의 track muted/unmuted 이벤트를 받아 미디어 UI만 갱신한다.
+
+## 5. 종료 처리
+
+마지막 단계가 끝나면 서버는 다음 순서로 처리한다.
+
+1. 모든 참여자의 audio/video track을 mute한다.
+2. 성공한 참가자의 LiveKit track registry를 Redis에서 삭제한다.
+3. 마지막 단계 transcript의 실제 `endedAt`을 저장한다.
+4. `debate_room.ended_at`에 실제 종료 시각을 저장한다.
+5. Redis 세션을 `FINISHED`로 저장하고 `DEBATE_FINISHED`를 broadcast한다.
+
+종료 후 새로고침한 클라이언트는 `GET /participants`의 `status: FINISHED`를 보고 결과 화면으로 이동한다. `DEBATE_FINISHED` 이벤트의 `state`에는 `currentSpeakerIds: []`, 팀별 남은 시간이 0으로 포함된다.
+
+## 6. 연결 및 재동기화 권장 순서
+
+1. STOMP 연결 후 상태 topic을 구독한다.
+2. `GET /participants`로 초기 snapshot을 조회한다.
+3. LiveKit 토큰을 발급받고 방에 연결한다. 토론 시작 전에 연결해 두는 것을 권장한다.
+4. 수신 이벤트의 `stateVersion`을 비교해 최신 snapshot만 반영한다.
+5. STOMP 또는 LiveKit이 재연결되면 `GET /participants`를 다시 호출한다.
+
+Backend 재시작 중 토론 상태 복구는 현재 범위에 포함하지 않는다.
