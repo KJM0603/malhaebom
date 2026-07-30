@@ -14,6 +14,7 @@ import { DiscussionDeviceCheckPage } from './pages/DiscussionDeviceCheckPage';
 import { DiscussionLivePage } from './pages/DiscussionLivePage';
 import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
 import { GroupEmptyStatePage } from './pages/GroupEmptyStatePage';
+import { LoginPage } from './pages/LoginPage';
 import { MainPage } from './pages/MainPage';
 import { LiveKitDevPage } from './pages/LiveKitDevPage';
 import { MyPage } from './pages/MyPage';
@@ -286,6 +287,7 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<MainPage />} />
+      <Route path="/login" element={<LoginPage />} />
       {/* 컴포넌트 개발용 쇼케이스 페이지. 실제 화면 흐름에는 포함되지 않는다. */}
       <Route path="/dev/showcase" element={<ComponentShowcase />} />
       <Route path="/dev/livekit" element={<LiveKitDevPage />} />
