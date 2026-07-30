@@ -186,6 +186,7 @@ services:
     environment:
       CHOKIDAR_USEPOLLING: "true"
       BACKEND_PROXY_TARGET: http://backend:8080
+      VITE_ALLOWED_HOSTS: ${VITE_ALLOWED_HOSTS:-}
     ports:
       # LAN의 다른 개발 PC가 브라우저로 접근할 수 있도록 호스트 전체 인터페이스에 바인딩한다.
       - "${FRONTEND_PORT:-5173}:5173"
