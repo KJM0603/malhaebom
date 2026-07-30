@@ -1,0 +1,181 @@
+"""AI-009·010 팀 전략 요약과 T1~T4 평가 내부 서비스."""
+
+from __future__ import annotations
+
+import re
+
+from pydantic import ValidationError
+
+from app.clients.evaluation_llm import EvaluationLlmClient
+from app.prompts.team_evaluation import build_team_evaluation_prompts
+from app.schemas.evaluation import (
+    EvaluationRequest,
+    EvaluationTeam,
+    EvaluationTranscript,
+    Rating,
+    TeamCriterionCode,
+    TeamCriterionResult,
+    TeamEvaluationBatchResult,
+    TeamEvaluationResult,
+    TeamSide,
+)
+
+
+class TeamEvaluationError(Exception):
+    """팀 평가 생성 또는 결과 검증 실패의 기본 오류."""
+
+
+class TeamEvaluationResponseError(TeamEvaluationError):
+    """모델 결과가 팀 평가 계약을 충족하지 못할 때 발생한다."""
+
+
+def _normalize_text(value: str) -> str:
+    """인용 비교를 위해 공백만 정규화하고 실제 단어는 바꾸지 않는다."""
+
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _insufficient_team_report(team: EvaluationTeam) -> TeamEvaluationResult:
+    """완료 발언이 없는 팀을 추측 없이 판단 불가로 구성한다."""
+
+    observation = (
+        "완료된 팀 발언이 없어 이 평가 기준의 수행 수준을 판단하기 어렵습니다."
+    )
+    criteria = [
+        TeamCriterionResult(
+            criterion_code=criterion_code,
+            rating=Rating.NOT_ASSESSABLE,
+            observation=observation,
+            improvement=(
+                "평가 가능한 발언이 확보된 뒤 해당 기준의 개선점을 안내할 수 있습니다."
+            ),
+            transcript_feedbacks=[],
+        )
+        for criterion_code in TeamCriterionCode
+    ]
+    return TeamEvaluationResult(
+        team_name=team.team_name,
+        side=team.side,
+        strategy_summary=(
+            "완료된 팀 발언이 없어 논지 전개를 요약하기 어렵습니다."
+        ),
+        priority_improvement=(
+            "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어렵습니다."
+        ),
+        criteria=criteria,
+    )
+
+
+def _transcripts_by_side(
+    request: EvaluationRequest,
+) -> dict[TeamSide, dict[int, EvaluationTranscript]]:
+    """입력 발언을 진영과 transcript_id로 색인한다."""
+
+    return {
+        team.side: {
+            transcript.transcript_id: transcript
+            for user in team.users
+            for transcript in user.transcripts
+        }
+        for team in request.teams
+    }
+
+
+def validate_team_evaluation_result(
+    request: EvaluationRequest,
+    result: TeamEvaluationBatchResult,
+) -> None:
+    """입력과 팀 결과의 진영·팀명·근거 발언·인용 관계를 검증한다."""
+
+    if result.debate_room_id != request.debate_room_id:
+        raise TeamEvaluationResponseError(
+            "team evaluation debate_room_id does not match request"
+        )
+
+    input_teams = {team.side: team for team in request.teams}
+    transcripts = _transcripts_by_side(request)
+
+    for report in result.team_reports:
+        input_team = input_teams[report.side]
+        if report.team_name != input_team.team_name:
+            raise TeamEvaluationResponseError(
+                f"{report.side.value} team_name does not match request"
+            )
+
+        side_transcripts = transcripts[report.side]
+        for criterion in report.criteria:
+            for feedback in criterion.transcript_feedbacks:
+                transcript = side_transcripts.get(feedback.transcript_id)
+                if transcript is None:
+                    raise TeamEvaluationResponseError(
+                        "team criterion feedback must reference a transcript "
+                        "owned by the evaluated team"
+                    )
+
+                quoted_text = _normalize_text(feedback.quoted_text)
+                transcript_text = _normalize_text(transcript.content)
+                if quoted_text not in transcript_text:
+                    raise TeamEvaluationResponseError(
+                        "quoted_text must appear in the referenced transcript"
+                    )
+
+
+class TeamEvaluationService:
+    """전체 전사문을 한 번 분석해 양 팀 요약과 평가를 생성한다."""
+
+    def __init__(self, client: EvaluationLlmClient) -> None:
+        self._client = client
+
+    async def evaluate(
+        self,
+        request: EvaluationRequest,
+    ) -> TeamEvaluationBatchResult:
+        """모델 결과를 고정 스키마로 파싱하고 입력 참조 관계를 검증한다."""
+
+        teams_by_side = {team.side: team for team in request.teams}
+        sides_without_transcripts = {
+            team.side
+            for team in request.teams
+            if not any(user.transcripts for user in team.users)
+        }
+
+        if len(sides_without_transcripts) == len(request.teams):
+            result = TeamEvaluationBatchResult(
+                debate_room_id=request.debate_room_id,
+                team_reports=[
+                    _insufficient_team_report(team) for team in request.teams
+                ],
+            )
+            validate_team_evaluation_result(request, result)
+            return result
+
+        prompts = build_team_evaluation_prompts(request)
+        raw_result = await self._client.generate_team_evaluation(
+            system_prompt=prompts.system_prompt,
+            user_prompt=prompts.user_prompt,
+        )
+        try:
+            result = TeamEvaluationBatchResult.model_validate_json(raw_result)
+        except (ValidationError, ValueError) as exc:
+            raise TeamEvaluationResponseError(
+                "team evaluation response does not match the expected schema"
+            ) from exc
+
+        if sides_without_transcripts:
+            generated_reports = {
+                report.side: report for report in result.team_reports
+            }
+            result = TeamEvaluationBatchResult(
+                debate_room_id=result.debate_room_id,
+                team_reports=[
+                    (
+                        _insufficient_team_report(teams_by_side[side])
+                        if side in sides_without_transcripts
+                        else generated_reports[side]
+                    )
+                    for side in TeamSide
+                ],
+            )
+
+        validate_team_evaluation_result(request, result)
+        return result

@@ -21,6 +21,8 @@ audio_key → MinIO object read → audio validation → GMS Whisper → job res
 
 Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에 대해서만 들어온다. 따라서 컨텍스트를 생성하는 순간 상태는 `IN_PROGRESS`로 시작한다. 전사 완료 후에는 미리 만들어 둔 발언의 `content`만 채워지며, 전사 상태는 `COMPLETED`가 된다.
 
+평가 endpoint는 아직 sample job 접수 계약이며 실제 provider와 background job에는 연결되지 않았다. 내부 `TeamEvaluationService`는 전체 전사문에서 AFF·NEG 팀의 서술형 `strategy_summary`와 T1~T4 평가를 한 번에 생성할 수 있도록 mock 가능한 `EvaluationLlmClient` 경계를 사용한다. 결과는 `TeamEvaluationBatchResult`로 검증하며, 기준별 대표 근거는 최대 2개, 근거 발언과 인용문은 입력 전사문에 실제로 존재해야 한다. 실제 GMS 평가 모델 연결, 공통 재시도·타임아웃과 Backend 결과 반환은 후속 범위다.
+
 컨텍스트 생성 예시는 다음과 같다.
 
 ```json

@@ -144,7 +144,27 @@ class TeamCriterionResult(BaseModel):
     rating: Rating
     observation: str = Field(min_length=1)
     improvement: str = Field(min_length=1)
-    transcript_feedbacks: list[TranscriptFeedback] = Field(default_factory=list)
+    transcript_feedbacks: list[TranscriptFeedback] = Field(
+        default_factory=list,
+        max_length=2,
+    )
+
+    @model_validator(mode="after")
+    def validate_feedbacks(self) -> TeamCriterionResult:
+        """근거 발언 중복과 판단 불가 결과의 근거 연결을 막는다."""
+
+        transcript_ids = [
+            feedback.transcript_id for feedback in self.transcript_feedbacks
+        ]
+        if len(transcript_ids) != len(set(transcript_ids)):
+            raise ValueError(
+                "team criterion transcript feedback ids must be unique"
+            )
+        if self.rating == Rating.NOT_ASSESSABLE and self.transcript_feedbacks:
+            raise ValueError(
+                "not assessable team criterion must not contain transcript feedbacks"
+            )
+        return self
 
 
 class IndividualCriterionResult(BaseModel):
@@ -173,6 +193,24 @@ class TeamEvaluationResult(BaseModel):
         codes = [criterion.criterion_code for criterion in self.criteria]
         if set(codes) != set(TeamCriterionCode) or len(codes) != len(set(codes)):
             raise ValueError("team criteria must contain T1-T4 exactly once")
+        return self
+
+
+class TeamEvaluationBatchResult(BaseModel):
+    """AI-009·010에서 생성하는 양 팀 요약 및 평가 결과."""
+
+    debate_room_id: int = Field(gt=0)
+    team_reports: list[TeamEvaluationResult] = Field(min_length=2, max_length=2)
+
+    @model_validator(mode="after")
+    def validate_team_reports(self) -> TeamEvaluationBatchResult:
+        """AFF·NEG 결과가 정확히 한 번씩 존재하도록 한다."""
+
+        sides = [report.side for report in self.team_reports]
+        if set(sides) != {TeamSide.AFF, TeamSide.NEG} or len(sides) != len(
+            set(sides)
+        ):
+            raise ValueError("team reports must contain AFF and NEG exactly once")
         return self
 
 
