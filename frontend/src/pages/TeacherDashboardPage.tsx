@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { ApiError } from '../api/client';
 import { fetchGroupStudent, fetchGroupStudents, fetchManagedGroups } from '../api/group';
+import { fetchGroupHelpRequests, type HelpRequestLog } from '../api/helpRequest';
 import { updateProfileImage, withdrawAccount } from '../api/user';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -414,8 +415,32 @@ const SORTED_CALL_LOG = [...CALL_LOG].sort((a, b) => a.daysAgo - b.daysAgo);
 
 /** 14일 이내 호출만 (벨 팝업용) */
 const RECENT_CALL_LOG = SORTED_CALL_LOG.filter((e) => e.daysAgo <= 14);
+void RECENT_CALL_LOG;
 
 const CALL_LOG_PAGE_SIZE = 6;
+
+function toRelativeTime(createdAt: string) {
+  const elapsedMs = Math.max(0, Date.now() - new Date(createdAt).getTime());
+  const minutes = Math.floor(elapsedMs / 60000);
+  if (minutes < 1) return '방금 전';
+  if (minutes < 60) return `${minutes}분 전`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}시간 전`;
+  return `${Math.floor(hours / 24)}일 전`;
+}
+
+function toCallLogEntry(log: HelpRequestLog): CallLogEntry {
+  const elapsedDays = Math.max(0, Date.now() - new Date(log.createdAt).getTime()) / 86_400_000;
+  return {
+    id: String(log.requestId),
+    avatarId: AVATARS[Math.abs(log.requesterUserId) % AVATARS.length].id,
+    sender: log.requesterName,
+    reason: log.etcText ? `${log.reason} · ${log.etcText}` : log.reason,
+    room: log.roomName,
+    rel: toRelativeTime(log.createdAt),
+    daysAgo: elapsedDays,
+  };
+}
 
 type MainTab = 'mypage' | 'students';
 type SortKey = 'name' | 'count';
@@ -1183,6 +1208,9 @@ export function TeacherDashboardPage() {
   const [activeTab, setActiveTab] = useState<MainTab>('mypage');
   const [callPage, setCallPage] = useState(0);
   const [bellSeen, setBellSeen] = useState(false);
+  const [callLogs, setCallLogs] = useState<CallLogEntry[]>([]);
+  const [callLogsError, setCallLogsError] = useState('');
+  const [isCallLogsLoading, setIsCallLogsLoading] = useState(true);
 
   const [managedGroups, setManagedGroups] = useState<GroupSummary[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -1220,6 +1248,51 @@ export function TeacherDashboardPage() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isGearOpen]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadCallLogs = async () => {
+      setIsCallLogsLoading(true);
+      setCallLogsError('');
+      try {
+        const groups = await fetchManagedGroups();
+        const logsByGroup = await Promise.all(
+          groups.map(async (group) => {
+            const firstPage = await fetchGroupHelpRequests(group.groupId, 0, 100);
+            const pages = [firstPage];
+            for (let page = 1; page < firstPage.totalPages; page += 1) {
+              pages.push(await fetchGroupHelpRequests(group.groupId, page, 100));
+            }
+            return pages.flatMap((result) => result.content);
+          }),
+        );
+        if (!cancelled) {
+          setCallLogs(
+            logsByGroup
+              .flat()
+              .sort(
+                (left, right) =>
+                  new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
+              )
+              .map(toCallLogEntry),
+          );
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setCallLogsError(
+            error instanceof Error ? error.message : '호출 기록을 불러오지 못했어요.',
+          );
+        }
+      } finally {
+        if (!cancelled) setIsCallLogsLoading(false);
+      }
+    };
+
+    void loadCallLogs();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTab !== 'students') return;
@@ -1364,10 +1437,12 @@ export function TeacherDashboardPage() {
     }
   };
 
-  const unreadRecentCount = bellSeen ? 0 : RECENT_CALL_LOG.length;
+  const sortedCallLogs = callLogs;
+  const recentCallLogs = sortedCallLogs.filter((entry) => entry.daysAgo <= 14);
+  const unreadRecentCount = bellSeen ? 0 : recentCallLogs.length;
 
-  const totalCallPages = Math.max(1, Math.ceil(SORTED_CALL_LOG.length / CALL_LOG_PAGE_SIZE));
-  const visibleCallLog = SORTED_CALL_LOG.slice(
+  const totalCallPages = Math.max(1, Math.ceil(sortedCallLogs.length / CALL_LOG_PAGE_SIZE));
+  const visibleCallLog = sortedCallLogs.slice(
     callPage * CALL_LOG_PAGE_SIZE,
     callPage * CALL_LOG_PAGE_SIZE + CALL_LOG_PAGE_SIZE,
   );
@@ -1395,11 +1470,11 @@ export function TeacherDashboardPage() {
               <BellTitle>🔔 호출 알림</BellTitle>
               <BellPeriod>최근 14일</BellPeriod>
             </BellHeader>
-            {RECENT_CALL_LOG.length === 0 ? (
+            {recentCallLogs.length === 0 ? (
               <EmptyRow>최근 14일간 호출이 없어요.</EmptyRow>
             ) : (
               <BellList>
-                {RECENT_CALL_LOG.slice(0, 6).map((entry) => {
+                {recentCallLogs.slice(0, 6).map((entry) => {
                   const avatar = findAvatar(entry.avatarId);
                   return (
                     <BellRow key={entry.id}>
@@ -1491,8 +1566,10 @@ export function TeacherDashboardPage() {
               <SectionTitle>호출 기록</SectionTitle>
             </SectionHeaderRow>
             <CallLogDescription>
-              <div>지금까지 총 {SORTED_CALL_LOG.length}건</div>
+              <div>지금까지 총 {sortedCallLogs.length}건</div>
             </CallLogDescription>
+            {isCallLogsLoading && <EmptyRow>호출 기록을 불러오는 중이에요.</EmptyRow>}
+            {callLogsError && <EmptyRow>{callLogsError}</EmptyRow>}
             <CallListCard size="sm">
               <CallListBody>
                 {visibleCallLog.length === 0 ? (
