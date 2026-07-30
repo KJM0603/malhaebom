@@ -20,6 +20,8 @@ interface CurrentUserContextValue {
   setAvatarId: (avatarId: string) => void;
   /** 로그인·역할 전환 API가 붙기 전까지, 개발 중 교사/학생 화면을 둘 다 확인하기 위한 목업 전용 함수. */
   setRole: (role: UserRole) => void;
+  /** 온보딩에서 실명을 입력받아 반영할 때 사용한다. */
+  setName: (name: string) => void;
 }
 
 const CurrentUserContext = createContext<CurrentUserContextValue | null>(null);
@@ -32,6 +34,7 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
       user,
       setAvatarId: (avatarId: string) => setUser((prev) => ({ ...prev, avatarId })),
       setRole: (role: UserRole) => setUser((prev) => ({ ...prev, role })),
+      setName: (name: string) => setUser((prev) => ({ ...prev, name })),
     }),
     [user],
   );
