@@ -1,0 +1,243 @@
+package com.ssafy.MalhaeBom.debate.domain;
+
+import com.ssafy.MalhaeBom.common.exception.BusinessException;
+import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.redis.core.RedisHash;
+
+/**
+ * 토론방의 실시간 세션/설정 (Redis). RDB debate_room 은 방 메타만 갖고, 인원·발언 순서(steps)·준비시간·역할 배정·참여자/관전자
+ * 상태 같은 대기방 세션은 이 객체가 Redis에 보관한다. key = debate_room_session:{debateRoomId}
+ */
+// timeToLive: 마지막 활동(save) 기준 6시간 뒤 세션 자동 만료. 활동이 있으면 save 때마다 TTL 이 갱신되고,
+// 방치/종료된 방은 Redis 에서 자동 삭제된다. (RDB debate_room 은 기록용으로 남는다.)
+@RedisHash(value = "debate_room_session", timeToLive = 21_600L)
+@Getter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
+public class DebateRoomSession {
+
+    public static final String STATUS_WAITING = "WAITING";
+    public static final String STATUS_IN_PROGRESS = "IN_PROGRESS";
+    public static final String ROLE_PARTICIPANT = "PARTICIPANT";
+    public static final String ROLE_SPECTATOR = "SPECTATOR";
+    public static final String SIDE_PRO = "pro";
+    public static final String SIDE_CON = "con";
+
+    @Id
+    private Long debateRoomId;
+
+    private Long hostUserId;
+
+    private int participantCount;
+
+    private boolean prepBetweenEnabled;
+
+    private long prepBetweenSeconds;
+
+    private boolean prepFinalEnabled;
+
+    private long prepFinalSeconds;
+
+    private String status;
+
+    @Builder.Default
+    private List<Step> steps = new ArrayList<>();
+
+    @Builder.Default
+    private List<RoleAssignment> roleAssignments = new ArrayList<>();
+
+    @Builder.Default
+    private List<Member> members = new ArrayList<>();
+
+    /** 대기방 입장(참여자로). 이미 있으면 무시. */
+    public void enter(Long userId, String userName) {
+        if (findMember(userId) == null) {
+            members.add(
+                Member.builder()
+                    .userId(userId)
+                    .userName(userName)
+                    .role(ROLE_PARTICIPANT)
+                    .team(null)
+                    .ready(false)
+                    .build());
+        }
+    }
+
+    /** 참여자 <-> 관전자 토글. 관전자로 바뀌면 선택한 역할/준비 상태를 모두 해제한다. */
+    public void toggleSpectator(Long userId) {
+        Member member = requireMember(userId);
+        if (ROLE_PARTICIPANT.equals(member.getRole())) {
+            makeSpectator(member);
+        } else {
+            member.setRole(ROLE_PARTICIPANT);
+        }
+    }
+
+    /** 관전자로 참여(단방향). 대기방에 없으면 관전자로 입장시키고, 참여자였으면 역할을 해제하고 관전자로 전환한다. */
+    public void becomeSpectator(Long userId, String userName) {
+        Member member = findMember(userId);
+        if (member == null) {
+            members.add(
+                Member.builder()
+                    .userId(userId)
+                    .userName(userName)
+                    .role(ROLE_SPECTATOR)
+                    .team(null)
+                    .ready(false)
+                    .build());
+            return;
+        }
+        makeSpectator(member);
+    }
+
+    private void makeSpectator(Member member) {
+        releaseSlots(member.getUserId());
+        member.setTeam(null);
+        member.setReady(false);
+        member.setRole(ROLE_SPECTATOR);
+    }
+
+    /** 발언 순서 선택. 같은 팀의 발언 순서는 여러 개 선택 가능하고, 다른 팀 발언 순서는 선택할 수 없다. */
+    public void selectSlot(Long userId, int stepOrder) {
+        Member member = requireMember(userId);
+        if (!ROLE_PARTICIPANT.equals(member.getRole())) {
+            throw new BusinessException(ErrorCode.DEBATE_NOT_PARTICIPANT);
+        }
+
+        RoleAssignment slot = findSlot(stepOrder);
+        if (slot == null) {
+            throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND);
+        }
+        if (!SIDE_PRO.equals(slot.getSide()) && !SIDE_CON.equals(slot.getSide())) {
+            throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_SELECTABLE);
+        }
+        if (slot.getUserId() != null && !slot.getUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.DEBATE_SLOT_ALREADY_TAKEN);
+        }
+        if (member.getTeam() != null && !member.getTeam().equals(slot.getSide())) {
+            throw new BusinessException(ErrorCode.DEBATE_TEAM_CONFLICT);
+        }
+
+        slot.setUserId(userId);
+        member.setTeam(slot.getSide());
+    }
+
+    /** 다시 선택하기: 내가 고른 발언 순서/팀/준비 상태 일괄 해제. */
+    public void resetSelection(Long userId) {
+        Member member = requireMember(userId);
+        releaseSlots(userId);
+        member.setTeam(null);
+        member.setReady(false);
+    }
+
+    public void setReady(Long userId, boolean ready) {
+        Member member = requireMember(userId);
+        if (!ROLE_PARTICIPANT.equals(member.getRole())) {
+            throw new BusinessException(ErrorCode.DEBATE_NOT_PARTICIPANT);
+        }
+        if (ready && member.getTeam() == null) {
+            throw new BusinessException(ErrorCode.DEBATE_ROLE_REQUIRED);
+        }
+        member.setReady(ready);
+    }
+
+    /** 방장만 시작 가능하며, 모든 참여자가 역할을 선택했어야 한다. */
+    public void start(Long requesterUserId) {
+        if (!requesterUserId.equals(hostUserId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        if (!canStart()) {
+            throw new BusinessException(ErrorCode.DEBATE_START_NOT_READY);
+        }
+        this.status = STATUS_IN_PROGRESS;
+    }
+
+    /** 참여자가 1명 이상 있고, 모든 참여자가 발언 순서를 하나 이상 맡은 경우 true. */
+    public boolean canStart() {
+        List<Member> participants =
+            members.stream().filter(m -> ROLE_PARTICIPANT.equals(m.getRole())).toList();
+        return !participants.isEmpty()
+            && participants.stream().allMatch(m -> ownsSlot(m.getUserId()));
+    }
+
+    public boolean ownsSlot(Long userId) {
+        return roleAssignments.stream().anyMatch(slot -> userId.equals(slot.getUserId()));
+    }
+
+    private void releaseSlots(Long userId) {
+        roleAssignments.stream()
+            .filter(slot -> userId.equals(slot.getUserId()))
+            .forEach(slot -> slot.setUserId(null));
+    }
+
+    private Member findMember(Long userId) {
+        return members.stream().filter(m -> userId.equals(m.getUserId())).findFirst().orElse(null);
+    }
+
+    private Member requireMember(Long userId) {
+        Member member = findMember(userId);
+        if (member == null) {
+            throw new BusinessException(ErrorCode.DEBATE_NOT_IN_ROOM);
+        }
+        return member;
+    }
+
+    private RoleAssignment findSlot(int stepOrder) {
+        return roleAssignments.stream()
+            .filter(slot -> slot.getStepOrder() == stepOrder)
+            .findFirst()
+            .orElse(null);
+    }
+
+    @Getter
+    @Setter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Step {
+
+        private int order;
+        private String side;
+        private String label;
+        private long seconds;
+    }
+
+    /** 발언 순서 배정(누가 어떤 역할). userId 가 null 이면 비어 있는 자리다. */
+    @Getter
+    @Setter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class RoleAssignment {
+
+        private int stepOrder;
+        private String side;
+        private String roleLabel;
+        private Long userId;
+    }
+
+    /** 대기방 구성원. role = PARTICIPANT/SPECTATOR, team = pro/con/null. */
+    @Getter
+    @Setter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Member {
+
+        private Long userId;
+        private String userName;
+        private String role;
+        private String team;
+        private boolean ready;
+    }
+}
