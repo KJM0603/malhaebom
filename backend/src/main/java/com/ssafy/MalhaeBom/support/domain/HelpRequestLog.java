@@ -70,4 +70,18 @@ public class HelpRequestLog {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_help_request_log_handler"))
   private User handler;
+
+  public HelpRequestLog(
+      String reason,
+      String etcText,
+      Long debateRoomId,
+      Long requesterUserId,
+      Long targetTeacherUserId) {
+    this.reason = reason;
+    this.etcText = etcText;
+    this.createdAt = LocalDateTime.now();
+    this.debateRoomId = debateRoomId;
+    this.requesterUserId = requesterUserId;
+    this.handledByUserId = targetTeacherUserId;
+  }
 }

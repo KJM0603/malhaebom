@@ -54,4 +54,17 @@ public class Notification {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_notifications_recipient"))
   private User recipient;
+
+  public Notification(String type, Long referenceId, String message, Long recipientUserId) {
+    this.type = type;
+    this.referenceId = referenceId;
+    this.message = message;
+    this.read = false;
+    this.createdAt = LocalDateTime.now();
+    this.recipientUserId = recipientUserId;
+  }
+
+  public void markRead() {
+    this.read = true;
+  }
 }

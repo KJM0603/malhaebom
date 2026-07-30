@@ -307,6 +307,18 @@ GET /api/groups/{groupId}/help-requests?page=0&size=10
 
 그룹 생성 응답의 `data.inviteCode`를 복사하고 Swagger `Authorize`의 `dummyUser` 값을 `2`로 바꿔 `/api/groups/join`을 호출한다. 헤더가 없으면 `401`, 역할이 맞지 않으면 `403`이 반환된다.
 
+S15P11A605-189 학생 호출·교사 알림:
+
+```text
+POST /api/debate-rooms/{debateRoomId}/help-requests
+GET /api/notifications?page=0&size=20
+GET /api/notifications/unread-count
+PATCH /api/notifications/{notificationId}/read
+GET /api/notifications/stream
+```
+
+호출 요청 본문은 `reason`과 선택적인 `etcText`를 사용한다. 호출 대상 교사는 토론방 소속 그룹의 관리자로 서버가 결정한다. SSE 연결은 `text/event-stream`으로 유지되며 호출 저장 트랜잭션 커밋 후 `help-request` 이벤트를 전달한다. 연결 중 놓친 이벤트는 알림 목록과 미확인 개수 API로 다시 조회한다.
+
 FE (저장소 루트에서 `cd frontend` 후 실행):
 
 ```text

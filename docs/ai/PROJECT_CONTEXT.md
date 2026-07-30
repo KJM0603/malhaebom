@@ -131,4 +131,6 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 토론별 학생 개인 평가는 `individual_report → ai_report_criterion`으로 조회하고, 평가가 없으면 `evaluation`은 `null`이다.
 - 토론 상세에서는 해당 학생의 `debate_room_role`에 연결된 `debate_transcript`를 발언 시각순으로 제공하고, 각 발언의 `transcript_ai_report`와 평가 기준 코드를 함께 제공한다.
 - 교사는 자신이 소유한 그룹의 `help_request_log`를 최신순·페이지 단위로 조회할 수 있다. 다른 교사의 그룹과 학생 사용자는 호출 기록을 조회할 수 없다.
+- 학생은 자신이 참여한 토론방에서 교사를 호출할 수 있다. 호출 대상은 토론방 소속 그룹의 `owner_user_id`로 결정하며 `help_request_log.handled_by_user_id`에 저장한다.
+- 호출 생성 시 대상 교사의 `HELP_REQUEST` 알림을 함께 저장한다. 교사는 알림 목록·미확인 개수 조회와 읽음 처리를 사용할 수 있고, 저장 커밋 후 SSE `help-request` 이벤트를 받는다.
 - 기존 S15P11A605-186 학생 목록·상세 계약은 변경하지 않고, 상세 마이페이지와 토론 상세를 별도 API로 제공한다.
