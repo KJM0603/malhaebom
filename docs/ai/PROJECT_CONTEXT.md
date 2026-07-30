@@ -68,7 +68,7 @@ Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> use
 
 ## 현재 개발 상태
 
-AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.1 기반 토론·리포트 Entity·Repository가 있다.
+AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.4 기반 토론·리포트 Entity·Repository가 있다.
 
 ## 주요 용어
 
@@ -104,12 +104,34 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 선생 역할은 5글자 교사 인증코드의 존재 여부, 만료 시각, 사용 한도를 검증한다.
 - 온보딩 상태 조회를 제공하고, 미완료 사용자의 일반 `/api/**` 접근을 차단한다.
 - BE-003 OAuth 연동 전까지 개발용 `X-Dummy-User-Id` 헤더로 사용자를 식별한다.
-- 개발용 더미 사용자는 `user_id=1` 교사와 `user_id=2` 학생이며, 새 DB에서는 온보딩 API로 역할을 설정한다. 교사코드는 `TCH01`이고 환경변수로 더미 기능을 비활성화할 수 있다.
+- 개발용 더미 데이터가 활성화되면 `user_id=1` 교사와 `user_id=2` 학생을 온보딩 완료 상태로 자동 생성한다. 교사코드는 `TCH01`이고 환경변수로 더미 기능과 더미 데이터 생성을 각각 비활성화할 수 있다.
 - `ROLE_ADMIN`은 온보딩 요청으로 선택할 수 없으며, 관리자 계정의 온보딩 상태 조회 응답에서만 `ADMIN`으로 표현한다.
 
-## ERD v1.2 JPA 모델 상태 (2026-07-28)
+## ERD 및 JPA 모델 상태 (2026-07-29)
 
-- `data/schema.sql`은 ERD v1.2의 16개 테이블 구조로 동기화되었다.
+- `data/schema.sql`과 Backend JPA 모델은 ERD v1.4 스냅샷의 18개 테이블 구조를 기준으로 한다.
+- v1.4에서 `debate_section`이 제거되어 발언 기록은 `debate_room_role`만 직접 참조하고, `final_report`가 추가되었다.
+- `final_report.debate_room_id`는 `debate_room` FK이자 공유 PK로 사용해 토론방당 최종 리포트가 최대 1개만 존재하도록 한다.
+- `debate_room`에는 중간·최종 준비시간 활성화 여부와 초 단위 설정 컬럼이 추가되었다.
 - Backend에는 기존 User·온보딩·그룹 모델과 함께 토론, AI 리포트, 알림, 도움 요청, 금칙어 JPA Entity·Repository 패키지가 추가되었다.
 - 모듈 간 참조는 기존 그룹 모델과 동일하게 FK 식별자 값을 저장하며, 실제 참조 무결성은 PostgreSQL FK로 보장한다.
 - ERD의 `banned.Field`는 이름·타입이 정해지지 않은 자리표시자이므로 구현에서 제외했다.
+
+## BE 그룹 조회·학생 관리 상태 (2026-07-29)
+
+- 교사는 자신이 소유한 관리 그룹 목록과 각 그룹의 학생 목록·학생 상세를 조회할 수 있다.
+- 학생은 자신이 가입한 참여 그룹 목록을 조회할 수 있다.
+- 그룹 학생 목록은 `keyword`로 학생 실명 부분 일치 필터를 지원한다.
+- 학생 목록은 `page=0`, `size=10`을 기본값으로 사용하며 이름 오름차순으로 조회한다.
+- 학생 목록과 상세에는 `individual_report` 기준 해당 그룹·학생의 최신 개인 평가 1건이 포함되며, 평가가 없으면 `recentEvaluation`은 `null`이다.
+- 최근 평가는 `individual_report → ai_report → debate_room`과 `individual_report → debate_room_role` 경로로 그룹과 학생을 모두 제한한다.
+- 학생별 참여 토론 수와 최신 개인 리포트의 `P1`~`P4` 기준별 판정·숫자 점수를 함께 제공한다.
+
+## BE 학생 토론 이력·누적 평가·호출 기록 상태 (2026-07-29)
+
+- 학생은 자신의 마이페이지에서 최신 `user_ai_report` 기반 전체 평가와 참여 토론 이력을 최신순으로 조회할 수 있다.
+- 교사는 자신이 소유한 그룹의 학생에 한해 같은 상세 정보를 조회할 수 있으며, 교사용 조회에서는 지정한 그룹의 토론만 제공한다.
+- 토론별 학생 개인 평가는 `individual_report → ai_report_criterion`으로 조회하고, 평가가 없으면 `evaluation`은 `null`이다.
+- 토론 상세에서는 해당 학생의 `debate_room_role`에 연결된 `debate_transcript`를 발언 시각순으로 제공하고, 각 발언의 `transcript_ai_report`와 평가 기준 코드를 함께 제공한다.
+- 교사는 자신이 소유한 그룹의 `help_request_log`를 최신순·페이지 단위로 조회할 수 있다. 다른 교사의 그룹과 학생 사용자는 호출 기록을 조회할 수 없다.
+- 기존 S15P11A605-186 학생 목록·상세 계약은 변경하지 않고, 상세 마이페이지와 토론 상세를 별도 API로 제공한다.

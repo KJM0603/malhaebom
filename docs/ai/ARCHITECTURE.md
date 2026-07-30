@@ -127,6 +127,21 @@ Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 
 
 - `POST /api/groups`: 교사 그룹 생성
 - `POST /api/groups/join`: 학생의 4자리 초대코드 가입
+- `GET /api/groups/managed`: 교사의 관리 그룹 목록 조회
+- `GET /api/groups/participating`: 학생의 참여 그룹 목록 조회
+- `GET /api/groups/{groupId}/students?keyword=&page=0&size=10`: 관리 그룹 학생 목록과 이름 필터, 페이징, 사용자별 최근 평가 요약 조회
+- `GET /api/groups/{groupId}/students/{studentId}`: 관리 그룹 학생 상세와 최근 평가 요약 조회
+- `GET /api/users/me/student-profile`: 학생 본인의 전체 평가와 참여 토론 이력 조회
+- `GET /api/users/me/debates/{debateRoomId}`: 학생 본인의 토론별 개인 평가·발언·발언 AI 리포트 조회
+- `GET /api/groups/{groupId}/students/{studentId}/profile`: 교사가 관리 학생의 전체 평가와 해당 그룹 토론 이력 조회
+- `GET /api/groups/{groupId}/students/{studentId}/debates/{debateRoomId}`: 교사가 관리 학생의 토론 상세 조회
+- `GET /api/groups/{groupId}/help-requests?page=0&size=10`: 교사가 관리 그룹의 학생 호출 기록을 최신순으로 조회
+
+S15P11A605-186의 학생 목록·상세 API는 요청 교사가 해당 그룹의 `owner_user_id`인지 먼저 검증한다. 다른 교사의 그룹에는 `403`을 반환하며, 그룹에 속하지 않은 학생 상세에는 `404`를 반환한다. 학생 목록은 0부터 시작하는 페이지 번호와 기본 10명 크기를 사용하고 이름 오름차순으로 정렬한다. 페이지 크기는 1~100만 허용한다. 최근 평가 요약은 ERD v1.4에 따라 `individual_report → ai_report → debate_room`으로 그룹을 제한하고 `individual_report → debate_room_role`로 학생을 제한한 뒤 생성 시각이 가장 최근인 1건을 사용한다. 목록의 참여 토론 수는 해당 그룹에서 학생에게 역할이 배정된 서로 다른 토론방 수로 계산한다. 최신 개인 리포트의 `ai_report_criterion`은 `criterionCode`, 원본 `speechScore`, 화면 표시용 숫자 `score`를 제공한다.
+
+개인 평가 기준은 `P1` 주장·근거, `P2` 상대 이해·대응, `P3` 역할·팀 기여, `P4` 명료·존중으로 해석한다. 화면 표시 점수는 `잘함=3`, `부분수행=2`, `개선필요=1`, `판단불가=0`으로 변환한다.
+
+S15P11A605-195의 학생 마이페이지는 최신 `user_ai_report` 1건과 `debate_room_role → debate_room` 참여 토론을 최신순으로 제공한다. 토론별 평가는 `individual_report → ai_report_criterion`, 발언 상세는 `debate_transcript → transcript_ai_report → ai_report_criterion` 경로를 사용한다. 학생 본인은 자신의 데이터만 조회하고, 교사는 소유 그룹의 그룹원과 해당 그룹 토론만 조회한다. `help_request_log` 조회도 토론방의 그룹이 요청 교사의 소유 그룹인지 검증하며 `created_at` 내림차순으로 페이지 처리한다.
 
 LiveKit은 로컬 Compose 서비스로 실행된다. Backend의 개발용 `POST /api/dev/livekit/token`은 `DUMMY_AUTH_ENABLED=true`에서만 등록되며, `LIVEKIT_URL`·토큰·room 이름·identity·TTL을 응답한다. API Key와 Secret은 Backend 환경변수로만 주입하고, Frontend는 응답 토큰으로 LiveKit에 직접 접속한다.
 
@@ -207,15 +222,15 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 
 온보딩 완료 요청의 역할은 학생·교사만 허용한다. 관리자 역할은 운영 인증 또는 관리 경계에서 부여되는 값이므로 온보딩 요청 DTO에는 노출하지 않고, 상태 응답에서는 기존 관리자 계정을 표현할 수 있도록 `ADMIN`을 제공한다.
 
-## Backend ERD v1.2 도메인 구조 (2026-07-28)
+## Backend ERD 도메인 구조 (2026-07-29)
 
-`data/schema.sql`과 Backend JPA 모델은 `1.2v-snapshot.json`을 기준으로 다음 경계로 구성한다.
+`data/schema.sql`과 Backend JPA 모델은 ERD v1.4 스냅샷을 기준으로 한다.
 
 - `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
-- `debate`: 토론방, 토론 역할 정의·배정, 토론 구간, 발언 기록
-- `report`: 토론 종합 리포트, 평가 기준, 발언별 AI 리포트, 사용자 AI 리포트
+- `debate`: 토론방, 토론 역할 정의·배정, 발언 기록
+- `report`: 공통 AI 리포트, 팀·개인·최종 리포트, 평가 기준, 발언별 AI 리포트, 사용자 AI 리포트
 - `notification`: 사용자 알림
 - `support`: 도움 요청 이력
 - `moderation`: 금칙어
 
-모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 `@ManyToOne` 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이며 JPA 메타데이터도 ERD v1.2와 동기화한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`를 참고한다.
+모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 사용한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`와 `docs/ai/decisions/S15P11A605-186-v1.4-schema.md`를 참고한다.
