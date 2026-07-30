@@ -13,6 +13,7 @@
     "prepare": "cd .. && husky frontend/.husky"
   },
   "dependencies": {
+    "livekit-client": "^2.21.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.18.1",
