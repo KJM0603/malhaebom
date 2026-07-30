@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
-import { fetchMyDebate, type StudentDebateDetailResponse } from '../api/student';
+import {
+  fetchMyDebate,
+  fetchStudentDebate,
+  type StudentDebateDetailResponse,
+} from '../api/student';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -198,6 +202,8 @@ const RESULT_DATA: Record<string, DiscussionResult> = {
     transcript: TRANSCRIPT,
   },
 };
+
+void RESULT_DATA;
 
 const CRITERION_NAMES: Record<string, string> = {
   P1: '주장·근거',
@@ -644,7 +650,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
   const { user } = useCurrentUser();
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
   const [studentResult, setStudentResult] = useState<DiscussionResult>();
-  const [isLoading, setIsLoading] = useState(role === 'student');
+  const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   // 선생님 모드: URL search params에서 학생 정보를 가져옴
@@ -659,12 +665,9 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
   const teacherAvatar = teacherProfileImageIdParam
     ? findAvatarByProfileImageId(Number(teacherProfileImageIdParam))
     : (AVATARS.find((a) => a.id === 'tiger') ?? AVATARS[0]);
-  const data =
-    role === 'teacher' ? (discussionId ? RESULT_DATA[discussionId] : undefined) : studentResult;
+  const data = studentResult;
 
   useEffect(() => {
-    if (role !== 'student') return;
-
     const debateRoomId = Number(discussionId);
     if (!Number.isSafeInteger(debateRoomId) || debateRoomId <= 0) {
       setLoadError('올바른 토론방 번호가 아니에요.');
@@ -675,10 +678,22 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     let cancelled = false;
     setIsLoading(true);
     setLoadError('');
-    fetchMyDebate(debateRoomId)
+    const groupId = Number(searchParams.get('groupId'));
+    const studentId = Number(searchParams.get('studentId'));
+    const request =
+      role === 'teacher'
+        ? Number.isSafeInteger(groupId) &&
+          groupId > 0 &&
+          Number.isSafeInteger(studentId) &&
+          studentId > 0
+          ? fetchStudentDebate(groupId, studentId, debateRoomId)
+          : Promise.reject(new Error('학생 또는 그룹 정보가 올바르지 않아요.'))
+        : fetchMyDebate(debateRoomId);
+
+    request
       .then((detail) => {
         if (!cancelled) {
-          setStudentResult(toDiscussionResult(detail, user.name, studentAvatar.id));
+          setStudentResult(toDiscussionResult(detail, studentName, studentAvatar.id));
         }
       })
       .catch((error) => {
@@ -693,7 +708,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [discussionId, role, studentAvatar.id, user.name]);
+  }, [discussionId, role, searchParams, studentAvatar.id, studentName, user.name]);
 
   // 개인 평가는 토론 참여자 본인만 볼 수 있다. 관전자는 팀 결과 화면에서 이 페이지로
   // 오는 경로 자체가 없지만, URL을 직접 입력해 들어오는 경우까지 막는다.
@@ -717,7 +732,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     );
   }
 
-  if (role === 'student' && isLoading) {
+  if (isLoading) {
     return (
       <>
         <AppHeader
@@ -733,7 +748,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     );
   }
 
-  if (role === 'student' && loadError) {
+  if (loadError) {
     return (
       <>
         <AppHeader

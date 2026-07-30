@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { ApiError } from '../api/client';
-import { fetchGroupStudent, fetchGroupStudents, fetchManagedGroups } from '../api/group';
+import { fetchGroupStudents, fetchManagedGroups } from '../api/group';
 import { fetchGroupHelpRequests, type HelpRequestLog } from '../api/helpRequest';
+import { fetchStudentProfile, type StudentProfileResponse } from '../api/student';
 import { updateProfileImage, withdrawAccount } from '../api/user';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -21,6 +22,8 @@ interface StudentCriteria {
 }
 
 interface StudentDebate {
+  debateRoomId?: number;
+  groupId?: number;
   icon: string;
   title: string;
   meta: string;
@@ -258,10 +261,26 @@ function toDashboardStudent(student: GroupStudent, group: GroupSummary): Student
   };
 }
 
-/** 토론 제목 → ResultPage의 discussionId 매핑 */
-const DEBATE_TITLE_TO_ID: Record<string, string> = {
-  '일회용품 금지 토론': 'r1',
-};
+function toTeamLabel(teamSide: string) {
+  return ['PRO', 'pro', '찬성'].includes(teamSide) ? '찬성팀' : '반대팀';
+}
+
+function withStudentProfile(student: Student, profile: StudentProfileResponse): Student {
+  return {
+    ...student,
+    avatarId: findAvatarByProfileImageId(profile.profileImageId).id,
+    name: profile.realName,
+    count: profile.debates.length,
+    debates: profile.debates.map((debate) => ({
+      debateRoomId: debate.debateRoomId,
+      groupId: debate.groupId,
+      icon: '💬',
+      title: debate.debateTopic || debate.roomName,
+      meta: `${toTeamLabel(debate.teamSide)} · ${new Date(debate.createdAt).toLocaleDateString('ko-KR')}`,
+    })),
+    summary: profile.overallEvaluation?.content ?? '아직 등록된 누적 평가가 없어요.',
+  };
+}
 
 const CALL_LOG: CallLogEntry[] = [
   {
@@ -1422,10 +1441,8 @@ export function TeacherDashboardPage() {
     if (!student.groupId || !student.studentId) return;
     setStudentsError('');
     try {
-      const detail = await fetchGroupStudent(student.groupId, student.studentId);
-      const group = managedGroups.find((item) => item.groupId === student.groupId);
-      if (!group) return;
-      const nextStudent = toDashboardStudent(detail, group);
+      const profile = await fetchStudentProfile(student.groupId, student.studentId);
+      const nextStudent = withStudentProfile(student, profile);
       setStudents((current) =>
         current.map((item) =>
           item.id === nextStudent.id && item.groupId === nextStudent.groupId ? nextStudent : item,
@@ -1821,31 +1838,29 @@ export function TeacherDashboardPage() {
               <DebateSidebar>
                 <SidebarLabel>참여한 토론</SidebarLabel>
                 {selectedStudent.debates.length === 0 && (
-                  <FeedbackDescription>
-                    그룹 API에서는 토론 이력 상세를 제공하지 않아요.
-                  </FeedbackDescription>
+                  <FeedbackDescription>아직 참여한 토론 이력이 없어요.</FeedbackDescription>
                 )}
                 {selectedStudent.debates.map((debate) => {
-                  const debateId = DEBATE_TITLE_TO_ID[debate.title];
-                  const handleDebateClick = debateId
-                    ? () =>
-                        navigate(
-                          `/teacher/mypage/result/${debateId}?studentName=${encodeURIComponent(selectedStudent.name)}&studentAvatarId=${selectedStudent.avatarId}&teacherProfileImageId=${user.profileImageId}`,
-                        )
-                    : undefined;
+                  const handleDebateClick =
+                    debate.debateRoomId && debate.groupId
+                      ? () =>
+                          navigate(
+                            `/teacher/mypage/result/${debate.debateRoomId}?groupId=${debate.groupId}&studentId=${selectedStudent.studentId}&studentName=${encodeURIComponent(selectedStudent.name)}&studentAvatarId=${selectedStudent.avatarId}&teacherProfileImageId=${user.profileImageId}`,
+                          )
+                      : undefined;
                   return (
                     <DebateItem
                       key={debate.title + debate.meta}
                       size="sm"
                       onClick={handleDebateClick}
-                      style={{ cursor: debateId ? 'pointer' : 'default' }}
+                      style={{ cursor: handleDebateClick ? 'pointer' : 'default' }}
                     >
                       <DebateIcon>{debate.icon}</DebateIcon>
                       <DebateInfo>
                         <DebateTitle>{debate.title}</DebateTitle>
                         <DebateMeta>{debate.meta}</DebateMeta>
                       </DebateInfo>
-                      <DebateLink>{debateId ? '결과 ›' : '준비중'}</DebateLink>
+                      <DebateLink>{handleDebateClick ? '결과 ›' : '준비중'}</DebateLink>
                     </DebateItem>
                   );
                 })}

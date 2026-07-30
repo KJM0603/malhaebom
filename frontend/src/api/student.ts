@@ -83,3 +83,23 @@ export function fetchMyDebate(debateRoomId: number): Promise<StudentDebateDetail
     auth: true,
   });
 }
+
+export function fetchStudentProfile(
+  groupId: number,
+  studentId: number,
+): Promise<StudentProfileResponse> {
+  return apiFetch<StudentProfileResponse>(`/api/groups/${groupId}/students/${studentId}/profile`, {
+    auth: true,
+  });
+}
+
+export function fetchStudentDebate(
+  groupId: number,
+  studentId: number,
+  debateRoomId: number,
+): Promise<StudentDebateDetailResponse> {
+  return apiFetch<StudentDebateDetailResponse>(
+    `/api/groups/${groupId}/students/${studentId}/debates/${debateRoomId}`,
+    { auth: true },
+  );
+}

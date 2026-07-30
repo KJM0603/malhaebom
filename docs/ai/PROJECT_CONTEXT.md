@@ -140,6 +140,8 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 
 ## FE 그룹·토론방 API 연동 상태 (2026-07-30)
 
+- 교사 학생 관리 화면은 학생 선택 시 `/api/groups/{groupId}/students/{studentId}/profile`로 누적 평가와 토론 이력을 조회하고, 토론 결과 화면은 `/api/groups/{groupId}/students/{studentId}/debates/{debateRoomId}`로 해당 학생의 개인 평가와 발언 기록을 조회한다.
+
 - Frontend는 인증 공통 클라이언트를 통해 그룹 생성·가입, 역할별 그룹 목록, 그룹 학생 목록·상세 API를 호출한다.
 - 메인 화면은 선택 그룹의 토론방 목록을 전체 페이지 조회하고, 토론방 생성 화면에는 선택 그룹 ID를 전달한다.
 - 토론방 생성 성공 시 응답의 실제 `debateRoomId`로 대기방에 이동하며, 교사는 메인 화면에서 명세상 `PATCH`인 삭제 API를 호출할 수 있다.
