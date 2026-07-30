@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import { createDebateRoom } from '../api/debateRoom';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -731,6 +732,7 @@ const initialFormat = getFormat('minsa');
 
 export function DiscussionRoomCreatePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useCurrentUser();
   const avatar = findAvatarByProfileImageId(user.profileImageId);
   const stepRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
@@ -750,6 +752,9 @@ export function DiscussionRoomCreatePage() {
   });
   const [showErrors, setShowErrors] = useState(false);
   const [createdPayload, setCreatedPayload] = useState<CreateDiscussionRoomPayload | null>(null);
+  const [createdRoomId, setCreatedRoomId] = useState<number | null>(null);
+  const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [draggingStepId, setDraggingStepId] = useState<number | null>(null);
   const [dropTargetStepId, setDropTargetStepId] = useState<number | null>(null);
   const [invalidShortStepIds, setInvalidShortStepIds] = useState<number[]>([]);
@@ -897,7 +902,7 @@ export function DiscussionRoomCreatePage() {
     updateStep(step.id, { seconds: nextSeconds });
   };
 
-  const submit = () => {
+  const submit = async () => {
     setShowErrors(true);
     if (settingsError) return;
 
@@ -924,9 +929,35 @@ export function DiscussionRoomCreatePage() {
     }
 
     const payload = buildPayload(basicInfo, settings);
-    console.log('create discussion room payload', payload);
-    setCreatedPayload(payload);
-    setView('complete');
+    const groupId = Number(searchParams.get('groupId'));
+    if (!Number.isSafeInteger(groupId) || groupId <= 0) {
+      setSubmitError('토론방을 만들 그룹을 확인할 수 없어요. 메인에서 다시 시도해 주세요.');
+      return;
+    }
+
+    setSubmitError('');
+    setIsSubmitting(true);
+    try {
+      const result = await createDebateRoom({
+        roomName: payload.title,
+        debateTopic: payload.topic,
+        debateType: payload.formatId,
+        groupId,
+        participantCount: payload.participantCount,
+        steps: payload.steps,
+        prepBetweenEnabled: payload.preparation.between.enabled,
+        prepBetweenSeconds: payload.preparation.between.seconds,
+        prepFinalEnabled: payload.preparation.final.enabled,
+        prepFinalSeconds: payload.preparation.final.seconds,
+      });
+      setCreatedPayload(payload);
+      setCreatedRoomId(result.debateRoomId);
+      setView('complete');
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : '토론방을 만들지 못했어요.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const headerTitle = view === 'settings' ? '토론 형식 설정' : '새 토론방 만들기';
@@ -1307,8 +1338,14 @@ export function DiscussionRoomCreatePage() {
             >
               이전
             </Button>
-            <Button variant="secondary" fullWidth onClick={submit}>
-              토론방 개설하기
+            {submitError && <HintText $error>{submitError}</HintText>}
+            <Button
+              variant="secondary"
+              fullWidth
+              onClick={() => void submit()}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? '개설하는 중…' : '토론방 개설하기'}
             </Button>
           </ActionRow>
         </Main>
@@ -1337,7 +1374,7 @@ export function DiscussionRoomCreatePage() {
               variant="primary"
               fullWidth
               onClick={() => {
-                navigate('/rooms/mock-room/lobby');
+                if (createdRoomId) navigate(`/rooms/${createdRoomId}/lobby`);
               }}
             >
               대기방으로 이동하기

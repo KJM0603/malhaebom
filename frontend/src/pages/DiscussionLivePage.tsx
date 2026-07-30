@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import { createHelpRequest } from '../api/helpRequest';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -259,6 +260,11 @@ const StageActions = styled.div`
   margin-top: ${({ theme }) => theme.spacing.lg};
 `;
 
+const HelpNotice = styled.span<{ $error: boolean }>`
+  color: ${({ $error, theme }) => ($error ? theme.colors.danger : theme.colors.secondaryLight)};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+`;
+
 const SidePanel = styled.aside`
   display: flex;
   flex-direction: column;
@@ -508,6 +514,9 @@ export function DiscussionLivePage() {
   const { roomId } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
   const [currentOrder, setCurrentOrder] = useState(3);
+  const [isRequestingHelp, setIsRequestingHelp] = useState(false);
+  const [helpNotice, setHelpNotice] = useState('');
+  const [helpError, setHelpError] = useState(false);
 
   const speakerRows = useMemo(
     () => buildSpeakerRows(MOCK_SPEAKER_ORDER, currentOrder),
@@ -519,6 +528,27 @@ export function DiscussionLivePage() {
 
   const handleNextSpeaker = () => {
     setCurrentOrder((order) => (order >= speakerRows.length ? 1 : order + 1));
+  };
+
+  const requestTeacherHelp = async () => {
+    const debateRoomId = Number(roomId);
+    if (!Number.isSafeInteger(debateRoomId) || debateRoomId <= 0 || isRequestingHelp) return;
+
+    setIsRequestingHelp(true);
+    setHelpNotice('');
+    setHelpError(false);
+    try {
+      await createHelpRequest(debateRoomId, {
+        reason: '교사 호출',
+        etcText: '토론 진행 중 도움이 필요해요.',
+      });
+      setHelpNotice('선생님께 도움을 요청했어요.');
+    } catch (error) {
+      setHelpError(true);
+      setHelpNotice(error instanceof Error ? error.message : '호출 요청을 보내지 못했어요.');
+    } finally {
+      setIsRequestingHelp(false);
+    }
   };
 
   return (
@@ -558,12 +588,23 @@ export function DiscussionLivePage() {
               </SpeakerInfo>
             </SpeakerCard>
             <StageActions>
+              {user.role === 'student' && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={isRequestingHelp}
+                  onClick={() => void requestTeacherHelp()}
+                >
+                  {isRequestingHelp ? '호출 중…' : '선생님 호출'}
+                </Button>
+              )}
               <Button size="sm" variant="secondary" onClick={handleNextSpeaker}>
                 다음 발언
               </Button>
               <Button size="sm" variant="outline" disabled>
                 {completedCount}/{speakerRows.length} 완료
               </Button>
+              {helpNotice && <HelpNotice $error={helpError}>{helpNotice}</HelpNotice>}
             </StageActions>
           </Stage>
           <SidePanel>

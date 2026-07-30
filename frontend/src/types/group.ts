@@ -1,6 +1,3 @@
-/** Backend group API 계약(POST /api/groups, POST /api/groups/join)에 맞춘 타입.
- * 프론트엔드 API 연동 계층이 아직 없어 화면은 이 타입으로 목업 데이터를 다룬다. */
-
 export interface CreateGroupPayload {
   groupName: string;
   groupDescription?: string;
@@ -23,11 +20,51 @@ export interface JoinGroupResult {
   memberCount: number;
 }
 
-/** 메인 페이지 상단 그룹 필터에 필요한 요약 정보. API 연동 전이라 목업 데이터로 다룬다. */
+export interface GroupSummary {
+  groupId: number;
+  groupName: string;
+  groupDescription: string | null;
+  memberCount: number;
+  /** 참여 그룹 조회에서는 공개되지 않는다. */
+  inviteCode: string | null;
+}
+
+export interface CriterionScore {
+  criterionCode: string;
+  speechScore: string;
+  score: number;
+}
+
+export interface RecentEvaluation {
+  reportId: number;
+  summary: string;
+  createdAt: string;
+  criterionScores: CriterionScore[];
+}
+
+export interface GroupStudent {
+  studentId: number;
+  realName: string;
+  profileImageId: number;
+  participationCount: number;
+  recentEvaluation: RecentEvaluation | null;
+}
+
+export interface PageResponse<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  first: boolean;
+  last: boolean;
+}
+
+/** 메인 페이지 표현에 필요한 그룹 요약 정보. */
 export interface MyGroupSummary {
-  id: string;
+  id: number;
   name: string;
-  inviteCode: string;
+  inviteCode: string | null;
   memberCount: number;
   icon: string;
 }
