@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
+import { createGroup, joinGroup } from '../api/group';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
@@ -192,22 +193,12 @@ const CodeBox = styled.div`
 `;
 
 const INVITE_CODE_LENGTH = 4;
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** Backend CreateGroupRequest.groupName의 @Size(max = 100)과 맞춘다. */
 const MAX_GROUP_NAME_LENGTH = 100;
 /** Invite code는 영문 대문자·숫자만 사용하므로(SecureInviteCodeGenerator), 그 외 문자는 입력 단계에서 걸러 불필요한 서버 왕복을 막는다. */
 const INVITE_CODE_ALLOWED_CHARS = /[^A-Z0-9]/g;
 
 const GENERIC_ERROR_MESSAGE = '잠시 후 다시 시도해 주세요.';
-
-/** 실제 코드는 Backend가 SecureRandom으로 발급하지만, API 연동 전이라 화면 확인용으로만 생성한다. */
-function generateMockInviteCode() {
-  let code = '';
-  for (let i = 0; i < INVITE_CODE_LENGTH; i += 1) {
-    code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-  }
-  return code;
-}
 
 export function GroupEmptyStatePage() {
   const navigate = useNavigate();
@@ -260,16 +251,9 @@ export function GroupEmptyStatePage() {
     setIsCreateSubmitting(true);
 
     try {
-      const payload = { groupName: trimmedName };
-      console.log('create group payload', payload);
-      // TODO: API 연동 계층이 생기면 아래 목업 대신 POST /api/groups 응답으로 교체한다.
-      setCreateResult({
-        groupId: 1,
-        groupName: payload.groupName,
-        inviteCode: generateMockInviteCode(),
-      });
-    } catch {
-      setCreateServerError(GENERIC_ERROR_MESSAGE);
+      setCreateResult(await createGroup({ groupName: trimmedName }));
+    } catch (error) {
+      setCreateServerError(error instanceof Error ? error.message : GENERIC_ERROR_MESSAGE);
     } finally {
       setIsCreateSubmitting(false);
     }
@@ -286,17 +270,11 @@ export function GroupEmptyStatePage() {
     setIsJoinSubmitting(true);
 
     try {
-      const payload = { inviteCode };
-      console.log('join group payload', payload);
-      // TODO: API 연동 계층이 생기면 아래 목업 대신 POST /api/groups/join 응답으로 교체한다.
-      // 코드가 없거나(404) 이미 속한 그룹이면(409) catch에서 joinServerError로 안내 문구를 띄운다.
-      setJoinResult({
-        groupId: 1,
-        groupName: '4학년 2반 토론반',
-        memberCount: 12,
-      });
-    } catch {
-      setJoinServerError('그룹 코드를 다시 확인해 주세요.');
+      setJoinResult(await joinGroup({ inviteCode }));
+    } catch (error) {
+      setJoinServerError(
+        error instanceof Error ? error.message : '그룹 코드를 다시 확인해 주세요.',
+      );
     } finally {
       setIsJoinSubmitting(false);
     }

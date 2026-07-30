@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { ApiError } from '../api/client';
+import { fetchGroupStudent, fetchGroupStudents, fetchManagedGroups } from '../api/group';
 import { updateProfileImage, withdrawAccount } from '../api/user';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -9,6 +10,7 @@ import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+import type { GroupStudent, GroupSummary } from '../types/group';
 
 interface StudentCriteria {
   claim: string;
@@ -30,6 +32,8 @@ interface StudentFeedbackPoint {
 
 interface Student {
   id: string;
+  studentId?: number;
+  groupId?: number;
   avatarId: string;
   name: string;
   count: number;
@@ -49,8 +53,6 @@ interface CallLogEntry {
   rel: string;
   daysAgo: number;
 }
-
-const GROUPS = ['전체', '4학년 2반 토론반', '5학년 1반 토론반'];
 
 const STUDENTS: Student[] = [
   {
@@ -217,8 +219,43 @@ const GENERATED_STUDENTS: Student[] = EXTRA_NAMES.map((name, index) => {
   };
 });
 
+/** 레이아웃 개발용 샘플. 실제 학생 관리 화면 데이터는 그룹 API 응답을 사용한다. */
 const ALL_STUDENTS: Student[] = [...STUDENTS, ...GENERATED_STUDENTS];
+void ALL_STUDENTS;
 const STUDENTS_PAGE_SIZE = 10;
+
+function scoreToStars(score: number | undefined) {
+  return score && score > 0 ? '⭐'.repeat(score) : '-';
+}
+
+function toDashboardStudent(student: GroupStudent, group: GroupSummary): Student {
+  const scores = Object.fromEntries(
+    (student.recentEvaluation?.criterionScores ?? []).map((criterion) => [
+      criterion.criterionCode,
+      criterion.score,
+    ]),
+  );
+  const avatar = findAvatarByProfileImageId(student.profileImageId);
+
+  return {
+    id: `${group.groupId}:${student.studentId}`,
+    studentId: student.studentId,
+    groupId: group.groupId,
+    avatarId: avatar.id,
+    name: student.realName,
+    count: student.participationCount,
+    group: group.groupName,
+    criteria: {
+      claim: scoreToStars(scores.P1),
+      oppose: scoreToStars(scores.P2),
+      role: scoreToStars(scores.P3),
+      clarity: scoreToStars(scores.P4),
+    },
+    debates: [],
+    feedback: [],
+    summary: student.recentEvaluation?.summary ?? '아직 등록된 평가가 없어요.',
+  };
+}
 
 /** 토론 제목 → ResultPage의 discussionId 매핑 */
 const DEBATE_TITLE_TO_ID: Record<string, string> = {
@@ -1147,7 +1184,11 @@ export function TeacherDashboardPage() {
   const [callPage, setCallPage] = useState(0);
   const [bellSeen, setBellSeen] = useState(false);
 
-  const [groupFilter, setGroupFilter] = useState(GROUPS[0]);
+  const [managedGroups, setManagedGroups] = useState<GroupSummary[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [studentsError, setStudentsError] = useState('');
+  const [isStudentsLoading, setIsStudentsLoading] = useState(false);
+  const [groupFilter, setGroupFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -1179,6 +1220,48 @@ export function TeacherDashboardPage() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isGearOpen]);
+
+  useEffect(() => {
+    if (activeTab !== 'students') return;
+
+    let cancelled = false;
+    const loadStudents = async () => {
+      setIsStudentsLoading(true);
+      setStudentsError('');
+      try {
+        const groups = await fetchManagedGroups();
+        const groupStudents = await Promise.all(
+          groups.map(async (group) => {
+            const firstPage = await fetchGroupStudents(group.groupId, { size: 100 });
+            const pages = [firstPage];
+            for (let page = 1; page < firstPage.totalPages; page += 1) {
+              pages.push(await fetchGroupStudents(group.groupId, { page, size: 100 }));
+            }
+            return pages
+              .flatMap((result) => result.content)
+              .map((student) => toDashboardStudent(student, group));
+          }),
+        );
+        if (!cancelled) {
+          setManagedGroups(groups);
+          setStudents(groupStudents.flat());
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setStudentsError(
+            error instanceof Error ? error.message : '학생 목록을 불러오지 못했어요.',
+          );
+        }
+      } finally {
+        if (!cancelled) setIsStudentsLoading(false);
+      }
+    };
+
+    void loadStudents();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
 
   const openEditModal = () => {
     setPendingName(user.name);
@@ -1229,8 +1312,8 @@ export function TeacherDashboardPage() {
   };
 
   const filteredStudents = useMemo(() => {
-    const filtered = ALL_STUDENTS.filter((student) => {
-      const matchesGroup = groupFilter === '전체' || student.group === groupFilter;
+    const filtered = students.filter((student) => {
+      const matchesGroup = groupFilter === 'all' || student.groupId === Number(groupFilter);
       const matchesSearch = student.name.includes(search.trim());
       return matchesGroup && matchesSearch;
     });
@@ -1241,7 +1324,7 @@ export function TeacherDashboardPage() {
     });
 
     return sorted;
-  }, [groupFilter, search, sortKey, sortDir]);
+  }, [students, groupFilter, search, sortKey, sortDir]);
 
   const totalStudentPages = Math.max(1, Math.ceil(filteredStudents.length / STUDENTS_PAGE_SIZE));
   const studentPageIndex = Math.min(studentPage, totalStudentPages - 1);
@@ -1260,7 +1343,26 @@ export function TeacherDashboardPage() {
     setStudentPage(0);
   };
 
-  const selectedStudent = ALL_STUDENTS.find((student) => student.id === selectedStudentId) ?? null;
+  const selectedStudent = students.find((student) => student.id === selectedStudentId) ?? null;
+
+  const selectStudent = async (student: Student) => {
+    if (!student.groupId || !student.studentId) return;
+    setStudentsError('');
+    try {
+      const detail = await fetchGroupStudent(student.groupId, student.studentId);
+      const group = managedGroups.find((item) => item.groupId === student.groupId);
+      if (!group) return;
+      const nextStudent = toDashboardStudent(detail, group);
+      setStudents((current) =>
+        current.map((item) =>
+          item.id === nextStudent.id && item.groupId === nextStudent.groupId ? nextStudent : item,
+        ),
+      );
+      setSelectedStudentId(nextStudent.id);
+    } catch (error) {
+      setStudentsError(error instanceof Error ? error.message : '학생 정보를 불러오지 못했어요.');
+    }
+  };
 
   const unreadRecentCount = bellSeen ? 0 : RECENT_CALL_LOG.length;
 
@@ -1469,9 +1571,10 @@ export function TeacherDashboardPage() {
                   setStudentPage(0);
                 }}
               >
-                {GROUPS.map((group) => (
-                  <option key={group} value={group}>
-                    {group}
+                <option value="all">전체</option>
+                {managedGroups.map((group) => (
+                  <option key={group.groupId} value={group.groupId}>
+                    {group.groupName}
                   </option>
                 ))}
               </Select>
@@ -1485,6 +1588,9 @@ export function TeacherDashboardPage() {
                 placeholder="학생 이름 검색"
               />
             </StudentsToolbar>
+
+            {isStudentsLoading && <EmptyRow>학생 목록을 불러오는 중이에요.</EmptyRow>}
+            {studentsError && <EmptyRow>{studentsError}</EmptyRow>}
 
             <TableCard size="sm">
               <TableHeaderRow>
@@ -1520,7 +1626,7 @@ export function TeacherDashboardPage() {
                           <span>{student.criteria.oppose}</span>
                           <span>{student.criteria.role}</span>
                           <span>{student.criteria.clarity}</span>
-                          <DetailLink onClick={() => setSelectedStudentId(student.id)}>
+                          <DetailLink onClick={() => void selectStudent(student)}>
                             상세 ›
                           </DetailLink>
                         </TableRow>
@@ -1620,14 +1726,16 @@ export function TeacherDashboardPage() {
                   <FeedbackTitle>누적 종합 피드백</FeedbackTitle>
                   <FeedbackSubtitle>지금까지 토론 {selectedStudent.count}회</FeedbackSubtitle>
                 </FeedbackHeader>
-                <FeedbackList>
-                  {selectedStudent.feedback.map((point, index) => (
-                    <div key={point.head}>
-                      <FeedbackLabel $index={index}>{point.head}</FeedbackLabel>
-                      <FeedbackDescription>{point.text}</FeedbackDescription>
-                    </div>
-                  ))}
-                </FeedbackList>
+                {selectedStudent.feedback.length > 0 && (
+                  <FeedbackList>
+                    {selectedStudent.feedback.map((point, index) => (
+                      <div key={point.head}>
+                        <FeedbackLabel $index={index}>{point.head}</FeedbackLabel>
+                        <FeedbackDescription>{point.text}</FeedbackDescription>
+                      </div>
+                    ))}
+                  </FeedbackList>
+                )}
                 <SummaryBox>
                   <b>종합 총평</b> — {selectedStudent.summary}
                 </SummaryBox>
@@ -1635,6 +1743,11 @@ export function TeacherDashboardPage() {
 
               <DebateSidebar>
                 <SidebarLabel>참여한 토론</SidebarLabel>
+                {selectedStudent.debates.length === 0 && (
+                  <FeedbackDescription>
+                    그룹 API에서는 토론 이력 상세를 제공하지 않아요.
+                  </FeedbackDescription>
+                )}
                 {selectedStudent.debates.map((debate) => {
                   const debateId = DEBATE_TITLE_TO_ID[debate.title];
                   const handleDebateClick = debateId
