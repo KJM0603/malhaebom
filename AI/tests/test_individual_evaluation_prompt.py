@@ -1,0 +1,73 @@
+"""대상 사용자 개인 평가 프롬프트 테스트."""
+
+from datetime import datetime, timedelta
+
+from app.prompts.individual_evaluation import (
+    build_individual_evaluation_prompts,
+)
+from app.schemas.evaluation import EvaluationRequest
+
+
+def _request() -> EvaluationRequest:
+    start = datetime(2026, 7, 30, 10, 0, 0)
+    return EvaluationRequest.model_validate(
+        {
+            "debate_room_id": 17,
+            "topic": "교실에서 일회용품 사용을 제한해야 하는가",
+            "format": "modified_karl_popper_3v3",
+            "teams": [
+                {
+                    "side": "AFF",
+                    "team_name": "찬성팀",
+                    "users": [
+                        {
+                            "user_id": 101,
+                            "transcripts": [
+                                {
+                                    "transcript_id": 11,
+                                    "role": "찬성 반론",
+                                    "stage_order": 2,
+                                    "content": "벌점은 습관을 바꾸는 보조 수단입니다.",
+                                    "spoken_at": start + timedelta(minutes=2),
+                                    "ended_at": start + timedelta(minutes=3),
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "side": "NEG",
+                    "team_name": "반대팀",
+                    "users": [
+                        {
+                            "user_id": 201,
+                            "transcripts": [
+                                {
+                                    "transcript_id": 21,
+                                    "role": "반대 입론",
+                                    "stage_order": 1,
+                                    "content": "벌점보다 교육이 먼저입니다.",
+                                    "spoken_at": start,
+                                    "ended_at": start + timedelta(minutes=1),
+                                }
+                            ],
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+
+
+def test_prompt_marks_target_and_context_transcripts() -> None:
+    """대상 사용자 발언과 다른 참여자의 맥락 발언을 구분한다."""
+
+    prompts = build_individual_evaluation_prompts(_request(), 101)
+
+    assert "[user_id=101][평가 대상][transcript_id=11]" in prompts.user_prompt
+    assert "[user_id=201][맥락 참고][transcript_id=21]" in prompts.user_prompt
+    assert prompts.user_prompt.index("[transcript_id=21]") < (
+        prompts.user_prompt.index("[transcript_id=11]")
+    )
+    assert "다른 참여자의 행동" in prompts.system_prompt
+    assert "P1, P2, P3, P4를 정확히 한 번씩" in prompts.system_prompt

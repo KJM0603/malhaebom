@@ -15,3 +15,13 @@ class EvaluationLlmClient(Protocol):
         """양 팀 전략 요약과 T1~T4 평가 JSON을 생성한다."""
 
         ...
+
+    async def generate_individual_evaluation(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> str:
+        """대상 사용자 한 명의 P1~P4 평가 JSON을 생성한다."""
+
+        ...
