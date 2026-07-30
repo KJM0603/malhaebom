@@ -1,11 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import {
+  enterWaitingRoom,
+  fetchWaitingRoomState,
+  resetWaitingRoomRoles,
+  selectWaitingRoomRole,
+  setWaitingRoomReady,
+  spectateWaitingRoom,
+  startWaitingRoom,
+  toggleWaitingRoomSpectator,
+  type WaitingRoomState,
+} from '../api/waitingRoom';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { StatusBadge } from '../components/StatusBadge';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
 type TeamSide = 'pro' | 'con';
@@ -38,129 +49,8 @@ interface ChatMessage {
   filterResult: 'clean' | 'masked';
 }
 
-const MOCK_PARTICIPANTS: LobbyParticipant[] = [
-  { id: 'u2', name: '김민준', avatarId: 'fox', status: 'ready' },
-  { id: 'u3', name: '이서연', avatarId: 'cat', status: 'ready' },
-  { id: 'u4', name: '박지호', avatarId: 'rabbit', status: 'ready' },
-  { id: 'u5', name: '정하윤', avatarId: 'dog', status: 'ready' },
-  { id: 'u6', name: '문하람', avatarId: 'hamster', status: 'ready' },
-  { id: 'u7', name: '강태오', avatarId: 'panda', status: 'ready' },
-  { id: 'u8', name: '서준우', avatarId: 'tiger', status: 'ready' },
-];
-
-const MOCK_SPECTATORS: LobbyParticipant[] = [
-  { id: 's1', name: '오지훈 선생님', avatarId: 'tiger', status: 'ready' },
-  { id: 's2', name: '서준우', avatarId: 'wolf', status: 'waiting' },
-  { id: 's3', name: '한지우', avatarId: 'rabbit', status: 'waiting' },
-  { id: 's4', name: '강태오', avatarId: 'panda', status: 'waiting' },
-  { id: 's5', name: '윤서안', avatarId: 'dog', status: 'waiting' },
-];
-
-const MOCK_ROLE_SLOTS: DebateRoleSlot[] = [
-  {
-    id: 'pro-opening',
-    side: 'pro',
-    order: 1,
-    title: '찬성 입론',
-    description: '입장과 핵심 근거를 먼저 제시해요',
-    seconds: 120,
-    assignedUserId: 'u1',
-  },
-  {
-    id: 'con-opening',
-    side: 'con',
-    order: 2,
-    title: '반대 입론',
-    description: '반대 입장과 기준을 분명히 말해요',
-    seconds: 120,
-    assignedUserId: 'u4',
-  },
-  {
-    id: 'pro-rebuttal',
-    side: 'pro',
-    order: 3,
-    title: '찬성 반론',
-    description: '반대 근거의 약한 부분을 짚어요',
-    seconds: 90,
-    assignedUserId: 'u3',
-  },
-  {
-    id: 'con-rebuttal',
-    side: 'con',
-    order: 4,
-    title: '반대 반론',
-    description: '찬성 근거를 반박하고 대안을 말해요',
-    seconds: 90,
-    assignedUserId: 'u5',
-  },
-  {
-    id: 'pro-final',
-    side: 'pro',
-    order: 5,
-    title: '찬성 2차 반론',
-    description: '앞선 논박과 예외 쟁점을 검토해요',
-    seconds: 120,
-    assignedUserId: 'u7',
-  },
-  {
-    id: 'con-final',
-    side: 'con',
-    order: 6,
-    title: '반대 2차 반론',
-    description: '남은 쟁점과 전제를 다시 짚어요',
-    seconds: 120,
-    assignedUserId: 'u6',
-  },
-  {
-    id: 'pro-closing',
-    side: 'pro',
-    order: 8,
-    title: '찬성 최종 발언',
-    description: '핵심 반론 답변과 최종 결론을 말해요',
-    seconds: 120,
-    assignedUserId: 'u2',
-  },
-  {
-    id: 'con-closing',
-    side: 'con',
-    order: 7,
-    title: '반대 최종 발언',
-    description: '마지막 반박과 결론을 전달해요',
-    seconds: 120,
-    assignedUserId: 'u8',
-  },
-];
-
-const MOCK_CHAT_MESSAGES: ChatMessage[] = [
-  {
-    id: 'c1',
-    senderId: 's1',
-    senderName: '오지훈 선생님',
-    text: '역할을 고른 뒤 준비 버튼을 눌러 주세요.',
-    createdAt: new Date(Date.now() - 1000 * 60 * 8),
-    filterResult: 'clean',
-  },
-  {
-    id: 'c2',
-    senderId: 'u2',
-    senderName: '김민준',
-    text: '저는 찬성 입론 맡을게요.',
-    createdAt: new Date(Date.now() - 1000 * 60 * 4),
-    filterResult: 'clean',
-  },
-  {
-    id: 'c3',
-    senderId: 'u4',
-    senderName: '박지호',
-    text: '반대 입론 선택했습니다! 부적절한 표현은 ** 처리된다고 들었어요.',
-    createdAt: new Date(Date.now() - 1000 * 60),
-    filterResult: 'masked',
-  },
-];
-
 const MAX_CHAT_LENGTH = 120;
 const COUNTDOWN_SECONDS = 5;
-const MOCK_HOST_USER_ID = 'u1';
 const INAPPROPRIATE_CHAT_PATTERNS = [
   '시발',
   '씨발',
@@ -175,14 +65,6 @@ const INAPPROPRIATE_CHAT_PATTERNS = [
   '머저리',
   '등신',
 ];
-
-const ROOM_INFO = {
-  title: '일회용품 금지 토론',
-  topic: '교실에서 일회용품 사용을 금지해야 한다',
-  formatName: '칼 포퍼 토론',
-  participantLimit: 8,
-  hostUserId: MOCK_HOST_USER_ID,
-};
 
 const Page = styled.div`
   min-height: 100svh;
@@ -1020,65 +902,94 @@ function maskInappropriateChatText(text: string) {
 
 export function DiscussionLobbyPage() {
   const navigate = useNavigate();
-  const { roomId = 'mock-room' } = useParams<{ roomId: string }>();
+  const { roomId = '' } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
+  const debateRoomId = Number(roomId);
   const deviceCheckComplete =
     window.sessionStorage.getItem(`room:${roomId}:device-check`) === 'complete';
   const currentUserId = user.id;
+  const [waitingState, setWaitingState] = useState<WaitingRoomState | null>(null);
+  const [waitingError, setWaitingError] = useState('');
+  const [isWaitingActionPending, setIsWaitingActionPending] = useState(false);
   const [lobbyMode, setLobbyMode] = useState<LobbyMode>('participant');
   const [lobbyPhase, setLobbyPhase] = useState<LobbyPhase>('waiting');
   const [countdownRemaining, setCountdownRemaining] = useState(COUNTDOWN_SECONDS);
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [releasedRoleIds, setReleasedRoleIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(MOCK_CHAT_MESSAGES);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatText, setChatText] = useState('');
   const [chatNotice, setChatNotice] = useState('');
   const [chatNoticeError, setChatNoticeError] = useState(false);
   const chatListRef = useRef<HTMLDivElement>(null);
+  const toAvatarId = useCallback(
+    (userId: string) => {
+      if (userId === currentUserId) return findAvatarByProfileImageId(user.profileImageId).id;
+      const index = Math.abs(Number(userId) || 0) % AVATARS.length;
+      return AVATARS[index].id;
+    },
+    [currentUserId, user.profileImageId],
+  );
+  const apiParticipants = useMemo<LobbyParticipant[]>(
+    () =>
+      (waitingState?.participants ?? []).map((participant) => ({
+        id: String(participant.userId),
+        name: participant.userName,
+        avatarId: toAvatarId(String(participant.userId)),
+        status: participant.ready ? 'ready' : 'waiting',
+      })),
+    [toAvatarId, waitingState],
+  );
+  const apiSpectators = useMemo<LobbyParticipant[]>(
+    () =>
+      (waitingState?.spectators ?? []).map((spectator) => ({
+        id: String(spectator.userId),
+        name: spectator.userName,
+        avatarId: toAvatarId(String(spectator.userId)),
+        status: 'waiting',
+      })),
+    [toAvatarId, waitingState],
+  );
+  const roleSlots = useMemo<DebateRoleSlot[]>(
+    () =>
+      (waitingState?.slots ?? [])
+        .filter((slot) => slot.side === 'pro' || slot.side === 'con')
+        .map((slot) => ({
+          id: String(slot.stepOrder),
+          side: slot.side as TeamSide,
+          order: slot.stepOrder,
+          title: slot.roleLabel,
+          description: '',
+          seconds: 0,
+          assignedUserId: slot.occupantUserId ? String(slot.occupantUserId) : undefined,
+        })),
+    [waitingState],
+  );
   const isSpectating = lobbyMode === 'spectator';
-  const isHost = currentUserId === ROOM_INFO.hostUserId;
+  const isHost = currentUserId === String(waitingState?.hostUserId ?? '');
   const countdownActive = lobbyPhase === 'countdown';
-  const currentUserParticipant = useMemo<LobbyParticipant>(
-    () => ({
-      id: currentUserId,
-      name: user.name,
-      avatarId: user.avatarId,
-      status: ready ? 'ready' : 'waiting',
-    }),
-    [currentUserId, ready, user.avatarId, user.name],
+  const currentUserParticipant = useMemo(
+    () =>
+      apiParticipants.find((participant) => participant.id === currentUserId) ?? {
+        id: currentUserId,
+        name: user.name,
+        avatarId: findAvatarByProfileImageId(user.profileImageId).id,
+        status: ready ? ('ready' as const) : ('waiting' as const),
+      },
+    [apiParticipants, currentUserId, ready, user.name, user.profileImageId],
   );
 
-  const participants = useMemo(() => {
-    const nextParticipants = MOCK_PARTICIPANTS.filter(
-      (participant) => participant.id !== currentUserId,
-    );
-
-    if (lobbyMode === 'participant') {
-      return [currentUserParticipant, ...nextParticipants];
-    }
-
-    return nextParticipants;
-  }, [currentUserId, currentUserParticipant, lobbyMode]);
-
-  const spectators = useMemo(() => {
-    const nextSpectators = MOCK_SPECTATORS.filter((spectator) => spectator.id !== currentUserId);
-
-    if (lobbyMode === 'spectator') {
-      return [currentUserParticipant, ...nextSpectators];
-    }
-
-    return nextSpectators;
-  }, [currentUserId, currentUserParticipant, lobbyMode]);
+  const participants = apiParticipants;
+  const spectators = apiSpectators;
 
   const selectedSlots = useMemo(
     () =>
-      MOCK_ROLE_SLOTS.filter(
+      roleSlots.filter(
         (slot) =>
           selectedRoleIds.includes(slot.id) ||
           (slot.assignedUserId === currentUserId && !releasedRoleIds.includes(slot.id)),
       ),
-    [currentUserId, releasedRoleIds, selectedRoleIds],
+    [currentUserId, releasedRoleIds, roleSlots, selectedRoleIds],
   );
   const selectedSide = selectedSlots[0]?.side;
   const selectedTeamLabel = selectedSide ? sideLabel(selectedSide) : undefined;
@@ -1086,7 +997,7 @@ export function DiscussionLobbyPage() {
     selectedSlots.length > 0
       ? `${selectedTeamLabel} ${selectedSlots.map((slot) => slot.title).join(', ')} 선택됨`
       : '아직 선택한 역할이 없어요. 한 팀의 역할을 골라 주세요.';
-  const assignedCount = MOCK_ROLE_SLOTS.filter(
+  const assignedCount = roleSlots.filter(
     (slot) =>
       selectedRoleIds.includes(slot.id) ||
       (!!slot.assignedUserId && !releasedRoleIds.includes(slot.id)),
@@ -1097,7 +1008,7 @@ export function DiscussionLobbyPage() {
       ? `${selectedSummary} 방장은 모두 준비되면 토론을 시작할 수 있어요.`
       : selectedSummary;
   const participantSeatFull =
-    lobbyMode === 'spectator' && participants.length >= ROOM_INFO.participantLimit;
+    lobbyMode === 'spectator' && participants.length >= (waitingState?.participantCount ?? 0);
   const spectatorButtonDisabled =
     (lobbyMode === 'participant' && selectedSlots.length > 0) ||
     (lobbyMode === 'spectator' && participantSeatFull);
@@ -1113,52 +1024,17 @@ export function DiscussionLobbyPage() {
     : selectedSlots.length === 0
       ? '역할을 먼저 선택해 주세요.'
       : undefined;
-  const readyTargetParticipants = participants.filter(
-    (participant) => participant.id !== ROOM_INFO.hostUserId,
-  );
-  const readyParticipantCount = readyTargetParticipants.filter(
-    (participant) => participant.status === 'ready',
-  ).length;
-  const allParticipantsReady =
-    readyTargetParticipants.length > 0 && readyParticipantCount === readyTargetParticipants.length;
-  const missingRoleSlotCount = MOCK_ROLE_SLOTS.filter(
-    (slot) =>
-      !selectedRoleIds.includes(slot.id) &&
-      (!slot.assignedUserId || releasedRoleIds.includes(slot.id)),
-  ).length;
-  const allRoleSlotsAssigned = missingRoleSlotCount === 0;
-  const assignedParticipantIds = new Set(
-    MOCK_ROLE_SLOTS.flatMap((slot) => {
-      if (selectedRoleIds.includes(slot.id)) {
-        return [currentUserId];
-      }
-
-      if (releasedRoleIds.includes(slot.id)) {
-        return [];
-      }
-
-      return slot.assignedUserId ? [slot.assignedUserId] : [];
-    }),
-  );
-  const unassignedParticipantCount = participants.filter(
-    (participant) => !assignedParticipantIds.has(participant.id),
-  ).length;
-  const allParticipantsAssigned = participants.length > 0 && unassignedParticipantCount === 0;
   const startBlockedReason = !isHost
     ? '방장만 토론을 시작할 수 있어요.'
-    : !allRoleSlotsAssigned
-      ? `아직 비어 있는 역할이 ${missingRoleSlotCount}개 있어요.`
-      : !allParticipantsAssigned
-        ? `아직 역할을 선택하지 않은 참여자가 ${unassignedParticipantCount}명 있어요.`
-        : !allParticipantsReady
-          ? `아직 준비하지 않은 참여자가 ${readyTargetParticipants.length - readyParticipantCount}명 있어요.`
-          : undefined;
-  const startButtonDisabled = countdownActive || !!startBlockedReason;
+    : !waitingState?.canStart
+      ? '모든 참여자가 역할을 하나 이상 선택해야 해요.'
+      : undefined;
+  const startButtonDisabled = countdownActive || isWaitingActionPending || !!startBlockedReason;
 
   const participantRoleByUserId = useMemo(() => {
     const map = new Map<string, DebateRoleSlot[]>();
 
-    MOCK_ROLE_SLOTS.forEach((slot) => {
+    roleSlots.forEach((slot) => {
       const assignedUserId = selectedRoleIds.includes(slot.id)
         ? currentUserId
         : releasedRoleIds.includes(slot.id)
@@ -1171,7 +1047,7 @@ export function DiscussionLobbyPage() {
     });
 
     return map;
-  }, [currentUserId, releasedRoleIds, selectedRoleIds]);
+  }, [currentUserId, releasedRoleIds, roleSlots, selectedRoleIds]);
 
   const participantById = useMemo(
     () => new Map(participants.map((participant) => [participant.id, participant])),
@@ -1187,7 +1063,7 @@ export function DiscussionLobbyPage() {
       con: new Set<string>(),
     } satisfies Record<TeamSide, Set<string>>;
 
-    MOCK_ROLE_SLOTS.forEach((slot) => {
+    roleSlots.forEach((slot) => {
       const assignedUserId = selectedRoleIds.includes(slot.id)
         ? currentUserId
         : releasedRoleIds.includes(slot.id)
@@ -1211,7 +1087,84 @@ export function DiscussionLobbyPage() {
     });
 
     return teamMembers;
-  }, [currentUserId, currentUserParticipant, participantById, releasedRoleIds, selectedRoleIds]);
+  }, [
+    currentUserId,
+    currentUserParticipant,
+    participantById,
+    releasedRoleIds,
+    roleSlots,
+    selectedRoleIds,
+  ]);
+
+  const applyWaitingState = useCallback(
+    (nextState: WaitingRoomState) => {
+      setWaitingState(nextState);
+      const participant = nextState.participants.find(
+        (item) => String(item.userId) === currentUserId,
+      );
+      const spectator = nextState.spectators.some((item) => String(item.userId) === currentUserId);
+      setLobbyMode(spectator ? 'spectator' : 'participant');
+      setReady(participant?.ready ?? false);
+      setSelectedRoleIds((participant?.slotOrders ?? []).map(String));
+      setReleasedRoleIds([]);
+    },
+    [currentUserId],
+  );
+
+  useEffect(() => {
+    if (!Number.isSafeInteger(debateRoomId) || debateRoomId <= 0 || !currentUserId) {
+      setWaitingError('올바른 토론방 번호가 아니에요.');
+      return;
+    }
+
+    let cancelled = false;
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    fetchWaitingRoomState(debateRoomId)
+      .then(async (state) => {
+        const joined =
+          state.participants.some((item) => String(item.userId) === currentUserId) ||
+          state.spectators.some((item) => String(item.userId) === currentUserId);
+        return joined ? state : enterWaitingRoom(debateRoomId);
+      })
+      .then((state) => {
+        if (!cancelled) applyWaitingState(state);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setWaitingError(
+            error instanceof Error ? error.message : '대기방 정보를 불러오지 못했어요.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsWaitingActionPending(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyWaitingState, currentUserId, debateRoomId]);
+
+  useEffect(() => {
+    if (waitingState?.status === 'IN_PROGRESS' && !countdownActive) {
+      navigate(`/rooms/${roomId}/debate`);
+    }
+  }, [countdownActive, navigate, roomId, waitingState?.status]);
+
+  useEffect(() => {
+    if (!waitingState || countdownActive || isWaitingActionPending) return;
+
+    const intervalId = window.setInterval(() => {
+      fetchWaitingRoomState(debateRoomId)
+        .then(applyWaitingState)
+        .catch(() => {
+          // 일시적인 재조회 실패는 현재 상태를 유지하고 다음 주기에 다시 시도한다.
+        });
+    }, 3000);
+
+    return () => window.clearInterval(intervalId);
+  }, [applyWaitingState, countdownActive, debateRoomId, isWaitingActionPending, waitingState]);
 
   useEffect(() => {
     const list = chatListRef.current;
@@ -1242,7 +1195,7 @@ export function DiscussionLobbyPage() {
     return () => window.clearInterval(timerId);
   }, [countdownActive, navigate, roomId]);
 
-  const handleRoleClick = (slot: DebateRoleSlot) => {
+  const handleRoleClick = async (slot: DebateRoleSlot) => {
     const occupiedByOther = !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
     const assignedToMe = slot.assignedUserId === currentUserId;
     const selectedByMe =
@@ -1258,51 +1211,37 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    setReady(false);
-    setReleasedRoleIds((prev) => {
-      if (selectedByMe && assignedToMe) {
-        return prev.includes(slot.id) ? prev : [...prev, slot.id];
-      }
+    if (selectedByMe) return;
 
-      return prev.filter((roleId) => roleId !== slot.id);
-    });
-    setSelectedRoleIds((prev) => {
-      if (selectedByMe) {
-        return prev.filter((roleId) => roleId !== slot.id);
-      }
-
-      return [...prev, slot.id];
-    });
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      applyWaitingState(await selectWaitingRoomRole(debateRoomId, slot.order));
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '역할을 선택하지 못했어요.');
+    } finally {
+      setIsWaitingActionPending(false);
+    }
   };
 
-  const resetRoles = () => {
+  const resetRoles = async () => {
     if (countdownActive) {
       return;
     }
 
-    setReady(false);
-    setSelectedRoleIds([]);
-    setReleasedRoleIds(
-      MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId === currentUserId).map(
-        (slot) => slot.id,
-      ),
-    );
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      applyWaitingState(await resetWaitingRoomRoles(debateRoomId));
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '역할을 초기화하지 못했어요.');
+    } finally {
+      setIsWaitingActionPending(false);
+    }
   };
 
-  const toggleSpectatorMode = () => {
+  const toggleSpectatorMode = async () => {
     if (countdownActive) {
-      return;
-    }
-
-    if (lobbyMode === 'participant') {
-      setLobbyMode('spectator');
-      setReady(false);
-      setSelectedRoleIds([]);
-      setReleasedRoleIds(
-        MOCK_ROLE_SLOTS.filter((slot) => slot.assignedUserId === currentUserId).map(
-          (slot) => slot.id,
-        ),
-      );
       return;
     }
 
@@ -1310,9 +1249,19 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    setLobbyMode('participant');
-    setReady(false);
-    setReleasedRoleIds([]);
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      const nextState =
+        lobbyMode === 'participant'
+          ? await spectateWaitingRoom(debateRoomId)
+          : await toggleWaitingRoomSpectator(debateRoomId);
+      applyWaitingState(nextState);
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '참여 상태를 바꾸지 못했어요.');
+    } finally {
+      setIsWaitingActionPending(false);
+    }
   };
 
   const handleChatSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -1341,13 +1290,36 @@ export function DiscussionLobbyPage() {
     setChatNoticeError(false);
   };
 
-  const handleStartCountdown = () => {
+  const toggleReady = async () => {
+    if (readyButtonDisabled || isWaitingActionPending) return;
+
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      applyWaitingState(await setWaitingRoomReady(debateRoomId, !ready));
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '준비 상태를 바꾸지 못했어요.');
+    } finally {
+      setIsWaitingActionPending(false);
+    }
+  };
+
+  const handleStartCountdown = async () => {
     if (startButtonDisabled) {
       return;
     }
 
-    setCountdownRemaining(COUNTDOWN_SECONDS);
-    setLobbyPhase('countdown');
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      applyWaitingState(await startWaitingRoom(debateRoomId));
+      setCountdownRemaining(COUNTDOWN_SECONDS);
+      setLobbyPhase('countdown');
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '토론을 시작하지 못했어요.');
+    } finally {
+      setIsWaitingActionPending(false);
+    }
   };
 
   const handleCancelCountdown = () => {
@@ -1360,8 +1332,8 @@ export function DiscussionLobbyPage() {
   };
 
   const roleRows = [];
-  for (let i = 0; i < MOCK_ROLE_SLOTS.length; i += 2) {
-    roleRows.push(MOCK_ROLE_SLOTS.slice(i, i + 2));
+  for (let i = 0; i < roleSlots.length; i += 2) {
+    roleRows.push(roleSlots.slice(i, i + 2));
   }
 
   const getParticipantRoleTag = (participant: LobbyParticipant, roles: DebateRoleSlot[]) => {
@@ -1389,27 +1361,31 @@ export function DiscussionLobbyPage() {
       <AppHeader
         title="토론 대기방"
         role={user.role}
-        avatarSrc={getAvatarSrc(user.avatarId)}
+        avatarSrc={findAvatarByProfileImageId(user.profileImageId).icon}
         avatarAlt={user.name}
       />
 
       <RoomHeader>
         <RoomHeaderInner>
           <RoomTitleGroup>
-            <RoomTitle>{ROOM_INFO.title}</RoomTitle>
-            <RoomMeta>
-              {ROOM_INFO.topic} · {ROOM_INFO.formatName}
-            </RoomMeta>
+            <RoomTitle>토론방 #{roomId}</RoomTitle>
+            <RoomMeta>역할을 선택하고 준비 상태를 확인해 주세요.</RoomMeta>
           </RoomTitleGroup>
           <HeaderChips>
             <StatusBadge status={countdownActive ? 'inProgress' : 'waiting'} tone="solid" />
             {isHost && <Chip $tone="orange">방장</Chip>}
             <Chip $tone="orange">
-              {assignedCount}/{ROOM_INFO.participantLimit} 역할 선택
+              {assignedCount}/{waitingState?.slots.length ?? 0} 역할 선택
             </Chip>
           </HeaderChips>
         </RoomHeaderInner>
       </RoomHeader>
+
+      {waitingError && (
+        <Main>
+          <EmptyState>{waitingError}</EmptyState>
+        </Main>
+      )}
 
       <Main>
         <SideStack>
@@ -1455,7 +1431,7 @@ export function DiscussionLobbyPage() {
                   variant={isSpectating ? 'primary' : 'secondary'}
                   $disabledShadow={isSpectating ? 'primary' : 'secondary'}
                   size="sm"
-                  disabled={spectatorButtonDisabled}
+                  disabled={spectatorButtonDisabled || isWaitingActionPending}
                   title={spectatorButtonHint}
                   onClick={toggleSpectatorMode}
                 >
@@ -1527,6 +1503,7 @@ export function DiscussionLobbyPage() {
                     !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
                   const disabled =
                     countdownActive ||
+                    isWaitingActionPending ||
                     isSpectating ||
                     occupiedByOther ||
                     (!!selectedSide && selectedSide !== slot.side);
@@ -1551,9 +1528,9 @@ export function DiscussionLobbyPage() {
                       <RoleContent>
                         {assignee && <AssigneeName>{assigneeLabel}</AssigneeName>}
                         <RoleName>{slot.title}</RoleName>
-                        <RoleDescription>{slot.description}</RoleDescription>
+                        {slot.description && <RoleDescription>{slot.description}</RoleDescription>}
                         <RoleFooter>
-                          <MiniBadge>{formatSeconds(slot.seconds)}</MiniBadge>
+                          {slot.seconds > 0 && <MiniBadge>{formatSeconds(slot.seconds)}</MiniBadge>}
                           {assignee ? (
                             <MiniBadge $selected={selected}>
                               {selected ? '클릭해 해제' : '참여 확정'}
@@ -1593,8 +1570,9 @@ export function DiscussionLobbyPage() {
             <ChatInput
               aria-label="채팅 메시지"
               maxLength={MAX_CHAT_LENGTH}
-              placeholder="메시지를 입력하세요"
+              placeholder="채팅 WebSocket 연결이 필요해요"
               value={chatText}
+              disabled
               onChange={(event) => {
                 setChatText(event.target.value);
                 if (chatNoticeError) {
@@ -1603,7 +1581,7 @@ export function DiscussionLobbyPage() {
                 }
               }}
             />
-            <Button type="submit" variant="secondary">
+            <Button type="submit" variant="secondary" disabled>
               전송
             </Button>
           </ChatForm>
@@ -1638,7 +1616,11 @@ export function DiscussionLobbyPage() {
           </FooterStatus>
           <ActionGroup>
             {selectedSlots.length > 0 && !countdownActive && (
-              <Button variant="outline" onClick={resetRoles}>
+              <Button
+                variant="outline"
+                disabled={isWaitingActionPending}
+                onClick={() => void resetRoles()}
+              >
                 다시 선택하기
               </Button>
             )}
@@ -1646,9 +1628,9 @@ export function DiscussionLobbyPage() {
               <LobbyActionButton
                 variant={ready ? 'primary' : 'secondary'}
                 $disabledShadow={ready ? 'primary' : 'secondary'}
-                disabled={countdownActive || readyButtonDisabled}
+                disabled={countdownActive || readyButtonDisabled || isWaitingActionPending}
                 title={readyButtonHint}
-                onClick={() => setReady((prev) => !prev)}
+                onClick={() => void toggleReady()}
               >
                 {ready ? '준비 취소' : '준비 완료'}
               </LobbyActionButton>
@@ -1659,7 +1641,7 @@ export function DiscussionLobbyPage() {
                 $disabledShadow="primary"
                 disabled={startButtonDisabled}
                 title={startBlockedReason}
-                onClick={handleStartCountdown}
+                onClick={() => void handleStartCountdown()}
               >
                 토론 시작
               </LobbyActionButton>
@@ -1673,7 +1655,7 @@ export function DiscussionLobbyPage() {
           <CountdownPanel>
             <CountdownEyebrow>토론 시작까지</CountdownEyebrow>
             <CountdownNumber>{countdownRemaining}</CountdownNumber>
-            <CountdownTitle>{ROOM_INFO.title}</CountdownTitle>
+            <CountdownTitle>토론방 #{roomId}</CountdownTitle>
             <CountdownDescription>
               준비가 완료됐어요. 카운트다운이 끝나면 토론 화면으로 이동합니다.
             </CountdownDescription>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import { createHelpRequest } from '../api/helpRequest';
 import { Button } from '../components/Button';
 import { AVATARS } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
@@ -53,6 +54,11 @@ interface DebateRoomParticipantState {
   slotOrders: number[];
 }
 
+interface DebateRoomSpectatorState {
+  userId: number;
+  userName: string;
+}
+
 interface DebateRoomSlotState {
   stepOrder: number;
   side: SpeakerSide;
@@ -69,6 +75,7 @@ interface DebateRoomState {
   remainingStageTimeSeconds: number | null;
   stageElapsedSeconds: number | null;
   participants: DebateRoomParticipantState[];
+  spectators?: DebateRoomSpectatorState[];
   slots: DebateRoomSlotState[];
 }
 
@@ -106,6 +113,7 @@ const MOCK_BACKEND_STATE_SEQUENCE: DebateRoomState[] = [
       { userId: 7, userName: '강태오', team: 'pro', ready: true, slotOrders: [7] },
       { userId: 8, userName: '문하람', team: 'con', ready: true, slotOrders: [8] },
     ],
+    spectators: [],
     slots: [
       {
         stepOrder: 1,
@@ -548,10 +556,10 @@ const OrderList = styled.ol`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.xs};
-  margin: 0;
-  padding: 0;
   max-height: calc(100svh - 380px);
+  margin: 0;
   overflow: hidden;
+  padding: 0;
   list-style: none;
 `;
 
@@ -631,6 +639,12 @@ const HelpButton = styled(Button)`
   color: ${({ theme }) => theme.colors.primaryPressed};
 `;
 
+const HelpNotice = styled.span<{ $error: boolean }>`
+  color: ${({ $error, theme }) => ($error ? theme.colors.danger : theme.colors.secondaryLight)};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
 const FooterBar = styled.footer`
   display: flex;
   align-items: center;
@@ -701,6 +715,7 @@ function useMockDebateRoomState(): DebateRoomState {
     ...currentState,
     participants:
       currentState.participants.length > 0 ? currentState.participants : baseState.participants,
+    spectators: currentState.spectators ?? baseState.spectators,
     slots: currentState.slots.length > 0 ? currentState.slots : baseState.slots,
   };
 
@@ -821,7 +836,7 @@ function getSpeakerRows(progress: DebateProgressState, speakers: SpeakerOrderIte
 }
 
 function getStatusLabel(status: SpeakerStatus) {
-  if (status === 'speaking') return '🎙 발언 중';
+  if (status === 'speaking') return '발언 중';
   if (status === 'completed') return '완료';
   return '대기';
 }
@@ -856,6 +871,10 @@ function getTeamRemainingSeconds(
 export function DiscussionLivePage() {
   const { roomId } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
+  const [isRequestingHelp, setIsRequestingHelp] = useState(false);
+  const [helpNotice, setHelpNotice] = useState('');
+  const [helpError, setHelpError] = useState(false);
+
   const roomState = useMockDebateRoomState();
   const speakers = useMemo(() => getSpeakerOrderItems(roomState), [roomState]);
   const progress = useMemo(() => toDebateProgressState(roomState), [roomState]);
@@ -878,6 +897,27 @@ export function DiscussionLivePage() {
       ? Math.max(0, Math.min(100, (activeTeamRemaining / activeTeamTotal) * 100))
       : 0;
   const phaseIndex = Math.max(1, Math.ceil((currentSpeaker.order || 1) / 2));
+
+  const requestTeacherHelp = async () => {
+    const debateRoomId = Number(roomId);
+    if (!Number.isSafeInteger(debateRoomId) || debateRoomId <= 0 || isRequestingHelp) return;
+
+    setIsRequestingHelp(true);
+    setHelpNotice('');
+    setHelpError(false);
+    try {
+      await createHelpRequest(debateRoomId, {
+        reason: '교사 호출',
+        etcText: '토론 진행 중 도움이 필요해요.',
+      });
+      setHelpNotice('선생님께 도움을 요청했어요.');
+    } catch (error) {
+      setHelpError(true);
+      setHelpNotice(error instanceof Error ? error.message : '호출 요청을 보내지 못했어요.');
+    } finally {
+      setIsRequestingHelp(false);
+    }
+  };
 
   return (
     <Page>
@@ -921,7 +961,7 @@ export function DiscussionLivePage() {
                       <TileOrder>{speaker.order}</TileOrder>
                       <TileAvatar src={getAvatarSrc(speaker.avatarId)} alt="" />
                       <TileName>{speaker.name}</TileName>
-                      <TileMedia>🎥 {muted ? '🔇' : '🎙'}</TileMedia>
+                      <TileMedia>카메라 {muted ? '음소거' : '마이크'}</TileMedia>
                     </ParticipantTile>
                   );
                 })}
@@ -962,7 +1002,18 @@ export function DiscussionLivePage() {
                 </OrderList>
               </OrderCard>
 
-              <HelpButton variant="outline">긴급하면 선생님 호출</HelpButton>
+              {user.role === 'student' && (
+                <>
+                  <HelpButton
+                    variant="outline"
+                    disabled={isRequestingHelp}
+                    onClick={() => void requestTeacherHelp()}
+                  >
+                    {isRequestingHelp ? '호출 중...' : '긴급하면 선생님 호출'}
+                  </HelpButton>
+                  {helpNotice && <HelpNotice $error={helpError}>{helpNotice}</HelpNotice>}
+                </>
+              )}
             </RightPanel>
           </Body>
 

@@ -37,17 +37,54 @@ export interface DiscussionRoomSettings {
 
 export type DiscussionRoomStatus = 'waiting' | 'inProgress' | 'completed';
 
-/** 메인 페이지 토론방 목록 카드에 필요한 요약 정보. API 연동 전이라 목업 데이터로 다룬다. */
 export interface DiscussionRoomSummary {
-  id: string;
+  id: number;
   title: string;
-  creatorName: string;
   topic: string;
   formatName: string;
-  participantCount: number;
-  participantLimit: number;
-  spectatorCount: number;
   status: DiscussionRoomStatus;
+}
+
+export interface DebateRoomCreateRequest {
+  roomName: string;
+  debateTopic: string;
+  debateType: DebateFormatId;
+  groupId: number;
+  participantCount: number;
+  steps: {
+    order: number;
+    side: DebateStepSide;
+    label: string;
+    seconds: number;
+  }[];
+  prepBetweenEnabled: boolean;
+  prepBetweenSeconds: number;
+  prepFinalEnabled: boolean;
+  prepFinalSeconds: number;
+}
+
+export interface DebateRoomResult {
+  debateRoomId: number;
+}
+
+export interface DebateRoomDetail {
+  debateRoomId: number;
+  roomName: string;
+  debateTopic: string;
+  debateType: string;
+  hostUserId: number;
+  groupId: number;
+  createdAt: string;
+  endedAt: string | null;
+}
+
+export interface DebateRoomListResult {
+  debateRooms: DebateRoomDetail[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
 }
 
 export interface CreateDiscussionRoomPayload {

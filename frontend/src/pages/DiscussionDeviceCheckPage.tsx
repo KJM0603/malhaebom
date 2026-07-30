@@ -6,7 +6,7 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useMediaDeviceCheck } from '../hooks/useMediaDeviceCheck';
-import { AVATARS } from '../constants/avatars';
+import { findAvatarByProfileImageId } from '../constants/avatars';
 
 const Page = styled.div`
   min-height: 100svh;
@@ -183,8 +183,8 @@ const ActionStack = styled.div`
   gap: ${({ theme }) => theme.spacing.sm};
 `;
 
-function getAvatarSrc(avatarId: string) {
-  return AVATARS.find((avatar) => avatar.id === avatarId)?.icon ?? AVATARS[0].icon;
+function getAvatarSrc(profileImageId: number) {
+  return findAvatarByProfileImageId(profileImageId).icon;
 }
 
 export function DiscussionDeviceCheckPage() {
@@ -233,7 +233,7 @@ export function DiscussionDeviceCheckPage() {
       <AppHeader
         title="입장 전 장치 확인"
         role={user.role}
-        avatarSrc={getAvatarSrc(user.avatarId)}
+        avatarSrc={getAvatarSrc(user.profileImageId)}
         avatarAlt={user.name}
       />
       <Main>

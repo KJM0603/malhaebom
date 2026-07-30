@@ -3,6 +3,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY . .
+# Vite는 빌드 시점에 VITE_* 값을 번들에 구워넣는다. compose build args로 주입.
+ARG VITE_KAKAO_CLIENT_ID
+ENV VITE_KAKAO_CLIENT_ID=$VITE_KAKAO_CLIENT_ID
 RUN npm run build
 
 FROM nginx:alpine
