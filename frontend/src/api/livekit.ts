@@ -1,3 +1,5 @@
+import { apiFetch } from './client';
+
 export type LiveKitParticipantType = 'PARTICIPANT' | 'SPECTATOR';
 
 export interface LiveKitTokenData {
@@ -41,4 +43,28 @@ export async function requestLiveKitToken(
   }
 
   return body.data;
+}
+
+/** Returns a token for the authenticated user's role in the debate room. */
+export function requestDebateRoomLiveKitToken(debateRoomId: number): Promise<LiveKitTokenData> {
+  return apiFetch<LiveKitTokenData>(`/api/debate-rooms/${debateRoomId}/livekit/token`, {
+    method: 'POST',
+    auth: true,
+  });
+}
+
+/** Reapplies the current server-side mute policy after this participant publishes new tracks. */
+export function reconcileDebateRoomLiveKit(debateRoomId: number): Promise<void> {
+  return apiFetch<void>(`/api/debate-rooms/${debateRoomId}/livekit/reconcile`, {
+    method: 'POST',
+    auth: true,
+  });
+}
+
+/** Grants publish permission to the currently connected, server-verified participant. */
+export function activateDebateRoomLiveKitParticipant(debateRoomId: number): Promise<void> {
+  return apiFetch<void>(`/api/debate-rooms/${debateRoomId}/livekit/activate`, {
+    method: 'POST',
+    auth: true,
+  });
 }

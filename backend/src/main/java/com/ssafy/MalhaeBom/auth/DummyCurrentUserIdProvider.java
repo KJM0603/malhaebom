@@ -7,7 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "true")
 public class DummyCurrentUserIdProvider
     implements CurrentUserIdProvider, CurrentUserIdentityProvider {
 

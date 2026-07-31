@@ -8,68 +8,153 @@ import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
+import com.ssafy.MalhaeBom.livekit.LiveKitParticipantRoleService;
+import com.ssafy.MalhaeBom.livekit.exception.LiveKitControlException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class WaitingRoomService {
 
     private final CurrentUserIdProvider currentUserIdProvider;
     private final UserRepository userRepository;
     private final DebateRoomSessionRepository debateRoomSessionRepository;
+    private final DebateRoomAccessService debateRoomAccessService;
+    private final DebateRoomLockRegistry roomLockRegistry;
+    private final LiveKitParticipantRoleService participantRoleService;
 
     public WaitingRoomStateRes getState(Long debateRoomId) {
-        return WaitingRoomStateRes.of(findSession(debateRoomId));
+        User user = getCurrentUser();
+        return roomLockRegistry.withLock(
+            debateRoomId,
+            () -> {
+                requireRoomAccess(debateRoomId, user.getId());
+                return WaitingRoomStateRes.of(findSession(debateRoomId));
+            });
     }
 
     public WaitingRoomStateRes enter(Long debateRoomId) {
         User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.enter(user.getId(), user.getRealName());
-        return persist(session);
+        return update(
+            debateRoomId,
+            user,
+            session -> session.enter(user.getId(), user.getRealName()));
     }
 
     public WaitingRoomStateRes toggleSpectator(Long debateRoomId) {
         User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.toggleSpectator(user.getId());
-        return persist(session);
+        return updateRole(
+            debateRoomId,
+            user,
+            session -> session.validateToggleSpectator(user.getId()),
+            session -> session.toggleSpectator(user.getId()));
     }
 
     public WaitingRoomStateRes becomeSpectator(Long debateRoomId) {
         User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.becomeSpectator(user.getId(), user.getRealName());
-        return persist(session);
+        return updateRole(
+            debateRoomId,
+            user,
+            session -> session.validateBecomeSpectator(user.getId()),
+            session -> session.becomeSpectator(user.getId(), user.getRealName()));
     }
 
-    public WaitingRoomStateRes selectRole(Long debateRoomId, int stepOrder) {
+    public WaitingRoomStateRes selectRole(Long debateRoomId, int stepOrder, String side) {
         User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.selectSlot(user.getId(), stepOrder);
-        return persist(session);
+        return update(
+            debateRoomId,
+            user,
+            session -> session.selectSlot(user.getId(), stepOrder, side));
     }
 
     public WaitingRoomStateRes resetSelection(Long debateRoomId) {
         User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.resetSelection(user.getId());
-        return persist(session);
+        return update(debateRoomId, user, session -> session.resetSelection(user.getId()));
     }
 
     public WaitingRoomStateRes ready(Long debateRoomId, boolean ready) {
         User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.setReady(user.getId(), ready);
-        return persist(session);
+        return update(debateRoomId, user, session -> session.setReady(user.getId(), ready));
     }
 
-    public WaitingRoomStateRes start(Long debateRoomId) {
-        User user = getCurrentUser();
-        DebateRoomSession session = findSession(debateRoomId);
-        session.start(user.getId());
-        return persist(session);
+    private WaitingRoomStateRes update(
+        Long debateRoomId,
+        User user,
+        java.util.function.Consumer<DebateRoomSession> mutation) {
+        return roomLockRegistry.withLock(
+            debateRoomId,
+            () -> {
+                requireRoomAccess(debateRoomId, user.getId());
+                DebateRoomSession session = findSession(debateRoomId);
+                mutation.accept(session);
+                return persist(session);
+            });
+    }
+
+    private WaitingRoomStateRes updateRole(
+        Long debateRoomId,
+        User user,
+        java.util.function.Consumer<DebateRoomSession> validation,
+        java.util.function.Consumer<DebateRoomSession> mutation) {
+        return roomLockRegistry.withLock(
+            debateRoomId,
+            () -> {
+                requireRoomAccess(debateRoomId, user.getId());
+                DebateRoomSession session = findSession(debateRoomId);
+                validation.accept(session);
+                boolean connectionRevoked =
+                    revokeConnectionIfParticipant(session, user.getId());
+                try {
+                    mutation.accept(session);
+                    return persist(session);
+                } catch (RuntimeException exception) {
+                    if (connectionRevoked) {
+                        restoreParticipantConnection(session, user.getId());
+                    }
+                    throw exception;
+                }
+            });
+    }
+
+    private void requireRoomAccess(Long debateRoomId, Long userId) {
+        if (!debateRoomAccessService.canAccess(debateRoomId, userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    private boolean revokeConnectionIfParticipant(DebateRoomSession session, Long userId) {
+        boolean participant =
+            session.getMembers().stream()
+                .anyMatch(
+                    member ->
+                        userId.equals(member.getUserId())
+                            && DebateRoomSession.ROLE_PARTICIPANT.equals(member.getRole()));
+        if (!participant) {
+            return false;
+        }
+        try {
+            participantRoleService.revokeParticipantConnection(
+                session.getDebateRoomId(), userId);
+            return true;
+        } catch (LiveKitControlException exception) {
+            throw new BusinessException(ErrorCode.DEBATE_MEDIA_CONTROL_FAILED);
+        }
+    }
+
+    private void restoreParticipantConnection(DebateRoomSession session, Long userId) {
+        try {
+            participantRoleService.restoreParticipantConnection(
+                session.getDebateRoomId(), userId);
+        } catch (LiveKitControlException compensationFailure) {
+            log.error(
+                "대기실 역할 저장 실패 후 LiveKit 참가자 권한 복구에 실패했습니다. roomId={}, userId={}",
+                session.getDebateRoomId(),
+                userId,
+                compensationFailure);
+        }
     }
 
     private DebateRoomSession findSession(Long debateRoomId) {
@@ -78,9 +163,9 @@ public class WaitingRoomService {
             .orElseThrow(() -> new BusinessException(ErrorCode.DEBATE_ROOM_SESSION_NOT_FOUND));
     }
 
-    /** 컬렉션 필드가 줄어드는 경우 Redis 해시에 잔여 필드가 남지 않도록 지운 뒤 다시 저장한다. */
+    /** Spring Data Redis save가 기존 hash를 교체하므로 별도 delete 없이 상태를 저장한다. */
     private WaitingRoomStateRes persist(DebateRoomSession session) {
-        debateRoomSessionRepository.deleteById(session.getDebateRoomId());
+        session.advanceStateVersion();
         debateRoomSessionRepository.save(session);
         return WaitingRoomStateRes.of(session);
     }

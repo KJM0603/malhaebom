@@ -2,15 +2,13 @@ name: prod
 
 services:
   postgres:
-    build:
-      context: ./data
-      dockerfile: Dockerfile
+    image: postgres:16-alpine
     container_name: prod-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-malhaebom}
       POSTGRES_USER: ${POSTGRES_USER:-malhaebom}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-${DB_PASSWORD}}
     volumes:
       - prod_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -36,6 +34,28 @@ services:
       timeout: 3s
       retries: 10
 
+  livekit:
+    image: livekit/livekit-server:v1.13.3
+    container_name: prod-livekit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        bind_addresses:
+          - 0.0.0.0
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          node_ip: ${LIVEKIT_NODE_IP:?LIVEKIT_NODE_IP is required}
+        room:
+          enable_remote_unmute: true
+        keys:
+          ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required}
+
   backend:
     build:
       context: ./backend
@@ -48,15 +68,32 @@ services:
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-malhaebom}
-      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-${DB_PASSWORD}}
+      # 평시에는 none. 빈 DB에 스키마를 처음 만들 때만 아래처럼 1회 덮어쓴다.
+      #   DDL_AUTO_OVERRIDE=update docker compose -f docker-compose.prod.yml -p prod up -d
+      # .env 의 SPRING_JPA_HIBERNATE_DDL_AUTO 와 충돌하지 않도록 전용 변수명을 쓴다.
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${DDL_AUTO_OVERRIDE:-none}
+      # 운영에서는 더미 인증을 강제로 끈다. environment 가 env_file 보다 우선하므로
+      # 서버의 .env 에 true 가 남아 있어도 여기서 차단된다.
+      DUMMY_AUTH_ENABLED: "false"
+      DUMMY_AUTH_SEED_DATA: "false"
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       AI_SERVER_URL: http://ai:8000
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      WEBSOCKET_ALLOWED_ORIGIN_PATTERNS: ${WEBSOCKET_ALLOWED_ORIGIN_PATTERNS:-https://i15a605.p.ssafy.io}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      LIVEKIT_TOKEN_TTL_SECONDS: ${LIVEKIT_TOKEN_TTL_SECONDS:-3600}
+      LIVEKIT_URL: ${LIVEKIT_URL:-wss://i15a605.p.ssafy.io}
+      LIVEKIT_MANAGEMENT_URL: http://livekit:7880
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      livekit:
+        condition: service_started
     ports:
       - "127.0.0.1:8081:8080"
 
@@ -67,7 +104,7 @@ services:
     container_name: prod-ai
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-malhaebom}:${DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-malhaebom}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-malhaebom}:${POSTGRES_PASSWORD:-${DB_PASSWORD}}@postgres:5432/${POSTGRES_DB:-malhaebom}
       REDIS_URL: redis://redis:6379/0
     depends_on:
       postgres:

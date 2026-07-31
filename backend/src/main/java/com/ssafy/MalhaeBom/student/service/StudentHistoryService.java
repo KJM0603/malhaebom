@@ -21,7 +21,10 @@ import com.ssafy.MalhaeBom.student.dto.StudentProfileResponse;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -95,7 +98,7 @@ public class StudentHistoryService {
 
   private StudentProfileResponse toProfile(User student, List<DebateRoomRole> roles) {
     List<StudentProfileResponse.DebateHistoryResponse> debates =
-        roles.stream()
+        distinctDebateRoles(roles).stream()
             .map(
                 role ->
                     StudentProfileResponse.DebateHistoryResponse.from(
@@ -109,16 +112,26 @@ public class StudentHistoryService {
 
   private StudentDebateDetailResponse getDebate(
       Long studentId, Long debateRoomId, Long requiredGroupId) {
-    DebateRoomRole role =
+    List<DebateRoomRole> roles =
         debateRoomRoleRepository
-            .findByUserIdAndDebateRoomId(studentId, debateRoomId)
-            .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-    if (requiredGroupId != null && !requiredGroupId.equals(role.getDebateRoom().getGroupId())) {
+            .findAllByUserIdAndDebateRoomIdOrderByIdAsc(studentId, debateRoomId);
+    if (roles.isEmpty()) {
+      throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+    }
+    DebateRoomRole representativeRole = roles.get(0);
+    if (requiredGroupId != null
+        && !requiredGroupId.equals(representativeRole.getDebateRoom().getGroupId())) {
       throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
     }
 
     List<StudentDebateDetailResponse.TranscriptResponse> transcripts =
-        debateTranscriptRepository.findAllByDebateRoomRoleIdOrderBySpokenAtAsc(role.getId()).stream()
+        roles.stream()
+            .flatMap(
+                role ->
+                    debateTranscriptRepository
+                        .findAllByDebateRoomRoleIdOrderBySpokenAtAsc(role.getId())
+                        .stream())
+            .sorted(Comparator.comparing(transcript -> transcript.getSpokenAt()))
             .map(
                 transcript ->
                     StudentDebateDetailResponse.TranscriptResponse.from(
@@ -127,7 +140,13 @@ public class StudentHistoryService {
                             transcript.getId())))
             .toList();
     return StudentDebateDetailResponse.from(
-        role, getEvaluation(studentId, debateRoomId), transcripts);
+        representativeRole, getEvaluation(studentId, debateRoomId), transcripts);
+  }
+
+  private List<DebateRoomRole> distinctDebateRoles(List<DebateRoomRole> roles) {
+    Map<Long, DebateRoomRole> firstRoleByRoom = new LinkedHashMap<>();
+    roles.forEach(role -> firstRoleByRoom.putIfAbsent(role.getDebateRoomId(), role));
+    return List.copyOf(firstRoleByRoom.values());
   }
 
   private StudentEvaluationResponse getEvaluation(Long userId, Long debateRoomId) {

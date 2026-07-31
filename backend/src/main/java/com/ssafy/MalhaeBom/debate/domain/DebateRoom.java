@@ -90,4 +90,8 @@ public class DebateRoom {
     public void softDelete() {
         this.deletedAt = LocalDateTime.now();
     }
+
+    public void finish(LocalDateTime endedAt) {
+        this.endedAt = endedAt;
+    }
 }

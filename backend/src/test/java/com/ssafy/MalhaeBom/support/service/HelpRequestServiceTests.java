@@ -12,7 +12,6 @@ import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
-import com.ssafy.MalhaeBom.debate.domain.DebateRoomRole;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRoleRepository;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
@@ -68,8 +67,7 @@ class HelpRequestServiceTests {
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
     when(debateRoomRepository.findById(7L)).thenReturn(Optional.of(room));
-    when(debateRoomRoleRepository.findByUserIdAndDebateRoomId(20L, 7L))
-        .thenReturn(Optional.of(mock(DebateRoomRole.class)));
+    when(debateRoomRoleRepository.existsByUserIdAndDebateRoomId(20L, 7L)).thenReturn(true);
     when(room.getGroup()).thenReturn(group);
     when(room.getRoomName()).thenReturn("토론방");
     when(group.getOwnerUserId()).thenReturn(10L);
@@ -95,8 +93,7 @@ class HelpRequestServiceTests {
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
     when(debateRoomRepository.findById(7L)).thenReturn(Optional.of(mock(DebateRoom.class)));
-    when(debateRoomRoleRepository.findByUserIdAndDebateRoomId(20L, 7L))
-        .thenReturn(Optional.empty());
+    when(debateRoomRoleRepository.existsByUserIdAndDebateRoomId(20L, 7L)).thenReturn(false);
 
     assertThatThrownBy(() -> service.create(7L, new CreateHelpRequest("OTHER", null)))
         .isInstanceOfSatisfying(

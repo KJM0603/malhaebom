@@ -6,21 +6,24 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint",
+    "lint": "oxlint src vite.config.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "preview": "vite preview",
     "prepare": "cd .. && husky frontend/.husky"
   },
   "dependencies": {
+    "@stomp/stompjs": "^7.1.1",
     "livekit-client": "^2.21.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.18.1",
+    "sockjs-client": "^1.6.1",
     "styled-components": "^6.4.4"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.1",
+    "@types/sockjs-client": "^1.5.4",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",

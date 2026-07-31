@@ -15,4 +15,7 @@ public class SelectRoleReq {
     @Schema(description = "선택할 발언 순서(step order)", example = "1")
     @NotNull(message = "발언 순서는 필수입니다.")
     private Integer stepOrder;
+
+    @Schema(description = "선택할 진영", example = "pro", allowableValues = {"pro", "con"})
+    private String side;
 }

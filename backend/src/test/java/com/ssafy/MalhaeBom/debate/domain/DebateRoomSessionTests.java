@@ -1,0 +1,216 @@
+package com.ssafy.MalhaeBom.debate.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.ssafy.MalhaeBom.common.exception.BusinessException;
+import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class DebateRoomSessionTests {
+
+    @Test
+    void advancesStateVersionForEachPublishedStateChange() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(2)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+
+        assertThat(session.getStateVersion()).isZero();
+        assertThat(session.advanceStateVersion()).isEqualTo(1L);
+        assertThat(session.advanceStateVersion()).isEqualTo(2L);
+        assertThat(session.getStateVersion()).isEqualTo(2L);
+    }
+
+    @Test
+    void assignsDifferentUsersToDifferentSlotsInTheSameStage() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(2)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 입론")
+                        .build(),
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_CON)
+                        .roleLabel("반대 입론")
+                        .build()))
+                .build();
+
+        session.enter(1L, "첫 번째 사용자");
+        session.enter(2L, "두 번째 사용자");
+        session.selectSlot(1L, 1);
+        session.selectSlot(2L, 1);
+
+        assertThat(session.getRoleAssignments())
+            .extracting(DebateRoomSession.RoleAssignment::getUserId)
+            .containsExactly(1L, 2L);
+    }
+
+    @Test
+    void enforcesParticipantCapacityAndFreezesMembershipAfterStart() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+
+        session.enter(1L, "첫 번째 사용자");
+
+        assertThatThrownBy(() -> session.enter(2L, "두 번째 사용자"))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ROOM_FULL));
+
+        session.beginPreparing(1, List.of(1L), 5, 0L);
+
+        assertThatThrownBy(() -> session.toggleSpectator(1L))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    @Test
+    void allowsANewSpectatorDuringDebateButDoesNotConvertAnExistingParticipant() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+        session.enter(1L, "참가자");
+        session.beginPreparing(1, List.of(1L), 5, 0L);
+
+        session.becomeSpectator(2L, "관전자");
+
+        assertThat(session.getMembers())
+            .extracting(
+                DebateRoomSession.Member::getUserId,
+                DebateRoomSession.Member::getRole)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(1L, DebateRoomSession.ROLE_PARTICIPANT),
+                org.assertj.core.groups.Tuple.tuple(2L, DebateRoomSession.ROLE_SPECTATOR));
+        assertThatThrownBy(() -> session.becomeSpectator(1L, "참가자"))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    @Test
+    void assignsTheRequestedSideWhenAStageHasTwoSlots() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 교차 질문")
+                        .build(),
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_CON)
+                        .roleLabel("반대 교차 질문")
+                        .build()))
+                .build();
+
+        session.enter(1L, "반대 사용자");
+        session.selectSlot(1L, 1, DebateRoomSession.SIDE_CON);
+
+        assertThat(session.getRoleAssignments())
+            .extracting(
+                DebateRoomSession.RoleAssignment::getSide,
+                DebateRoomSession.RoleAssignment::getUserId)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(DebateRoomSession.SIDE_PRO, null),
+                org.assertj.core.groups.Tuple.tuple(DebateRoomSession.SIDE_CON, 1L));
+    }
+
+    @Test
+    void calculatesSlotAndTeamSpeechTimesWithoutDoubleCountingSharedStages() {
+        DebateRoomSession session = timedSession();
+
+        assertThat(session.speechSecondsFor(session.getRoleAssignments().get(0))).isEqualTo(2);
+        assertThat(session.teamTotalTimeSeconds())
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 5, "con", 2));
+
+        session.beginPreparing(1, List.of(10L, 20L), 5, 0L);
+        assertThat(session.remainingTeamTimeSeconds(4_999L))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 5, "con", 2));
+
+        session.beginSpeech(2, 5_000L);
+        assertThat(session.remainingTeamTimeSeconds(6_000L))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 4, "con", 1));
+
+        session.beginPreparing(2, List.of(10L), 1, 7_000L);
+        assertThat(session.remainingTeamTimeSeconds(7_000L))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 3, "con", 0));
+
+        session.beginSpeech(3, 8_000L);
+        assertThat(session.remainingTeamTimeSeconds(9_000L))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 2, "con", 0));
+
+        session.finish();
+        assertThat(session.remainingTeamTimeSeconds(10_000L))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 0, "con", 0));
+    }
+
+    private DebateRoomSession timedSession() {
+        return DebateRoomSession.builder()
+            .debateRoomId(10L)
+            .status(DebateRoomSession.STATUS_WAITING)
+            .steps(List.of(
+                DebateRoomSession.Step.builder()
+                    .order(1)
+                    .side("pro")
+                    .label("찬성 입론")
+                    .seconds(2L)
+                    .build(),
+                DebateRoomSession.Step.builder()
+                    .order(1)
+                    .side("con")
+                    .label("반대 입론")
+                    .seconds(2L)
+                    .build(),
+                DebateRoomSession.Step.builder()
+                    .order(2)
+                    .side("pro")
+                    .label("찬성 반론")
+                    .seconds(3L)
+                    .build()))
+            .roleAssignments(List.of(
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(1)
+                    .side("pro")
+                    .roleLabel("찬성 입론")
+                    .userId(10L)
+                    .build(),
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(1)
+                    .side("con")
+                    .roleLabel("반대 입론")
+                    .userId(20L)
+                    .build(),
+                DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(2)
+                    .side("pro")
+                    .roleLabel("찬성 반론")
+                    .userId(10L)
+                    .build()))
+            .build();
+    }
+}

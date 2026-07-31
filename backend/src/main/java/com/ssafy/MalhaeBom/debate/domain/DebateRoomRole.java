@@ -57,4 +57,13 @@ public class DebateRoomRole {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_debate_room_role_definition"))
   private DebateRoleDefinition debateRoleDefinition;
+
+  public static DebateRoomRole create(
+      Long debateRoomId, Long userId, Long debateRoleDefinitionId) {
+    DebateRoomRole role = new DebateRoomRole();
+    role.debateRoomId = debateRoomId;
+    role.userId = userId;
+    role.debateRoleDefinitionId = debateRoleDefinitionId;
+    return role;
+  }
 }

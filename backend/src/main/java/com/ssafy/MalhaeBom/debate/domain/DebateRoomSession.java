@@ -3,7 +3,13 @@ package com.ssafy.MalhaeBom.debate.domain;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,7 +33,9 @@ import org.springframework.data.redis.core.RedisHash;
 public class DebateRoomSession {
 
     public static final String STATUS_WAITING = "WAITING";
+    public static final String STATUS_PREPARING = "PREPARING";
     public static final String STATUS_IN_PROGRESS = "IN_PROGRESS";
+    public static final String STATUS_FINISHED = "FINISHED";
     public static final String ROLE_PARTICIPANT = "PARTICIPANT";
     public static final String ROLE_SPECTATOR = "SPECTATOR";
     public static final String SIDE_PRO = "pro";
@@ -37,6 +45,8 @@ public class DebateRoomSession {
     private Long debateRoomId;
 
     private Long hostUserId;
+
+    private String debateType;
 
     private int participantCount;
 
@@ -50,6 +60,25 @@ public class DebateRoomSession {
 
     private String status;
 
+    /** 방 상태 변경마다 증가하는 버전. WebSocket 수신자가 오래된 상태를 무시할 때 사용한다. */
+    private long stateVersion;
+
+    /** 현재 발언 단계. 대기실에서는 null이다. */
+    private Integer currentStageOrder;
+
+    /** 현재 단계에서 발언 가능한 사용자 목록. 동시 발언을 지원한다. */
+    @Builder.Default
+    private List<Long> currentSpeakerIds = new ArrayList<>();
+
+    /** 현재 단계의 그룹 전체 남은 발언 시간(초). */
+    private Integer remainingStageTimeSeconds;
+
+    /** 현재 단계가 시작된 뒤 경과한 시간(초). */
+    private Integer stageElapsedSeconds;
+
+    /** 현재 단계 종료 예정 시각(epoch milliseconds). */
+    private Long stageEndsAtEpochMillis;
+
     @Builder.Default
     private List<Step> steps = new ArrayList<>();
 
@@ -61,7 +90,9 @@ public class DebateRoomSession {
 
     /** 대기방 입장(참여자로). 이미 있으면 무시. */
     public void enter(Long userId, String userName) {
+        requireWaiting();
         if (findMember(userId) == null) {
+            requireParticipantCapacity();
             members.add(
                 Member.builder()
                     .userId(userId)
@@ -75,6 +106,7 @@ public class DebateRoomSession {
 
     /** 참여자 <-> 관전자 토글. 관전자로 바뀌면 선택한 역할/준비 상태를 모두 해제한다. */
     public void toggleSpectator(Long userId) {
+        validateToggleSpectator(userId);
         Member member = requireMember(userId);
         if (ROLE_PARTICIPANT.equals(member.getRole())) {
             makeSpectator(member);
@@ -83,21 +115,46 @@ public class DebateRoomSession {
         }
     }
 
+    public void validateToggleSpectator(Long userId) {
+        requireWaiting();
+        Member member = requireMember(userId);
+        if (ROLE_SPECTATOR.equals(member.getRole())) {
+            requireParticipantCapacity();
+        }
+    }
+
     /** 관전자로 참여(단방향). 대기방에 없으면 관전자로 입장시키고, 참여자였으면 역할을 해제하고 관전자로 전환한다. */
     public void becomeSpectator(Long userId, String userName) {
+        validateBecomeSpectator(userId);
         Member member = findMember(userId);
         if (member == null) {
-            members.add(
-                Member.builder()
-                    .userId(userId)
-                    .userName(userName)
-                    .role(ROLE_SPECTATOR)
-                    .team(null)
-                    .ready(false)
-                    .build());
+            addSpectator(userId, userName);
             return;
         }
         makeSpectator(member);
+    }
+
+    public void validateBecomeSpectator(Long userId) {
+        Member member = findMember(userId);
+        if (STATUS_WAITING.equals(status)) {
+            return;
+        }
+        if ((STATUS_PREPARING.equals(status) || STATUS_IN_PROGRESS.equals(status))
+            && (member == null || ROLE_SPECTATOR.equals(member.getRole()))) {
+            return;
+        }
+        throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+    }
+
+    private void addSpectator(Long userId, String userName) {
+        members.add(
+            Member.builder()
+                .userId(userId)
+                .userName(userName)
+                .role(ROLE_SPECTATOR)
+                .team(null)
+                .ready(false)
+                .build());
     }
 
     private void makeSpectator(Member member) {
@@ -109,12 +166,22 @@ public class DebateRoomSession {
 
     /** 발언 순서 선택. 같은 팀의 발언 순서는 여러 개 선택 가능하고, 다른 팀 발언 순서는 선택할 수 없다. */
     public void selectSlot(Long userId, int stepOrder) {
+        selectSlot(userId, stepOrder, null);
+    }
+
+    public void selectSlot(Long userId, int stepOrder, String requestedSide) {
+        requireWaiting();
         Member member = requireMember(userId);
         if (!ROLE_PARTICIPANT.equals(member.getRole())) {
             throw new BusinessException(ErrorCode.DEBATE_NOT_PARTICIPANT);
         }
+        if (requestedSide != null
+            && !SIDE_PRO.equals(requestedSide)
+            && !SIDE_CON.equals(requestedSide)) {
+            throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_SELECTABLE);
+        }
 
-        RoleAssignment slot = findSlot(stepOrder);
+        RoleAssignment slot = findSelectableSlot(stepOrder, userId, requestedSide);
         if (slot == null) {
             throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND);
         }
@@ -134,6 +201,7 @@ public class DebateRoomSession {
 
     /** 다시 선택하기: 내가 고른 발언 순서/팀/준비 상태 일괄 해제. */
     public void resetSelection(Long userId) {
+        requireWaiting();
         Member member = requireMember(userId);
         releaseSlots(userId);
         member.setTeam(null);
@@ -141,6 +209,7 @@ public class DebateRoomSession {
     }
 
     public void setReady(Long userId, boolean ready) {
+        requireWaiting();
         Member member = requireMember(userId);
         if (!ROLE_PARTICIPANT.equals(member.getRole())) {
             throw new BusinessException(ErrorCode.DEBATE_NOT_PARTICIPANT);
@@ -156,17 +225,158 @@ public class DebateRoomSession {
         if (!requesterUserId.equals(hostUserId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
+        if (!STATUS_WAITING.equals(status)) {
+            throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+        }
         if (!canStart()) {
             throw new BusinessException(ErrorCode.DEBATE_START_NOT_READY);
         }
         this.status = STATUS_IN_PROGRESS;
     }
 
+    public void beginPreparing(
+        int stageOrder, List<Long> speakerIds, int preparationSeconds, long nowEpochMillis) {
+        this.status = STATUS_PREPARING;
+        this.currentStageOrder = stageOrder;
+        this.currentSpeakerIds = new ArrayList<>(speakerIds);
+        this.remainingStageTimeSeconds = preparationSeconds;
+        this.stageElapsedSeconds = 0;
+        this.stageEndsAtEpochMillis = nowEpochMillis + preparationSeconds * 1000L;
+    }
+
+    public void beginSpeech(int speechSeconds, long nowEpochMillis) {
+        this.status = STATUS_IN_PROGRESS;
+        this.remainingStageTimeSeconds = speechSeconds;
+        this.stageElapsedSeconds = 0;
+        this.stageEndsAtEpochMillis = nowEpochMillis + speechSeconds * 1000L;
+    }
+
+    public void finish() {
+        this.status = STATUS_FINISHED;
+        this.currentStageOrder = null;
+        this.currentSpeakerIds = new ArrayList<>();
+        this.remainingStageTimeSeconds = null;
+        this.stageElapsedSeconds = null;
+        this.stageEndsAtEpochMillis = null;
+    }
+
+    public long advanceStateVersion() {
+        return ++stateVersion;
+    }
+
+    /** Returns the configured speech time for a slot. */
+    public int speechSecondsFor(RoleAssignment assignment) {
+        return Math.toIntExact(
+            steps.stream()
+                .filter(step -> step.getOrder() == assignment.getStepOrder())
+                .filter(step -> Objects.equals(step.getSide(), assignment.getSide()))
+                .filter(step -> Objects.equals(step.getLabel(), assignment.getRoleLabel()))
+                .mapToLong(Step::getSeconds)
+                .findFirst()
+                .orElseGet(() -> stageSecondsFor(assignment.getStepOrder())));
+    }
+
+    /** Returns the shared speech time for a stage. */
+    public int stageSecondsFor(int stageOrder) {
+        return Math.toIntExact(
+            steps.stream()
+                .filter(step -> step.getOrder() == stageOrder)
+                .mapToLong(Step::getSeconds)
+                .max()
+                .orElseThrow(() -> new IllegalStateException("발언 단계 설정이 없습니다.")));
+    }
+
+    /**
+     * Returns the configured total speech time per side.
+     * Multiple slots in the same stage share one group-wide timer and are counted once.
+     */
+    public Map<String, Integer> teamTotalTimeSeconds() {
+        Map<String, Set<Integer>> stageOrdersByTeam = stageOrdersByTeam();
+        Map<Integer, Integer> stageSecondsByOrder = stageSecondsByOrder();
+        Map<String, Integer> result = new LinkedHashMap<>();
+
+        stageOrdersByTeam.forEach(
+            (team, stageOrders) ->
+                result.put(
+                    team,
+                    stageOrders.stream()
+                        .mapToInt(stageOrder -> stageSecondsByOrder.get(stageOrder))
+                        .sum()));
+        return result;
+    }
+
+    /**
+     * Returns the remaining speech time per side at the given server time.
+     * Preparation time does not consume a team's speech time.
+     */
+    public Map<String, Integer> remainingTeamTimeSeconds(long nowEpochMillis) {
+        Map<String, Integer> total = teamTotalTimeSeconds();
+        Map<String, Integer> remaining = new LinkedHashMap<>(total);
+
+        if (STATUS_FINISHED.equals(status) || currentStageOrder == null) {
+            if (STATUS_FINISHED.equals(status)) {
+                remaining.replaceAll((team, ignored) -> 0);
+            }
+            return remaining;
+        }
+
+        Map<Integer, Integer> stageSecondsByOrder = stageSecondsByOrder();
+        Map<String, Set<Integer>> stageOrdersByTeam = stageOrdersByTeam();
+        int currentStage = currentStageOrder;
+
+        stageOrdersByTeam.forEach(
+            (team, stageOrders) -> {
+                int consumed = stageOrders.stream()
+                    .filter(stageOrder -> stageOrder < currentStage)
+                    .mapToInt(stageOrder -> stageSecondsByOrder.get(stageOrder))
+                    .sum();
+
+                if (STATUS_IN_PROGRESS.equals(status)
+                    && stageOrders.contains(currentStage)
+                    && stageEndsAtEpochMillis != null) {
+                    int stageSeconds = stageSecondsByOrder.get(currentStage);
+                    long stageStartedAt = stageEndsAtEpochMillis - stageSeconds * 1000L;
+                    long elapsedSeconds = Math.max(
+                        0L,
+                        Math.min(
+                            stageSeconds,
+                            (nowEpochMillis - stageStartedAt) / 1000L));
+                    consumed += Math.toIntExact(elapsedSeconds);
+                }
+
+                remaining.put(team, Math.max(0, total.get(team) - consumed));
+            });
+        return remaining;
+    }
+
+    private Map<Integer, Integer> stageSecondsByOrder() {
+        return steps.stream()
+            .collect(
+                Collectors.toMap(
+                    Step::getOrder,
+                    step -> Math.toIntExact(step.getSeconds()),
+                    Math::max,
+                    LinkedHashMap::new));
+    }
+
+    private Map<String, Set<Integer>> stageOrdersByTeam() {
+        Map<String, Set<Integer>> result = new LinkedHashMap<>();
+        for (Step step : steps) {
+            result.computeIfAbsent(step.getSide(), ignored -> new LinkedHashSet<>())
+                .add(step.getOrder());
+        }
+        return result;
+    }
+
     /** 참여자가 1명 이상 있고, 모든 참여자가 발언 순서를 하나 이상 맡은 경우 true. */
     public boolean canStart() {
+        if (!STATUS_WAITING.equals(status)) {
+            return false;
+        }
         List<Member> participants =
             members.stream().filter(m -> ROLE_PARTICIPANT.equals(m.getRole())).toList();
         return !participants.isEmpty()
+            && participants.stream().anyMatch(member -> Objects.equals(hostUserId, member.getUserId()))
             && participants.stream().allMatch(m -> ownsSlot(m.getUserId()));
     }
 
@@ -192,9 +402,27 @@ public class DebateRoomSession {
         return member;
     }
 
-    private RoleAssignment findSlot(int stepOrder) {
+    private void requireWaiting() {
+        if (!STATUS_WAITING.equals(status)) {
+            throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+        }
+    }
+
+    private void requireParticipantCapacity() {
+        long participants = members.stream()
+            .filter(member -> ROLE_PARTICIPANT.equals(member.getRole()))
+            .count();
+        if (participants >= participantCount) {
+            throw new BusinessException(ErrorCode.DEBATE_ROOM_FULL);
+        }
+    }
+
+    private RoleAssignment findSelectableSlot(
+        int stepOrder, Long userId, String requestedSide) {
         return roleAssignments.stream()
             .filter(slot -> slot.getStepOrder() == stepOrder)
+            .filter(slot -> requestedSide == null || requestedSide.equals(slot.getSide()))
+            .filter(slot -> slot.getUserId() == null || userId.equals(slot.getUserId()))
             .findFirst()
             .orElse(null);
     }

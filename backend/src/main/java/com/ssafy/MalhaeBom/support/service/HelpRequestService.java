@@ -57,7 +57,7 @@ public class HelpRequestService {
         debateRoomRepository
             .findById(debateRoomId)
             .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-    if (debateRoomRoleRepository.findByUserIdAndDebateRoomId(student.getId(), debateRoomId).isEmpty()) {
+    if (!debateRoomRoleRepository.existsByUserIdAndDebateRoomId(student.getId(), debateRoomId)) {
       throw new BusinessException(ErrorCode.FORBIDDEN);
     }
 
