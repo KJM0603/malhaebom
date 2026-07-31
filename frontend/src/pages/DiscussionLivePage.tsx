@@ -525,7 +525,7 @@ function formatClock(totalSeconds: number) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-function toUserKey(userId: number | string | null) {
+function toUserKey(userId: string | null) {
   if (!userId) return undefined;
   return `u${userId}`;
 }
@@ -542,10 +542,12 @@ function getStageSeconds(state: DebateRoomState, stepOrder: number) {
   );
 }
 
-function getAvatarId(userId: number | null) {
+function getAvatarId(userId: string | null) {
   const avatarIds = ['fox', 'rabbit', 'cat', 'panda', 'tiger', 'dog', 'wolf', 'hamster'];
   if (!userId) return avatarIds[0];
-  return avatarIds[(userId - 1) % avatarIds.length];
+  const idSuffix = Number(userId.slice(-6));
+  const remainder = (Number.isSafeInteger(idSuffix) ? idSuffix : 1) % avatarIds.length;
+  return avatarIds[(remainder - 1 + avatarIds.length) % avatarIds.length];
 }
 
 function getSpeakerOrderItems(state: DebateRoomState): SpeakerOrderItem[] {
@@ -652,8 +654,8 @@ function getStatusLabel(status: SpeakerStatus) {
 }
 
 function getParticipantTeam(state: DebateRoomState, userId: string): SpeakerSide {
-  const numericUserId = Number(userId.replace(/^u/, ''));
-  return state.participants.find((participant) => participant.userId === numericUserId)?.team ===
+  const currentUserId = userId.replace(/^u/, '');
+  return state.participants.find((participant) => participant.userId === currentUserId)?.team ===
     'con'
     ? 'con'
     : 'pro';
@@ -685,7 +687,7 @@ const EMPTY_ROOM_STATE: DebateRoomState = {
   debateRoomId: 0,
   status: 'WAITING',
   stateVersion: -1,
-  hostUserId: 0,
+  hostUserId: '',
   participantCount: 0,
   canStart: false,
   currentStageOrder: null,
@@ -752,7 +754,7 @@ export function DiscussionLivePage() {
 
   const {
     debateRoomId,
-    numericCurrentUserId,
+    currentUserId,
     isParticipant,
     state: liveRoomState,
     error: stateError,
@@ -811,12 +813,12 @@ export function DiscussionLivePage() {
   const currentSpeaker = getCurrentSpeaker(progress, speakers) ?? EMPTY_SPEAKER;
   const nextSpeaker = getNextSpeaker(progress, speakers);
   const speakerRows = useMemo(() => getSpeakerRows(progress, speakers), [progress, speakers]);
-  const currentUserKey = toUserKey(numericCurrentUserId);
+  const currentUserKey = toUserKey(currentUserId);
   const isMyTurn = !!currentUserKey && progress.currentSpeakerUserIds.includes(currentUserKey);
   const canPass =
     roomState.status === 'IN_PROGRESS' &&
     roomState.currentSpeakerIds.length === 1 &&
-    roomState.currentSpeakerIds[0] === numericCurrentUserId &&
+    roomState.currentSpeakerIds[0] === currentUserId &&
     progress.personalElapsedSeconds >= PASS_ENABLE_DELAY_SECONDS &&
     !isAdvancing &&
     nextSpeaker !== undefined;

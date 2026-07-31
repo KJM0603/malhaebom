@@ -796,7 +796,8 @@ export function DiscussionLobbyPage() {
   const toAvatarId = useCallback(
     (userId: string) => {
       if (userId === currentUserId) return findAvatarByProfileImageId(user.profileImageId).id;
-      const index = Math.abs(Number(userId) || 0) % AVATARS.length;
+      const idSuffix = Number(userId.slice(-6));
+      const index = (Number.isSafeInteger(idSuffix) ? idSuffix : 0) % AVATARS.length;
       return AVATARS[index].id;
     },
     [currentUserId, user.profileImageId],
@@ -804,9 +805,9 @@ export function DiscussionLobbyPage() {
   const apiParticipants = useMemo<LobbyParticipant[]>(
     () =>
       (waitingState?.participants ?? []).map((participant) => ({
-        id: String(participant.userId),
+        id: participant.userId,
         name: participant.userName,
-        avatarId: toAvatarId(String(participant.userId)),
+        avatarId: toAvatarId(participant.userId),
         status: participant.ready ? 'ready' : 'waiting',
       })),
     [toAvatarId, waitingState],
@@ -814,9 +815,9 @@ export function DiscussionLobbyPage() {
   const apiSpectators = useMemo<LobbyParticipant[]>(
     () =>
       (waitingState?.spectators ?? []).map((spectator) => ({
-        id: String(spectator.userId),
+        id: spectator.userId,
         name: spectator.userName,
-        avatarId: toAvatarId(String(spectator.userId)),
+        avatarId: toAvatarId(spectator.userId),
         status: 'waiting',
       })),
     [toAvatarId, waitingState],
@@ -832,12 +833,12 @@ export function DiscussionLobbyPage() {
           title: slot.roleLabel,
           description: '',
           seconds: slot.speechSeconds,
-          assignedUserId: slot.occupantUserId ? String(slot.occupantUserId) : undefined,
+          assignedUserId: slot.occupantUserId ?? undefined,
         })),
     [waitingState],
   );
   const isSpectating = lobbyMode === 'spectator';
-  const isHost = currentUserId === String(waitingState?.hostUserId ?? '');
+  const isHost = currentUserId === waitingState?.hostUserId;
   const participants = apiParticipants;
   const spectators = apiSpectators;
 
@@ -929,10 +930,8 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    const participant = waitingState.participants.find(
-      (item) => String(item.userId) === currentUserId,
-    );
-    const spectator = waitingState.spectators.some((item) => String(item.userId) === currentUserId);
+    const participant = waitingState.participants.find((item) => item.userId === currentUserId);
+    const spectator = waitingState.spectators.some((item) => item.userId === currentUserId);
     setLobbyMode(spectator ? 'spectator' : 'participant');
     setReady(participant?.ready ?? false);
     setSelectedRoleIds(

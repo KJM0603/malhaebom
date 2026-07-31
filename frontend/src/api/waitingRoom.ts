@@ -1,7 +1,7 @@
 import { apiFetch } from './client';
 
 export interface WaitingRoomParticipant {
-  userId: number;
+  userId: string;
   userName: string;
   team: string | null;
   ready: boolean;
@@ -9,7 +9,7 @@ export interface WaitingRoomParticipant {
 }
 
 export interface WaitingRoomSpectator {
-  userId: number;
+  userId: string;
   userName: string;
 }
 
@@ -18,7 +18,7 @@ export interface WaitingRoomSlot {
   side: string;
   roleLabel: string;
   speechSeconds: number;
-  occupantUserId: number | null;
+  occupantUserId: string | null;
   occupantName: string | null;
 }
 
@@ -28,11 +28,11 @@ export interface WaitingRoomState {
   debateRoomId: number;
   status: WaitingRoomStatus;
   stateVersion: number;
-  hostUserId: number;
+  hostUserId: string;
   participantCount: number;
   canStart: boolean;
   currentStageOrder: number | null;
-  currentSpeakerIds: number[];
+  currentSpeakerIds: string[];
   remainingStageTimeSeconds: number | null;
   stageElapsedSeconds: number | null;
   stageEndsAt: string | null;

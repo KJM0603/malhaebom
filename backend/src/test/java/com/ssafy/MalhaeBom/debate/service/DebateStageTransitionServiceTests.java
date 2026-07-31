@@ -85,7 +85,7 @@ class DebateStageTransitionServiceTests {
 
         assertThat(state.getStatus()).isEqualTo(DebateRoomSession.STATUS_IN_PROGRESS);
         assertThat(state.getCurrentStageOrder()).isEqualTo(2);
-        assertThat(state.getCurrentSpeakerIds()).containsExactly(2L);
+        assertThat(state.getCurrentSpeakerIds()).containsExactly("2");
         verify(controlExecutor).apply(any(), any());
         verify(statePublisher).publish(
             eq(DebateRoomStateEventType.TURN_STARTED), any());

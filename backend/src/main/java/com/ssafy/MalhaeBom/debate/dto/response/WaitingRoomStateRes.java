@@ -2,9 +2,9 @@ package com.ssafy.MalhaeBom.debate.dto.response;
 
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.time.Instant;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,8 +27,8 @@ public class WaitingRoomStateRes {
     @Schema(description = "토론방 상태 버전")
     private long stateVersion;
 
-    @Schema(description = "방장 유저 식별 번호")
-    private Long hostUserId;
+    @Schema(description = "방장 유저 식별 번호. JavaScript 정밀도 손실 방지를 위해 문자열로 전달")
+    private String hostUserId;
 
     @Schema(description = "총 인원")
     private int participantCount;
@@ -39,8 +39,8 @@ public class WaitingRoomStateRes {
     @Schema(description = "현재 발언 단계 순서")
     private Integer currentStageOrder;
 
-    @Schema(description = "현재 발언 가능한 사용자 식별 번호 목록")
-    private List<Long> currentSpeakerIds;
+    @Schema(description = "현재 발언 가능한 사용자 식별 번호 문자열 목록")
+    private List<String> currentSpeakerIds;
 
     @Schema(description = "현재 단계의 그룹 전체 남은 발언 시간(초)")
     private Integer remainingStageTimeSeconds;
@@ -91,7 +91,7 @@ public class WaitingRoomStateRes {
                 .map(
                     m ->
                         Participant.builder()
-                            .userId(m.getUserId())
+                            .userId(toUserId(m.getUserId()))
                             .userName(m.getUserName())
                             .team(m.getTeam())
                             .ready(m.isReady())
@@ -102,7 +102,7 @@ public class WaitingRoomStateRes {
         List<Spectator> spectators =
             session.getMembers().stream()
                 .filter(m -> DebateRoomSession.ROLE_SPECTATOR.equals(m.getRole()))
-                .map(m -> new Spectator(m.getUserId(), m.getUserName()))
+                .map(m -> new Spectator(toUserId(m.getUserId()), m.getUserName()))
                 .collect(Collectors.toList());
 
         List<Slot> slots =
@@ -114,7 +114,7 @@ public class WaitingRoomStateRes {
                             .side(slot.getSide())
                             .roleLabel(slot.getRoleLabel())
                             .speechSeconds(session.speechSecondsFor(slot))
-                            .occupantUserId(slot.getUserId())
+                            .occupantUserId(toUserId(slot.getUserId()))
                             .occupantName(
                                 slot.getUserId() == null ? null : nameByUser.get(slot.getUserId()))
                             .build())
@@ -124,11 +124,14 @@ public class WaitingRoomStateRes {
             .debateRoomId(session.getDebateRoomId())
             .status(session.getStatus())
             .stateVersion(session.getStateVersion())
-            .hostUserId(session.getHostUserId())
+            .hostUserId(toUserId(session.getHostUserId()))
             .participantCount(session.getParticipantCount())
             .canStart(session.canStart())
             .currentStageOrder(session.getCurrentStageOrder())
-            .currentSpeakerIds(List.copyOf(session.getCurrentSpeakerIds()))
+            .currentSpeakerIds(
+                session.getCurrentSpeakerIds().stream()
+                    .map(WaitingRoomStateRes::toUserId)
+                    .toList())
             .remainingStageTimeSeconds(session.getRemainingStageTimeSeconds())
             .stageElapsedSeconds(session.getStageElapsedSeconds())
             .stageEndsAt(toInstant(session.getStageEndsAtEpochMillis()))
@@ -144,12 +147,17 @@ public class WaitingRoomStateRes {
         return epochMillis == null ? null : Instant.ofEpochMilli(epochMillis);
     }
 
+    private static String toUserId(Long userId) {
+        return userId == null ? null : userId.toString();
+    }
+
     @Getter
     @Builder
     @AllArgsConstructor
     public static class Participant {
 
-        private Long userId;
+        @Schema(description = "유저 식별 번호 문자열")
+        private String userId;
         private String userName;
         private String team;
         private boolean ready;
@@ -160,7 +168,8 @@ public class WaitingRoomStateRes {
     @AllArgsConstructor
     public static class Spectator {
 
-        private Long userId;
+        @Schema(description = "유저 식별 번호 문자열")
+        private String userId;
         private String userName;
     }
 
@@ -174,7 +183,8 @@ public class WaitingRoomStateRes {
         private String roleLabel;
         @Schema(description = "해당 슬롯의 발언 제한 시간(초)")
         private int speechSeconds;
-        private Long occupantUserId;
+        @Schema(description = "배정된 유저 식별 번호 문자열")
+        private String occupantUserId;
         private String occupantName;
     }
 }
