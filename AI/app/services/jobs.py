@@ -4,9 +4,21 @@ from datetime import datetime, timezone
 import logging
 from uuid import UUID, uuid4
 
-from app.errors import DebateContextError, TranscriptionError
+from app.errors import (
+    DebateContextError,
+    EvaluationExecutionError,
+    TranscriptionError,
+)
+from app.schemas.evaluation import EvaluationRequest
+from app.schemas.evaluation_job import EvaluationJobResult
 from app.schemas.jobs import JobAccepted, JobFailure, JobRecord, JobStatus, JobType
 from app.schemas.transcription import TranscriptionRequest
+from app.services.individual_evaluation import IndividualEvaluationService
+from app.services.individual_result import (
+    IndividualResultError,
+    assemble_individual_result,
+)
+from app.services.team_evaluation import TeamEvaluationService
 from app.services.transcription import TranscriptionService
 from app.stores.debate_context import debate_context_store
 
@@ -20,6 +32,7 @@ class JobStore:
     def __init__(self) -> None:
         self._jobs: dict[UUID, JobRecord] = {}
         self._transcription_requests: dict[UUID, TranscriptionRequest] = {}
+        self._evaluation_requests: dict[UUID, EvaluationRequest] = {}
 
     def create(
         self,
@@ -28,6 +41,7 @@ class JobStore:
         debate_id: str,
         utterance_id: str | None = None,
         transcription_request: TranscriptionRequest | None = None,
+        evaluation_request: EvaluationRequest | None = None,
     ) -> JobAccepted:
         """PENDING 상태의 작업을 생성한다."""
 
@@ -42,6 +56,8 @@ class JobStore:
         self._jobs[job.job_id] = job
         if transcription_request is not None:
             self._transcription_requests[job.job_id] = transcription_request
+        if evaluation_request is not None:
+            self._evaluation_requests[job.job_id] = evaluation_request
         return JobAccepted.model_validate(job.model_dump(by_alias=True))
 
     def get(self, job_id: UUID) -> JobRecord | None:
@@ -53,6 +69,11 @@ class JobStore:
         """retry와 background 실행에 필요한 요청을 내부에서만 반환한다."""
 
         return self._transcription_requests.get(job_id)
+
+    def get_evaluation_request(self, job_id: UUID) -> EvaluationRequest | None:
+        """background 평가와 retry에 필요한 요청을 내부에서만 반환한다."""
+
+        return self._evaluation_requests.get(job_id)
 
     def start(self, job_id: UUID) -> JobRecord | None:
         """작업을 PROCESSING 상태로 변경한다."""
@@ -97,6 +118,7 @@ class JobStore:
 
         self._jobs.clear()
         self._transcription_requests.clear()
+        self._evaluation_requests.clear()
 
     def retry(self, job_id: UUID) -> JobAccepted | None:
         """실패한 작업을 다시 PENDING 상태로 되돌린다."""
@@ -191,3 +213,76 @@ async def process_transcription_job(
     else:
         # GMS 성공 결과는 job과 사전 생성된 토론 세션 map에 함께 반영된다.
         job_store.complete(job_id, result.model_dump())
+
+
+async def process_evaluation_job(
+    job_id: UUID,
+    team_service: TeamEvaluationService,
+    individual_service: IndividualEvaluationService,
+) -> None:
+    """팀·개인·발언별 결과가 모두 검증된 경우에만 job을 완료한다."""
+
+    payload = job_store.get_evaluation_request(job_id)
+    if payload is None:
+        job_store.fail(
+            job_id,
+            JobFailure(
+                code="EVALUATION_REQUEST_NOT_FOUND",
+                message="평가 요청을 찾을 수 없습니다.",
+            ),
+        )
+        return
+
+    if job_store.start(job_id) is None:
+        return
+
+    try:
+        team_result = await team_service.evaluate(payload)
+        individual_result = await individual_service.evaluate_all(payload)
+        individual_bundle = assemble_individual_result(
+            payload,
+            individual_result,
+        )
+        result = EvaluationJobResult(
+            debate_room_id=payload.debate_room_id,
+            team_reports=team_result.team_reports,
+            individual_reports=individual_bundle.individual_reports,
+            transcript_feedbacks=individual_bundle.transcript_feedbacks,
+        )
+    except EvaluationExecutionError as exc:
+        logger.warning(
+            "evaluation job failed job_id=%s code=%s",
+            job_id,
+            exc.code,
+        )
+        job_store.fail(
+            job_id,
+            JobFailure(code=exc.code, message=exc.message),
+        )
+    except IndividualResultError:
+        logger.warning(
+            "evaluation result assembly failed job_id=%s",
+            job_id,
+        )
+        job_store.fail(
+            job_id,
+            JobFailure(
+                code="EVALUATION_VALIDATION_FAILED",
+                message="평가 결과 검증에 실패했습니다.",
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - background task must finish safely.
+        logger.error(
+            "evaluation job failed unexpectedly job_id=%s error_type=%s",
+            job_id,
+            type(exc).__name__,
+        )
+        job_store.fail(
+            job_id,
+            JobFailure(
+                code="EVALUATION_FAILED",
+                message="평가 처리 중 오류가 발생했습니다.",
+            ),
+        )
+    else:
+        job_store.complete(job_id, result.model_dump(mode="json"))

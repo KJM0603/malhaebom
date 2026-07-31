@@ -15,6 +15,9 @@ AI 전사 기능은 다음 환경변수를 사용한다. 공통 예시는 `.env.
 
 ```text
 GMS_KEY=<로컬 전용 GMS key>
+GMS_EVALUATION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions
+GMS_EVALUATION_MODEL=gpt-5.4
+GMS_EVALUATION_MAX_COMPLETION_TOKENS=8192
 GMS_TRANSCRIPTION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 GMS_MODEL=whisper-1
 GMS_TIMEOUT_SECONDS=60
@@ -32,6 +35,10 @@ AI_VERSION=0.1.0
 AI_API_PREFIX=/internal/ai/v1
 AI_REQUEST_TIMEOUT_SECONDS=30
 AI_BACKEND_BASE_URL=http://backend:8080
+AI_EVALUATION_ATTEMPT_TIMEOUT_SECONDS=60
+AI_EVALUATION_TOTAL_TIMEOUT_SECONDS=300
+AI_EVALUATION_MAX_ATTEMPTS=3
+AI_EVALUATION_RETRY_BASE_DELAY_SECONDS=0.2
 ```
 
 Backend의 LiveKit 토큰 Service는 다음 환경변수를 사용한다. API Secret은 `.env`에만 기록한다.
@@ -396,6 +403,20 @@ npm run build
 `lint`는 oxlint, `format:check`는 Prettier를 사용한다. 현재 FE에는 단위·컴포넌트 테스트 도구가 없어 `npm run build`(타입 체크 포함)와 `npm run lint`만 검증 수단이다.
 
 AI 테스트는 GMS 외부 호출을 mock으로 대체한다. 실제 GMS smoke test는 비식별 오디오와 로컬 `.env`의 key를 사용하며 key와 오디오 원문을 로그에 남기지 않는다.
+
+평가 smoke test는 합성 토론만 사용하며 팀 평가 1회와 개인 평가 2회를 순차 호출한다. 로컬 `.env`에 `GMS_KEY`를 설정하고 저장소 루트에서 명시적으로 실행한다.
+
+```text
+python AI/scripts/smoke_gms_evaluation.py
+```
+
+성공하면 strict JSON Schema, Pydantic 모델, 입력 발언 참조 관계 검증을 모두 통과한 최종 결과와 전체 소요 시간을 출력한다. 실패하면 provider 응답 본문 없이 안전한 오류 코드만 출력한다.
+
+외부 호출 없이 smoke 입력과 로컬 실행 환경만 확인하려면 다음 명령을 사용한다.
+
+```text
+python AI/scripts/smoke_gms_evaluation.py --validate-only
+```
 
 GMS 호출을 원인 분석할 때는 AI 컨테이너 로그에서 provider HTTP 상태 코드와 파일 크기·확장자·MIME type 같은 메타데이터를 확인할 수 있다. GMS key, 파일명, 오디오 원문, provider 응답 본문은 로그에 기록하지 않는다.
 

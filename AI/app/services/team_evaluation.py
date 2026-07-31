@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import re
 
-from pydantic import ValidationError
-
 from app.clients.evaluation_llm import EvaluationLlmClient
+from app.errors import EvaluationInvalidResponseError
 from app.prompts.team_evaluation import build_team_evaluation_prompts
 from app.schemas.evaluation import (
     EvaluationRequest,
@@ -19,13 +18,17 @@ from app.schemas.evaluation import (
     TeamEvaluationResult,
     TeamSide,
 )
+from app.services.structured_llm import StructuredLlmExecutor
 
 
 class TeamEvaluationError(Exception):
     """팀 평가 생성 또는 결과 검증 실패의 기본 오류."""
 
 
-class TeamEvaluationResponseError(TeamEvaluationError):
+class TeamEvaluationResponseError(
+    EvaluationInvalidResponseError,
+    TeamEvaluationError,
+):
     """모델 결과가 팀 평가 계약을 충족하지 못할 때 발생한다."""
 
 
@@ -84,6 +87,8 @@ def _transcripts_by_side(
 def validate_team_evaluation_result(
     request: EvaluationRequest,
     result: TeamEvaluationBatchResult,
+    *,
+    ignored_sides: set[TeamSide] | None = None,
 ) -> None:
     """입력과 팀 결과의 진영·팀명·근거 발언·인용 관계를 검증한다."""
 
@@ -94,8 +99,11 @@ def validate_team_evaluation_result(
 
     input_teams = {team.side: team for team in request.teams}
     transcripts = _transcripts_by_side(request)
+    ignored_sides = ignored_sides or set()
 
     for report in result.team_reports:
+        if report.side in ignored_sides:
+            continue
         input_team = input_teams[report.side]
         if report.team_name != input_team.team_name:
             raise TeamEvaluationResponseError(
@@ -123,8 +131,13 @@ def validate_team_evaluation_result(
 class TeamEvaluationService:
     """전체 전사문을 한 번 분석해 양 팀 요약과 평가를 생성한다."""
 
-    def __init__(self, client: EvaluationLlmClient) -> None:
+    def __init__(
+        self,
+        client: EvaluationLlmClient,
+        executor: StructuredLlmExecutor,
+    ) -> None:
         self._client = client
+        self._executor = executor
 
     async def evaluate(
         self,
@@ -150,16 +163,19 @@ class TeamEvaluationService:
             return result
 
         prompts = build_team_evaluation_prompts(request)
-        raw_result = await self._client.generate_team_evaluation(
-            system_prompt=prompts.system_prompt,
-            user_prompt=prompts.user_prompt,
+        result = await self._executor.execute(
+            operation=lambda: self._client.generate_team_evaluation(
+                system_prompt=prompts.system_prompt,
+                user_prompt=prompts.user_prompt,
+            ),
+            result_schema=TeamEvaluationBatchResult,
+            semantic_validator=lambda generated: validate_team_evaluation_result(
+                request,
+                generated,
+                ignored_sides=sides_without_transcripts,
+            ),
+            operation_name="team_evaluation",
         )
-        try:
-            result = TeamEvaluationBatchResult.model_validate_json(raw_result)
-        except (ValidationError, ValueError) as exc:
-            raise TeamEvaluationResponseError(
-                "team evaluation response does not match the expected schema"
-            ) from exc
 
         if sides_without_transcripts:
             generated_reports = {

@@ -5,6 +5,8 @@ from pydantic import ValidationError
 
 from app.schemas.evaluation import (
     EvaluationResult,
+    IndividualCriterionResult,
+    IndividualEvaluationBatchResult,
     TeamCriterionResult,
 )
 
@@ -133,3 +135,60 @@ def test_not_assessable_team_criterion_rejects_transcript_feedback() -> None:
         match="must not contain transcript feedbacks",
     ):
         TeamCriterionResult.model_validate(payload)
+
+
+def test_individual_criterion_rejects_more_than_two_transcript_feedbacks() -> None:
+    """개인 기준도 대표 근거를 최대 두 개만 허용한다."""
+
+    payload = _criterion("P1")
+    payload["transcript_feedbacks"] = [
+        {
+            "transcript_id": transcript_id,
+            "quoted_text": f"근거 발언 {transcript_id}",
+            "observation": "관찰 내용",
+            "improvement": "개선 내용",
+        }
+        for transcript_id in (1, 2, 3)
+    ]
+
+    with pytest.raises(ValidationError, match="at most 2 items"):
+        IndividualCriterionResult.model_validate(payload)
+
+
+def test_not_assessable_individual_criterion_rejects_feedback() -> None:
+    """판단 불가 개인 기준에는 수행 근거 발언을 연결하지 않는다."""
+
+    payload = _criterion("P1")
+    payload["rating"] = "not_assessable"
+    payload["transcript_feedbacks"] = [
+        {
+            "transcript_id": 1,
+            "quoted_text": "근거 발언",
+            "observation": "관찰 내용",
+            "improvement": "개선 내용",
+        }
+    ]
+
+    with pytest.raises(
+        ValidationError,
+        match="must not contain transcript feedbacks",
+    ):
+        IndividualCriterionResult.model_validate(payload)
+
+
+def test_individual_batch_rejects_duplicate_user() -> None:
+    """개인 평가 batch에서 같은 사용자의 결과 중복을 거부한다."""
+
+    report = {
+        "user_id": 101,
+        "priority_improvement": "근거 연결을 보완합니다.",
+        "criteria": [_criterion(f"P{number}") for number in range(1, 5)],
+    }
+
+    with pytest.raises(ValidationError, match="user_id values must be unique"):
+        IndividualEvaluationBatchResult.model_validate(
+            {
+                "debate_room_id": 1,
+                "individual_reports": [report, report],
+            }
+        )
