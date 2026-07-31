@@ -33,8 +33,7 @@
 - `backend`: 카카오 Authorization Code 로그인, 신규 사용자 생성, 서비스 JWT·Refresh Token 발급·갱신·로그아웃 기반
 - `backend`: 인증된 토론방 LiveKit 토큰 API, 개발용 토큰 API, 단계별 mute/unmute 제어와 로컬 LiveKit Compose 설정
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
-- `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
-- `data/Dockerfile`: PostgreSQL 이미지에 초기 `schema.sql`을 포함하는 컨테이너 정의
+- `docs/DB_SCHEMA_GUIDE.md`: Backend JPA Entity 기반 PostgreSQL 스키마 기준
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
 - `frontend`: React + TypeScript + Vite + styled-components 기반 앱, STOMP 대기실·실제 토론 화면과 `/dev/livekit` 개발용 직접 연결 테스트 페이지
 
@@ -47,7 +46,7 @@
 - 운영 환경에서는 카카오 로그인과 Bearer JWT를 사용하며, 개발·테스트 호환을 위해 `X-Dummy-User-Id`를 설정으로 유지한다.
 - AI 피드백과 성장 분석 로직
 
-현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_key`로 MinIO object를 읽어 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
+현재 AI는 Python recorder worker로 LiveKit microphone audio를 직접 구독하고, transcript별 private WAV를 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
 
 Backend는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑한다. 실제 화면은 인증된 `/livekit/token`·`/livekit/activate`·`/livekit/reconcile` 흐름을 사용하고, 현재 Redis 참가자만 연결 후 publish 권한을 얻으며 관전자는 subscribe만 허용된다. `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`과 Frontend의 `/dev/livekit`은 독립 미디어 검증용으로 유지한다.
 
@@ -107,7 +106,7 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 
 ## ERD 및 JPA 모델 상태 (2026-07-29)
 
-- `data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷의 18개 테이블 구조를 기준으로 한다.
+- Backend JPA 모델과 `docs/DB_SCHEMA_GUIDE.md`는 ERD v1.5 스냅샷의 18개 테이블 구조를 기준으로 한다.
 - v1.5에서 `individual_report`의 학생 참조는 `debate_room_role_id` 대신 필수 `user_id`를 사용한다.
 - `final_report.debate_room_id`는 `debate_room` FK이자 공유 PK로 사용해 토론방당 최종 리포트가 최대 1개만 존재하도록 한다.
 - `debate_room`에는 중간·최종 준비시간 활성화 여부와 초 단위 설정 컬럼이 추가되었다.
@@ -201,3 +200,6 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 단일 현재 발언자의 `/advance`, 동시 발언 조기 전환 거부, 자동 단계 전환, `FINISHED` 결과 이동, 미디어 제어 실패 시 이전 상태 유지와 화면 경고를 구현했다.
 - 마지막 단계 전 준비시간은 `prepFinalEnabled=true`일 때 `prepFinalSeconds`를 사용한다. 마지막 단계 종료 후 준비시간은 없으며 transcript 예정 시각도 같은 규칙으로 계산한다.
 - Windows 호스트와 Docker에서 Backend 121개 테스트가 모두 통과해 test worker `ClassNotFoundException`이 제거됐다. Compose에서 교사·학생 입장부터 종료·DB 저장까지 실제 브라우저 흐름을 검증했고, Frontend lint·build도 통과했다.
+# STT recorder boundary (S15P11A605-212)
+
+현재 구현 기준에서 Python recorder worker가 LiveKit microphone audio를 직접 구독하고, Backend의 stateVersion/effectiveAt 발언 경계를 따라 transcript별 private WAV를 GMS Whisper로 전달한다. MinIO와 `audio_key`는 사용하지 않으며, PostgreSQL 스키마는 Backend JPA Entity와 `docs/DB_SCHEMA_GUIDE.md`를 기준으로 한다.

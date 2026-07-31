@@ -1,10 +1,10 @@
-"""MinIO audio_key 기반 GMS Whisper 전사 서비스."""
+"""Recorder가 만든 private audio artifact를 GMS Whisper로 전사한다."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from app.clients.audio_source import MinioAudioSourceClient
+from app.clients.audio_source import LocalAudioSourceClient
 from app.clients.gms import (
     GmsConfigurationError,
     GmsProviderError,
@@ -134,15 +134,15 @@ class TranscriptionService:
     def __init__(
         self,
         settings: Settings,
-        source_client: MinioAudioSourceClient | None = None,
+        source_client: LocalAudioSourceClient | None = None,
         gms_client: GmsTranscriptionClient | None = None,
     ) -> None:
         self.settings = settings
-        self.source_client = source_client or MinioAudioSourceClient(settings)
+        self.source_client = source_client or LocalAudioSourceClient(settings)
         self.gms_client = gms_client or GmsTranscriptionClient(settings)
 
     async def transcribe(self, payload: TranscriptionRequest) -> TranscriptionResponse:
-        """MinIO object를 읽고 Whisper text만 내부 결과로 반환한다."""
+        """Private recorder artifact를 읽고 Whisper text를 반환한다."""
 
         normalized_language = normalize_language(payload.language)
         if not self.settings.gms_key:
@@ -152,7 +152,7 @@ class TranscriptionService:
                 status_code=503,
             )
 
-        downloaded = await self.source_client.download(payload.audio_key)
+        downloaded = await self.source_client.download(payload.audio_path)
         filename = _normalize_filename(downloaded.filename, downloaded.content_type)
         validate_audio(
             filename=filename,
@@ -198,3 +198,23 @@ class TranscriptionService:
             language=normalized_language,
             model=self.settings.gms_model,
         )
+
+    async def transcribe_file(self, path: str, language: str = "ko") -> TranscriptionResponse:
+        """Transcribe one recorder-produced WAV without exposing a storage key."""
+        normalized_language = normalize_language(language)
+        if not self.settings.gms_key:
+            raise TranscriptionError(code="GMS_NOT_CONFIGURED", message="GMS_KEY is not configured.", status_code=503)
+        downloaded = await self.source_client.download(path)
+        filename = _normalize_filename(downloaded.filename, downloaded.content_type)
+        validate_audio(filename=filename, content=downloaded.content, content_type=downloaded.content_type, max_audio_bytes=self.settings.max_audio_bytes)
+        try:
+            text = await self.gms_client.transcribe(filename=filename, content=downloaded.content, content_type=downloaded.content_type, language=normalized_language)
+        except GmsConfigurationError as exc:
+            raise TranscriptionError(code="GMS_NOT_CONFIGURED", message="GMS configuration is invalid.", status_code=503) from exc
+        except GmsTimeoutError as exc:
+            raise TranscriptionError(code="GMS_TIMEOUT", message="GMS transcription timed out.", status_code=504) from exc
+        except GmsProviderError as exc:
+            raise TranscriptionError(code="GMS_PROVIDER_ERROR", message="GMS transcription failed.", status_code=502) from exc
+        except GmsResponseError as exc:
+            raise TranscriptionError(code="GMS_INVALID_RESPONSE", message="GMS returned an invalid response.", status_code=502) from exc
+        return TranscriptionResponse(text=text, language=normalized_language, model=self.settings.gms_model)

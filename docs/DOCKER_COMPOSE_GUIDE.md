@@ -113,7 +113,7 @@ docker compose up --build
 3. PostgreSQL 컨테이너를 시작하고 healthcheck를 수행한다.
 4. PostgreSQL과 Redis가 준비되면 Backend를 시작한다.
 5. 로컬 LiveKit SFU를 7880/7881/7882 포트로 시작한다.
-6. MinIO가 healthy가 되면 AI와 `minio-seed`를 시작한다.
+6. AI recorder는 LiveKit에서 audio를 직접 수신하므로 별도 storage service를 시작하지 않는다.
 7. FE 개발 서버를 시작한다.
 
 처음에는 Gradle과 npm 의존성 다운로드 때문에 시간이 걸릴 수 있다. 오류가 없으면 터미널에 각 서비스의 실행 로그가 계속 출력된다.
@@ -139,8 +139,7 @@ frontend   Up
 backend    Up
 ai         Up (healthy)
 postgres   Up (healthy)
-minio      Up (healthy)
-minio-seed Exited (0)
+livekit    Up
 ```
 
 Backend에는 별도 health endpoint가 아직 없으므로 `Up`으로 확인하고, 최종 기동 여부는 Backend 로그의 `Started MalhaeBomApplication` 문장으로 확인한다.
@@ -256,7 +255,7 @@ curl http://localhost:8000/health
 
 ### PostgreSQL 접속
 
-PostgreSQL은 브라우저로 접속하는 서비스가 아니다. `data/Dockerfile`이 PostgreSQL 공식 이미지를 기반으로 만들어지고, 최초 volume 생성 시 `data/schema.sql`을 읽어 테이블을 만든다. Backend는 JPA `validate`로 이 스키마를 검사하며 직접 생성하거나 변경하지 않는다. Docker 외 환경의 초기화와 검증 절차는 [`DB_SCHEMA_GUIDE.md`](./DB_SCHEMA_GUIDE.md)를 참고한다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
+PostgreSQL은 브라우저로 접속하는 서비스가 아니다. 현재 스키마 기준은 Backend JPA Entity이며 Docker 외 환경의 초기화와 검증 절차는 [`DB_SCHEMA_GUIDE.md`](./DB_SCHEMA_GUIDE.md)를 참고한다. DBeaver, DataGrip, IntelliJ Database 도구 등을 사용할 때 다음 값을 사용한다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -312,7 +311,7 @@ docker compose restart frontend
 FE와 AI는 소스 디렉터리가 컨테이너에 연결되어 있다.
 
 - FE 파일을 저장하면 Vite HMR이 변경 사항을 반영한다.
-- AI Python 파일을 저장하면 Uvicorn reload가 서버를 다시 시작한다.
+- AI Python 파일 변경은 recorder manager의 세션 상태 보존을 위해 컨테이너 재시작 후 반영한다. Compose AI는 Uvicorn reload를 사용하지 않는다.
 - Backend도 소스가 연결되어 있지만 Gradle 컴파일과 Spring DevTools 재시작이 필요할 수 있다. 반영되지 않으면 `docker compose restart backend`를 실행한다.
 
 다음 변경 후에는 이미지를 다시 빌드한다.
@@ -340,7 +339,7 @@ docker compose down
 
 ### PostgreSQL까지 초기화
 
-다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다. `schema.sql`도 빈 volume을 새로 만들 때 이 과정에서 실행된다.
+다음 명령은 named volume을 삭제한다. 개발 DB의 데이터가 모두 삭제되므로 정말 초기화해야 할 때만 실행한다.
 
 ```bash
 docker compose down -v
@@ -376,7 +375,7 @@ docker compose up --build -d
 http://localhost:8081
 ```
 
-FE의 `5173`, AI의 `8000`, PostgreSQL의 `5432`, MinIO API의 `9000`, MinIO Console의 `9001`도 같은 방식으로 변경할 수 있다.
+FE의 `5173`, AI의 `8000`, PostgreSQL의 `5432`도 같은 방식으로 변경할 수 있다.
 
 ## 9. 자주 발생하는 문제
 
@@ -466,7 +465,7 @@ http://localhost:5173
 docker compose logs -f frontend
 docker compose logs -f backend
 docker compose logs -f ai
-docker compose logs -f minio
+docker compose logs -f livekit
 ```
 
 개발을 마치면 컨테이너를 종료한다.
@@ -479,7 +478,7 @@ docker compose down
 
 ## 11. 현재 구성에서 지원하지 않는 것
 
-현재 AI 서비스는 FastAPI health endpoint와 AI-001 작업 API를 제공한다. 전사 요청은 `audio_key`로 MinIO의 예시 음성 object를 조회한 뒤 GMS Whisper로 전달되며, job 조회 API에서 결과를 확인한다. MinIO API·Console과 로컬 LiveKit SFU도 Compose로 함께 실행된다. Backend의 개발용 token API와 Frontend `/dev/livekit` 페이지를 통해 로컬 LiveKit 직접 연결을 테스트할 수 있다. 다만 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
+현재 AI 서비스는 FastAPI health/recorder/STT/evaluation API를 제공한다. recorder는 LiveKit microphone audio를 직접 받아 transcript별 private WAV를 GMS Whisper로 전달한다. Backend의 개발용 token API와 Frontend `/dev/livekit` 페이지를 통해 로컬 LiveKit 직접 연결을 테스트할 수 있다. 다만 다음 기능은 이 Compose 문서의 실행만으로 제공되지 않는다.
 
 - 로컬 Whisper 모델을 이용한 STT
 - durable 작업 큐와 서버 재시작 후 job 복구
@@ -490,3 +489,6 @@ docker compose down
 - 운영 환경용 비밀번호와 데이터 보관 정책
 
 이 기능들이 추가되면 Compose 환경변수, 포트, 네트워크, healthcheck, 실행 방법을 함께 갱신해야 한다.
+# STT recorder update (S15P11A605-212)
+
+현재 Compose에는 `frontend`, `backend`, `ai`, `postgres`, `redis`, `livekit`만 포함한다. AI recorder는 LiveKit에서 발언자별 audio를 직접 수신해 private temporary WAV를 만들며 object storage, seed service, `audio_key`, public audio URL을 사용하지 않는다. AI는 단일 recorder manager 수명주기를 보존하기 위해 `uvicorn --reload` 없이 실행한다. RTC SDK는 `livekit==1.1.13`으로 고정하며, Backend의 35초 read timeout이 AI의 30초 READY timeout보다 길도록 기본값을 맞춘다. PostgreSQL 스키마 기준은 Backend JPA Entity이며 [`DB_SCHEMA_GUIDE.md`](./DB_SCHEMA_GUIDE.md)를 따른다.

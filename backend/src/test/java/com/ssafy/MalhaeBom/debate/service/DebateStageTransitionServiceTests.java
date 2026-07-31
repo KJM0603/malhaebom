@@ -3,7 +3,9 @@ package com.ssafy.MalhaeBom.debate.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -42,6 +44,12 @@ class DebateStageTransitionServiceTests {
     private final DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
     private final DebateControlExecutor controlExecutor = Mockito.mock(DebateControlExecutor.class);
     private final DebateRoomAccessService roomAccessService = Mockito.mock(DebateRoomAccessService.class);
+    private final com.ssafy.MalhaeBom.recording.RecorderTransitionDispatcher recorderDispatcher =
+        Mockito.mock(com.ssafy.MalhaeBom.recording.RecorderTransitionDispatcher.class);
+    private final com.ssafy.MalhaeBom.recording.RecorderProperties recorderProperties =
+        new com.ssafy.MalhaeBom.recording.RecorderProperties(
+            "http://ai", "be-ai", "ai-be",
+            2_000, 10_000, 2, 500, 1_000, 1, 300, 250);
     private final DebateStageTransitionService service = new DebateStageTransitionService(
         currentUserIdProvider,
         roomRepository,
@@ -52,15 +60,20 @@ class DebateStageTransitionServiceTests {
         controlExecutor,
         new DebateRoomLockRegistry(),
         roomAccessService,
-        transactionManager());
+        transactionManager(),
+        recorderDispatcher,
+        recorderProperties);
 
     @BeforeEach
     void setUp() {
-        when(transcriptRepository.findAllByDebateRoomIdAndStageOrder(any(), anyInt()))
+        when(transcriptRepository.findAllByDebateRoomIdAndStageOrderAndUserIdIn(
+            any(), anyInt(), any()))
             .thenReturn(List.of());
         when(controlExecutor.apply(any(), any())).thenReturn(true);
         when(controlExecutor.compensate(any(), any())).thenReturn(true);
         when(roomAccessService.canAccess(any(), any())).thenReturn(true);
+        when(recorderDispatcher.dispatch(any(), any(), anyLong(), any(), any(), anyBoolean()))
+            .thenReturn(true);
     }
 
     @Test
@@ -76,9 +89,11 @@ class DebateStageTransitionServiceTests {
             LocalDateTime.of(2026, 1, 1, 0, 2));
         when(currentUserIdProvider.currentUserId()).thenReturn(1L);
         when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
-        when(transcriptRepository.findAllByDebateRoomIdAndStageOrder(10L, 1))
+        when(transcriptRepository.findAllByDebateRoomIdAndStageOrderAndUserIdIn(
+            eq(10L), eq(1), any()))
             .thenReturn(List.of(currentTranscript));
-        when(transcriptRepository.findAllByDebateRoomIdAndStageOrder(10L, 2))
+        when(transcriptRepository.findAllByDebateRoomIdAndStageOrderAndUserIdIn(
+            eq(10L), eq(2), any()))
             .thenReturn(List.of(nextTranscript));
 
         var state = service.advanceByCurrentSpeaker(10L);
@@ -215,7 +230,9 @@ class DebateStageTransitionServiceTests {
                 controlExecutor,
                 new DebateRoomLockRegistry(),
                 roomAccessService,
-                failingManager);
+                failingManager,
+                recorderDispatcher,
+                recorderProperties);
         DebateRoomSession session = session();
         when(currentUserIdProvider.currentUserId()).thenReturn(1L);
         when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));

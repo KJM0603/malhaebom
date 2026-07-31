@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,6 +45,8 @@ class DebateStartServiceTests {
   private final DebateRoomStatePublisher statePublisher = mock(DebateRoomStatePublisher.class);
   private final DebateControlExecutor controlExecutor = mock(DebateControlExecutor.class);
   private final DebateRoomAccessService accessService = mock(DebateRoomAccessService.class);
+  private final com.ssafy.MalhaeBom.recording.RecorderSessionService recorderSessionService =
+      mock(com.ssafy.MalhaeBom.recording.RecorderSessionService.class);
 
   @Test
   void commitsRelationalSnapshotBeforePublishingRedisStartState() {
@@ -91,6 +94,45 @@ class DebateStartServiceTests {
         .isInstanceOf(com.ssafy.MalhaeBom.common.exception.BusinessException.class);
 
     verify(controlExecutor, never()).applyOrThrow(any(), any());
+    verify(recorderSessionService, never()).prepare(any(), any(), any());
+  }
+
+  @Test
+  void duplicateStartDoesNotPrepareOrCancelTheActiveRecorder() {
+    DebateStartService service = service(successfulTransactionManager());
+    DebateRoomSession session = stubReadyRoom();
+
+    service.start(10L);
+    assertThatThrownBy(() -> service.start(10L))
+        .isInstanceOf(com.ssafy.MalhaeBom.common.exception.BusinessException.class);
+
+    verify(recorderSessionService, times(1)).prepare(any(), any(), any());
+    verify(recorderSessionService, never()).cancel(any(), any(), any());
+    assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_PREPARING);
+  }
+
+  @Test
+  void rejectsNonHostBeforeRecorderOrRelationalSideEffects() {
+    PlatformTransactionManager transactionManager = successfulTransactionManager();
+    DebateStartService service = service(transactionManager);
+    stubReadyRoom();
+    when(currentUserIdProvider.currentUserId()).thenReturn(2L);
+    when(userRepository.findById(2L)).thenReturn(Optional.of(
+        new User(2L, 2_002L, "member@example.com")));
+    when(accessService.canAccess(10L, 2L)).thenReturn(true);
+
+    assertThatThrownBy(() -> service.start(10L))
+        .isInstanceOf(com.ssafy.MalhaeBom.common.exception.BusinessException.class)
+        .extracting(exception -> ((com.ssafy.MalhaeBom.common.exception.BusinessException) exception)
+            .errorCode())
+        .isEqualTo(com.ssafy.MalhaeBom.common.exception.ErrorCode.FORBIDDEN);
+
+    verify(recorderSessionService, never()).prepare(any(), any(), any());
+    verify(recorderSessionService, never()).cancel(any(), any(), any());
+    verify(transactionManager, never()).getTransaction(any());
+    verify(sessionRepository, never()).save(any());
+    verify(roomRoleRepository, never()).save(any());
+    verify(transcriptRepository, never()).save(any());
   }
 
   private DebateStartService service(PlatformTransactionManager transactionManager) {
@@ -107,7 +149,8 @@ class DebateStartServiceTests {
         controlExecutor,
         new DebateRoomLockRegistry(),
         accessService,
-        transactionManager);
+        transactionManager,
+        recorderSessionService);
   }
 
   private DebateRoomSession stubReadyRoom() {

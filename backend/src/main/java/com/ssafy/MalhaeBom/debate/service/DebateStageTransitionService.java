@@ -22,6 +22,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.ssafy.MalhaeBom.recording.RecorderTransitionDispatcher;
+import com.ssafy.MalhaeBom.recording.RecorderClient;
+import com.ssafy.MalhaeBom.recording.RecorderProperties;
 
 /** 자동 만료와 현재 발언자의 수동 단계 전환을 동일한 상태 변경 경로로 처리한다. */
 @Service
@@ -40,6 +43,8 @@ public class DebateStageTransitionService {
     private final DebateRoomAccessService roomAccessService;
     private final PlatformTransactionManager transactionManager;
     private final ConcurrentMap<Long, RetryBackoff> retryBackoffs = new ConcurrentHashMap<>();
+    private final RecorderTransitionDispatcher recorderDispatcher;
+    private final RecorderProperties recorderProperties;
 
     public void advanceExpiredStages() {
         Instant now = Instant.now();
@@ -135,9 +140,35 @@ public class DebateStageTransitionService {
             throw exception;
         }
 
+        boolean delivered = recorderDispatcher.dispatch(
+            session.getDebateRoomId(),
+            session.getRecorderSessionId(),
+            session.getStateVersion(),
+            now,
+            activeRecorderTurns(session),
+            transition.eventType() == DebateRoomStateEventType.DEBATE_FINISHED);
+        if (!delivered) {
+            log.warn("Recorder transition delivery exhausted. roomId={}, stateVersion={}",
+                session.getDebateRoomId(), session.getStateVersion());
+        }
+
         WaitingRoomStateRes state = WaitingRoomStateRes.of(session);
         statePublisher.publish(transition.eventType(), state);
         return state;
+    }
+
+    private List<RecorderClient.Turn> activeRecorderTurns(DebateRoomSession session) {
+        if (!DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())
+            || session.getCurrentStageOrder() == null) {
+            return List.of();
+        }
+        return transcriptRepository.findRecorderProjectionByDebateRoomId(session.getDebateRoomId()).stream()
+            .filter(t -> t.getUserId() != null && t.getStageOrder() != null
+                && java.util.Objects.equals(t.getStageOrder(), session.getCurrentStageOrder())
+                && session.getCurrentSpeakerIds().contains(t.getUserId()))
+            .map(t -> new RecorderClient.Turn(t.getTranscriptId(), t.getUserId(),
+                "user-" + t.getUserId(), t.getStageOrder(), t.getRecordingId()))
+            .toList();
     }
 
     private void persistRelationalTransition(
@@ -185,9 +216,14 @@ public class DebateStageTransitionService {
 
         LocalDateTime actualEndedAt = LocalDateTime.ofInstant(endedAt, java.time.ZoneId.systemDefault());
         List<DebateTranscript> transcripts = transcriptRepository
-            .findAllByDebateRoomIdAndStageOrder(
-                previous.getDebateRoomId(), previous.getCurrentStageOrder());
-        transcripts.forEach(transcript -> transcript.updateEndedAt(actualEndedAt));
+            .findAllByDebateRoomIdAndStageOrderAndUserIdIn(
+                previous.getDebateRoomId(),
+                previous.getCurrentStageOrder(),
+                previous.getCurrentSpeakerIds());
+        transcripts.forEach(transcript ->
+            transcript.updateEndedAt(
+                actualEndedAt,
+                actualEndedAt.plusSeconds(recorderProperties.resultTimeoutSeconds())));
         transcriptRepository.saveAll(transcripts);
     }
 
@@ -207,9 +243,13 @@ public class DebateStageTransitionService {
             LocalDateTime.ofInstant(startedAt, java.time.ZoneId.systemDefault());
         LocalDateTime expectedEndedAt = actualSpokenAt.plusSeconds(stageSeconds);
         List<DebateTranscript> transcripts = transcriptRepository
-            .findAllByDebateRoomIdAndStageOrder(session.getDebateRoomId(), stageOrder);
+            .findAllByDebateRoomIdAndStageOrderAndUserIdIn(
+                session.getDebateRoomId(), stageOrder, session.getCurrentSpeakerIds());
         transcripts.forEach(
-            transcript -> transcript.updateTiming(actualSpokenAt, expectedEndedAt));
+            transcript -> {
+              transcript.updateTiming(actualSpokenAt, expectedEndedAt);
+              transcript.markRecording();
+            });
         transcriptRepository.saveAll(transcripts);
     }
 
@@ -272,6 +312,7 @@ public class DebateStageTransitionService {
             .prepFinalSeconds(session.getPrepFinalSeconds())
             .status(session.getStatus())
             .stateVersion(session.getStateVersion())
+            .recorderSessionId(session.getRecorderSessionId())
             .currentStageOrder(session.getCurrentStageOrder())
             .currentSpeakerIds(new ArrayList<>(session.getCurrentSpeakerIds()))
             .remainingStageTimeSeconds(session.getRemainingStageTimeSeconds())

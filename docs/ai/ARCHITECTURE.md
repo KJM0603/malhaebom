@@ -31,7 +31,7 @@ flowchart LR
     AI -->|multipart audio + whisper-1| GMS
 ```
 
-현재 AI의 전사 흐름은 `Backend JSON request -> 202 job -> MinIO audio_key read -> GMS Whisper -> job result`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다.
+현재 AI의 전사 흐름은 `Backend state event -> LiveKit Python recorder -> transcript별 private WAV -> GMS Whisper -> Backend callback`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다. MinIO와 `audio_key`는 사용하지 않는다.
 
 Backend가 `POST /debate-contexts`로 토론·팀·사용자·발언 메타데이터를 먼저 등록하면 process-local `debate_context_store`가 이를 보관한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. STT 성공 시 기존 발언의 `content`와 `transcription_status`만 갱신하며, order·role·시간 정보는 사전 등록값을 유지한다. 팀 기준 T1~T4, 개인 기준 P1~P4는 컨텍스트 생성 시 기본 생성하고 평가 단계에서 채운다. 요청에 `user_id`가 있으면 이를 사용하고 없으면 AI-001 호환용 `speaker_id`를 사용한다.
 
@@ -94,7 +94,7 @@ docs/ai/
 - AI `app/main.py`: canonical FastAPI app, 공통 응답·오류 처리와 router 등록을 담당한다.
 - AI `main.py`: Uvicorn·Docker Compose 호환 진입점으로 `app.main.app`을 노출한다.
 - AI `app/api/jobs.py`: AI-001 전사·평가 작업 접수와 job 조회·재시도를 담당한다.
-- AI `app/clients/audio_source.py`: MinIO의 `audio_key` object를 제한된 크기로 읽는다.
+- AI recorder 모듈: LiveKit audio-only subscription과 transcript별 WAV artifact를 관리한다.
 - AI `app/clients/gms.py`: GMS API 호출과 provider 응답을 내부 text 결과로 변환한다.
 - AI `app/services/transcription.py`: 오디오 검증과 GMS 전사 pipeline을 담당한다.
 - AI `app/services/jobs.py`: in-memory job 상태 전이와 background 전사 실행을 담당한다.
@@ -112,7 +112,7 @@ docs/ai/
 
 ## 데이터베이스와 저장소
 
-Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. DB 스키마 기준 원본은 `data/schema.sql`이며, 공통 설정은 `ddl-auto=none`으로 DB 스키마에 관여하지 않는다. 개인 로컬 프로필은 반복 개발을 위해 `ddl-auto=create`로 Entity 기반 논리 스키마를 매번 재생성하고, Docker·공유·서버 환경은 환경변수로 `validate`를 명시해 기존 스키마와 Entity의 호환성을 검사한다. `data/Dockerfile`은 빈 PostgreSQL volume의 최초 초기화 스크립트로 `schema.sql`을 포함한다. 자세한 초기화·검증 절차는 `docs/DB_SCHEMA_GUIDE.md`를 따른다.
+Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 현재 DB 스키마 기준은 Backend JPA Entity이며, 자세한 초기화·검증 절차는 `docs/DB_SCHEMA_GUIDE.md`를 따른다.
 
 ## 인증과 권한
 
@@ -155,7 +155,10 @@ LiveKit은 로컬·dev·prod Compose 서비스로 실행된다. `LIVEKIT_URL`은
 
 AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 
-- `POST /internal/ai/v1/transcriptions`
+- `POST /internal/ai/v1/recording-sessions/prepare`
+- `POST /internal/ai/v1/recording-sessions/{session_id}/activate`
+- `POST /internal/ai/v1/recording-sessions/{session_id}/transition`
+- `POST /internal/ai/v1/recording-sessions/{session_id}/cancel`
 - `POST /internal/ai/v1/debate-contexts`
 - `GET /internal/ai/v1/debate-contexts/{debate_id}`
 - `PATCH /internal/ai/v1/debate-contexts/{debate_id}/status`
@@ -169,13 +172,13 @@ AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-전사 job은 MinIO bucket의 `audio_key` object를 읽어 다음 GMS endpoint로 전달한다.
+전사 job은 recorder가 생성한 private WAV artifact를 읽어 다음 GMS endpoint로 전달한다.
 
 ```text
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·MinIO credential·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
+GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
 
 ## 변경 시 주의할 경계
 
@@ -210,11 +213,13 @@ flowchart LR
     BE -->|postgres:5432| DB
     BE -.->|token signing config| LK
     Browser -->|ws://localhost:7880| LK
-    AI -->|MinIO object read| ObjectStorage[MinIO]
-    AI -->|HTTPS multipart + whisper-1| GMS
+    AI -->|LiveKit audio-only subscription| LK
+    AI -->|private WAV multipart + whisper-1| GMS
+    BE -->|recorder HTTP + X-Recorder-Token| AI
+    AI -->|result callback + X-AI-Callback-Token| BE
 ```
 
-`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 같은 volume에는 초기화 스크립트가 다시 실행되지 않으며, Backend는 `validate`로 스키마를 검사한다. 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 사용자 ID는 `1`과 `2`를 사용하고 역할은 온보딩 API에서 설정한다.
+`postgres`는 Backend의 개발용 기동 환경을 제공한다. 스키마 기준은 Backend JPA Entity와 `docs/DB_SCHEMA_GUIDE.md`이며, 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 사용자 ID는 `1`과 `2`를 사용하고 역할은 온보딩 API에서 설정한다.
 
 컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. AI의 job store는 프로세스 메모리 기반이므로 서버 재시작 후 작업 복구와 분산 worker는 제공하지 않는다.
 
@@ -232,7 +237,7 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 
 ## Backend ERD 도메인 구조 (2026-07-29)
 
-`data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷을 기준으로 한다.
+Backend JPA 모델과 `docs/DB_SCHEMA_GUIDE.md`는 ERD v1.5 스냅샷을 기준으로 한다.
 
 - `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
 - `debate`: 토론방, 토론 역할 정의·배정, 발언 기록
@@ -241,4 +246,4 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 - `support`: 도움 요청 이력
 - `moderation`: 금칙어
 
-모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 유지한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`와 `docs/ai/decisions/S15P11A605-189-v1.5-schema.md`를 참고한다.
+모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 유지한다. 자세한 근거는 `docs/DB_SCHEMA_GUIDE.md`와 관련 결정 문서를 참고한다.

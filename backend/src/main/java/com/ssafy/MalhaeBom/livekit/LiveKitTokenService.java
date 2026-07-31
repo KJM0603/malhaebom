@@ -33,6 +33,21 @@ public class LiveKitTokenService {
         debateRoomId, userId, participantType, participantType == ParticipantType.PARTICIPANT);
   }
 
+  /** Creates a subscribe-only token for the server-side recorder participant. */
+  public String createRecorderJoinToken(Long debateRoomId, String recorderIdentity) {
+    if (debateRoomId == null || debateRoomId <= 0 || recorderIdentity == null
+        || recorderIdentity.isBlank()) {
+      throw new IllegalArgumentException("recorder identity and debateRoomId are required");
+    }
+    validateProperties();
+    AccessToken token = new AccessToken(properties.apiKey(), properties.apiSecret());
+    token.setIdentity(recorderIdentity);
+    token.setTtl(properties.tokenTtlSeconds() * 1000L);
+    token.addGrants(new RoomJoin(true), new RoomName(roomName(debateRoomId)),
+        new CanPublish(false), new CanSubscribe(true), new CanPublishData(false));
+    return token.toJwt();
+  }
+
   /** 현재 토론 상태를 반영해 참가자의 송출 권한을 제한한 토큰을 발급한다. */
   public String createJoinToken(
       Long debateRoomId, Long userId, ParticipantType participantType, boolean canPublish) {

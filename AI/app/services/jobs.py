@@ -143,7 +143,7 @@ async def process_transcription_job(
     job_id: UUID,
     transcription_service: TranscriptionService,
 ) -> None:
-    """background task에서 MinIO 조회와 GMS 전사를 실행한다."""
+    """background task에서 private audio artifact와 GMS 전사를 처리한다."""
 
     payload = job_store.get_transcription_request(job_id)
     if payload is None:

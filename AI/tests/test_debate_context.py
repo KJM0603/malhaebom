@@ -36,7 +36,7 @@ def make_payload(
         stage="opening",
         role=role,
         sequence=sequence,
-        audio_key=f"samples/{utterance_id}.wav",
+        audio_path=f"/tmp/malhaebom-recorder/{utterance_id}.wav",
         language="ko",
     )
 

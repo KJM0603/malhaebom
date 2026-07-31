@@ -10,7 +10,6 @@ from app.core.config import Settings, get_settings
 from app.schemas.common import SuccessResponse
 from app.schemas.evaluation import EvaluationRequest
 from app.schemas.jobs import JobType
-from app.schemas.transcription import TranscriptionRequest
 from app.services.individual_evaluation import IndividualEvaluationService
 from app.services.jobs import (
     job_store,
@@ -67,33 +66,6 @@ def get_evaluation_job_runner(
         )
 
     return runner
-
-
-@router.post(
-    "/transcriptions",
-    status_code=status.HTTP_202_ACCEPTED,
-    response_model=SuccessResponse,
-    tags=["transcriptions"],
-)
-async def request_transcription(
-    payload: TranscriptionRequest,
-    request: Request,
-    background_tasks: BackgroundTasks,
-    runner: TranscriptionJobRunner = Depends(get_transcription_job_runner),
-) -> SuccessResponse:
-    """요청을 접수하고 GMS 전사를 background task로 시작한다."""
-
-    # 토론 생성 시 미리 등록된 발언만 전사할 수 있도록 접수 단계에서 확인한다.
-    debate_context_store.validate_transcription_target(payload)
-
-    job = job_store.create(
-        job_type=JobType.TRANSCRIPTION,
-        debate_id=payload.debate_id,
-        utterance_id=payload.utterance_id,
-        transcription_request=payload,
-    )
-    background_tasks.add_task(runner, job.job_id)
-    return success(request, job)
 
 
 @router.post(
