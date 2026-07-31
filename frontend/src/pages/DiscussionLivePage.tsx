@@ -55,6 +55,9 @@ type DebateRoomState = WaitingRoomState;
 const PASS_ENABLE_DELAY_SECONDS = 20;
 const PASS_TRANSITION_DELAY_MS = 400;
 
+/** 공통 발언 분할 화면에서 왼쪽에 찬성, 오른쪽에 반대가 오도록 하는 정렬 순서. */
+const STAGE_SIDE_ORDER: Record<SpeakerSide, number> = { pro: 0, both: 1, con: 2 };
+
 function getSpeakerSidePalette(side: SpeakerSide, theme: AppTheme): SpeakerSidePalette {
   if (side === 'pro') {
     return {
@@ -197,7 +200,7 @@ const MainColumn = styled.div`
   gap: ${({ theme }) => theme.spacing.md};
 `;
 
-const SpeakerStage = styled.section<{ $side: SpeakerSide }>`
+const SpeakerStage = styled.section<{ $side: SpeakerSide; $split: boolean }>`
   position: relative;
   aspect-ratio: 16 / 9;
   width: 100%;
@@ -210,12 +213,73 @@ const SpeakerStage = styled.section<{ $side: SpeakerSide }>`
   border-radius: ${({ theme }) => theme.radii.xl};
   background:
     radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.08)), #433b2f;
+
+  ${({ $split }) =>
+    $split &&
+    css`
+      border-color: transparent;
+      background: none;
+    `}
+
+  > video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+`;
+
+const StageSplit = styled.div<{ $count: number }>`
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(${({ $count }) => Math.min(Math.max($count, 1), 2)}, minmax(0, 1fr));
+  gap: ${({ theme }) => theme.spacing.md};
+`;
+
+const StageCell = styled.div<{ $side: SpeakerSide }>`
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 4px solid ${({ $side, theme }) => getSpeakerSidePalette($side, theme).border};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.08)), #433b2f;
+
+  video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+`;
+
+const StageCellName = styled.span<{ $side: SpeakerSide }>`
+  position: absolute;
+  left: ${({ theme }) => theme.spacing.sm};
+  bottom: ${({ theme }) => theme.spacing.sm};
+  z-index: 1;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 3px 8px;
+  color: ${({ $side, theme }) => getSpeakerSidePalette($side, theme).solidText};
+  background: ${({ $side, theme }) => getSpeakerSidePalette($side, theme).solid};
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `;
 
 const SpeakerBadge = styled.div<{ $side: SpeakerSide }>`
   position: absolute;
   top: ${({ theme }) => theme.spacing.lg};
   left: ${({ theme }) => theme.spacing.lg};
+  z-index: 1;
   min-height: 36px;
   display: inline-flex;
   align-items: center;
@@ -238,6 +302,7 @@ const SpeechTimer = styled.div`
   position: absolute;
   left: ${({ theme }) => theme.spacing.lg};
   bottom: ${({ theme }) => theme.spacing.lg};
+  z-index: 1;
   border-radius: ${({ theme }) => theme.radii.md};
   padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
   color: ${({ theme }) => theme.colors.white};
@@ -261,22 +326,31 @@ const ParticipantGrid = styled.div`
   }
 `;
 
-const ParticipantTile = styled.div<{ $muted: boolean }>`
+const ParticipantTile = styled.div`
   position: relative;
   aspect-ratio: 16 / 9;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   border-radius: ${({ theme }) => theme.radii.lg};
   background: #29241c;
-  opacity: ${({ $muted }) => ($muted ? 0.68 : 1)};
+
+  video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
 `;
 
 const TileOrder = styled.span`
   position: absolute;
   top: ${({ theme }) => theme.spacing.xs};
   left: ${({ theme }) => theme.spacing.xs};
+  z-index: 1;
   min-width: 20px;
   height: 20px;
   display: inline-flex;
@@ -298,6 +372,7 @@ const TileName = styled.span`
   position: absolute;
   left: ${({ theme }) => theme.spacing.sm};
   bottom: ${({ theme }) => theme.spacing.sm};
+  z-index: 1;
   max-width: calc(100% - 72px);
   overflow: hidden;
   color: #c9bca6;
@@ -310,7 +385,11 @@ const TileMedia = styled.span`
   position: absolute;
   right: ${({ theme }) => theme.spacing.sm};
   bottom: ${({ theme }) => theme.spacing.sm};
-  color: #b1a58f;
+  z-index: 1;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 2px 6px;
+  color: #e7dcc8;
+  background: rgba(0, 0, 0, 0.42);
   font-size: 11px;
 `;
 
@@ -378,9 +457,24 @@ const OrderList = styled.ol`
   gap: ${({ theme }) => theme.spacing.xs};
   max-height: calc(100svh - 380px);
   margin: 0;
-  overflow: hidden;
-  padding: 0;
+  overflow-y: auto;
+  padding: 0 ${({ theme }) => theme.spacing.xs} 0 0;
   list-style: none;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.surface};
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid ${({ theme }) => theme.colors.surface};
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.borderStrong};
+  }
 `;
 
 const OrderRow = styled.li<{ $side: SpeakerSide; $status: SpeakerStatus }>`
@@ -815,22 +909,41 @@ export function DiscussionLivePage() {
   const speakerRows = useMemo(() => getSpeakerRows(progress, speakers), [progress, speakers]);
   const currentUserKey = toUserKey(currentUserId);
   const isMyTurn = !!currentUserKey && progress.currentSpeakerUserIds.includes(currentUserKey);
+  const hasNextStage =
+    progress.currentStepOrder !== null &&
+    speakers.some((speaker) => speaker.order > (progress.currentStepOrder ?? 0));
+  // 마지막 발언자는 다음 발언자가 없어도 넘기기 버튼으로 토론을 끝낼 수 있다(서버가 FINISHED 전환).
   const canPass =
     roomState.status === 'IN_PROGRESS' &&
     roomState.currentSpeakerIds.length === 1 &&
     roomState.currentSpeakerIds[0] === currentUserId &&
     progress.personalElapsedSeconds >= PASS_ENABLE_DELAY_SECONDS &&
-    !isAdvancing &&
-    nextSpeaker !== undefined;
+    !isAdvancing;
   const completedCount = speakerRows.filter((speaker) => speaker.status === 'completed').length;
+  const activeSpeakers = useMemo(
+    () =>
+      getUniqueSpeakersByUserId(
+        speakers.filter(
+          (speaker) =>
+            speaker.order === progress.currentStepOrder &&
+            progress.currentSpeakerUserIds.includes(speaker.userId),
+        ),
+      ).sort(
+        (left, right) => STAGE_SIDE_ORDER[left.side] - STAGE_SIDE_ORDER[right.side],
+      ),
+    [progress.currentStepOrder, progress.currentSpeakerUserIds, speakers],
+  );
   const stageSide =
-    progress.phase === 'ended' || progress.currentSpeakerUserIds.length > 1
-      ? 'both'
-      : currentSpeaker.side;
+    progress.phase === 'ended' || activeSpeakers.length > 1 ? 'both' : currentSpeaker.side;
+  const stageUserIds = new Set(
+    (activeSpeakers.length > 0 ? activeSpeakers : [currentSpeaker]).map(
+      (speaker) => speaker.userId,
+    ),
+  );
   const displayTiles = getUniqueSpeakersByUserId(
     progress.phase === 'ended'
       ? speakers
-      : speakers.filter((speaker) => speaker.userId !== currentSpeaker.userId),
+      : speakers.filter((speaker) => !stageUserIds.has(speaker.userId)),
   );
   const myTeam = getParticipantTeam(roomState, user.id);
   const activeTeamRemaining =
@@ -850,22 +963,23 @@ export function DiscussionLivePage() {
       : Math.max(0, stageOrders.indexOf(progress.currentStepOrder));
   const phaseIndex = progress.phase === 'ended' ? phaseCount : currentStageIndex + 1;
   const renderedStageOrders = stageOrders.length > 0 ? stageOrders : [0];
+  const passActionLabel = hasNextStage ? '발언권 넘기기' : '토론 끝내기';
   const passButtonLabel =
     progress.phase === 'preparing'
       ? '준비시간 (스킵할 수 없어요)'
       : isAdvancing
-        ? '발언자 전환 중...'
+        ? hasNextStage
+          ? '발언자 전환 중...'
+          : '토론 종료 중...'
         : canPass
-          ? '발언권 넘기기'
+          ? passActionLabel
           : progress.phase === 'ended'
             ? '토론이 종료됐어요'
             : roomState.currentSpeakerIds.length > 1
               ? '동시 발언 단계는 자동 전환돼요'
               : !isMyTurn
                 ? '현재 발언자만 넘길 수 있어요'
-                : nextSpeaker === undefined
-                  ? '다음 발언자가 없어요'
-                  : `발언권 넘기기 (${PASS_ENABLE_DELAY_SECONDS}초 후 활성화)`;
+                : `${passActionLabel} (${PASS_ENABLE_DELAY_SECONDS}초 후 활성화)`;
   const localVideoTrack = liveKit.localTracks.find((track) => track.kind === 'video');
   const remoteVideoTracks = useMemo(
     () =>
@@ -968,11 +1082,39 @@ export function DiscussionLivePage() {
 
           <Body>
             <MainColumn>
-              <SpeakerStage $side={stageSide}>
+              <SpeakerStage $side={stageSide} $split={activeSpeakers.length > 1}>
                 <SpeakerBadge $side={stageSide}>
-                  {isMyTurn ? '내 발언 차례' : `${currentSpeaker.name} 발언 중`}
+                  {activeSpeakers.length > 1
+                    ? isMyTurn
+                      ? '공통 발언 · 내 차례'
+                      : '공통 발언 중'
+                    : isMyTurn
+                      ? '내 발언 차례'
+                      : `${currentSpeaker.name} 발언 중`}
                 </SpeakerBadge>
-                {currentSpeakerVideoTrack ? (
+                {activeSpeakers.length > 1 ? (
+                  <StageSplit $count={activeSpeakers.length}>
+                    {activeSpeakers.map((speaker) => {
+                      const videoTrack =
+                        speaker.userId === currentUserKey
+                          ? localVideoTrack
+                          : remoteVideoTracks.get(speaker.userId);
+
+                      return (
+                        <StageCell key={speaker.userId} $side={speaker.side}>
+                          {videoTrack ? (
+                            <AttachedTrack track={videoTrack} />
+                          ) : (
+                            <MainAvatar src={getAvatarSrc(speaker.avatarId)} alt="" />
+                          )}
+                          <StageCellName $side={speaker.side}>
+                            {getSideLabel(speaker.side)} · {speaker.name}
+                          </StageCellName>
+                        </StageCell>
+                      );
+                    })}
+                  </StageSplit>
+                ) : currentSpeakerVideoTrack ? (
                   <AttachedTrack track={currentSpeakerVideoTrack} />
                 ) : (
                   <MainAvatar src={getAvatarSrc(currentSpeaker.avatarId)} alt="" />
@@ -988,14 +1130,16 @@ export function DiscussionLivePage() {
 
               <ParticipantGrid>
                 {displayTiles.map((speaker) => {
-                  const muted = !progress.currentSpeakerUserIds.includes(speaker.userId);
+                  const micOn =
+                    progress.phase === 'speaking' &&
+                    progress.currentSpeakerUserIds.includes(speaker.userId);
                   const videoTrack =
                     speaker.userId === currentUserKey
                       ? localVideoTrack
                       : remoteVideoTracks.get(speaker.userId);
 
                   return (
-                    <ParticipantTile key={speaker.id} $muted={muted}>
+                    <ParticipantTile key={speaker.id}>
                       <TileOrder>{speaker.order}</TileOrder>
                       {videoTrack ? (
                         <AttachedTrack track={videoTrack} />
@@ -1003,7 +1147,7 @@ export function DiscussionLivePage() {
                         <TileAvatar src={getAvatarSrc(speaker.avatarId)} alt="" />
                       )}
                       <TileName>{speaker.name}</TileName>
-                      <TileMedia>카메라 {muted ? '음소거' : '마이크'}</TileMedia>
+                      <TileMedia>{micOn ? '🎤 마이크 켜짐' : '🔇 마이크 꺼짐'}</TileMedia>
                     </ParticipantTile>
                   );
                 })}
@@ -1068,7 +1212,9 @@ export function DiscussionLivePage() {
           <FooterBar>
             <NextSpeakerChip>
               다음 발언자 ·{' '}
-              {nextSpeaker ? `${getSideLabel(nextSpeaker.side)} ${nextSpeaker.name}` : '없음'}
+              {nextSpeaker
+                ? `${getSideLabel(nextSpeaker.side)} ${nextSpeaker.name}`
+                : '없음 (마지막 발언이에요)'}
             </NextSpeakerChip>
             <PassButton
               variant="primary"
