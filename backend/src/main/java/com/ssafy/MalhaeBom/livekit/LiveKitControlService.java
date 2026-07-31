@@ -13,7 +13,11 @@ import livekit.LivekitModels;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** Redis 토론 상태를 LiveKit audio/video 트랙의 mute 상태로 반영한다. */
+/**
+ * Redis 토론 상태를 LiveKit 트랙의 mute 상태로 반영한다. audio는 발언자 정책(WAITING 전원,
+ * IN_PROGRESS 현재 발언자만 unmute)을 따르고, video는 참여자 화면이 항상 보이도록 FINISHED 전까지
+ * unmute를 유지한다.
+ */
 @Service
 @RequiredArgsConstructor
 public class LiveKitControlService implements LiveKitControlPort {
@@ -52,9 +56,14 @@ public class LiveKitControlService implements LiveKitControlPort {
         continue;
       }
 
-      boolean shouldUnmute = shouldUnmute(session, userId);
       boolean success =
-          applyTrackPolicy(roomName, identity, participant, registry, !shouldUnmute);
+          applyTrackPolicy(
+              roomName,
+              identity,
+              participant,
+              registry,
+              !shouldUnmuteAudio(session, userId),
+              shouldMuteVideo(session));
       if (!success) {
         failedUserIds.add(userId);
       } else if (DebateRoomSession.STATUS_FINISHED.equals(session.getStatus())) {
@@ -85,7 +94,8 @@ public class LiveKitControlService implements LiveKitControlPort {
       String identity,
       LivekitModels.ParticipantInfo participant,
       LiveKitTrackRegistry registry,
-      boolean muted) {
+      boolean audioMuted,
+      boolean videoMuted) {
     Map<String, LivekitModels.TrackInfo> visibleMediaTracks = new LinkedHashMap<>();
     participant.getTracksList().stream()
         .filter(this::isAudioOrVideo)
@@ -102,12 +112,24 @@ public class LiveKitControlService implements LiveKitControlPort {
         continue;
       }
       LivekitModels.TrackInfo visibleTrack = visibleMediaTracks.get(trackSid);
+      boolean muted = isAudioTrack(trackSid, visibleTrack, registry) ? audioMuted : videoMuted;
       if (visibleTrack != null && visibleTrack.getMuted() == muted) {
         continue;
       }
       success &= mutePublishedTrack(roomName, identity, trackSid, muted);
     }
     return success;
+  }
+
+  private boolean isAudioTrack(
+      String trackSid, LivekitModels.TrackInfo visibleTrack, LiveKitTrackRegistry registry) {
+    if (trackSid.equals(registry.getAudioTrackSid())) {
+      return true;
+    }
+    if (trackSid.equals(registry.getVideoTrackSid())) {
+      return false;
+    }
+    return visibleTrack != null && visibleTrack.getType() == LivekitModels.TrackType.AUDIO;
   }
 
   private boolean isAudioOrVideo(LivekitModels.TrackInfo track) {
@@ -119,9 +141,14 @@ public class LiveKitControlService implements LiveKitControlPort {
     return value != null && !value.isBlank();
   }
 
-  private boolean shouldUnmute(DebateRoomSession session, Long userId) {
+  private boolean shouldUnmuteAudio(DebateRoomSession session, Long userId) {
     return DebateRoomSession.STATUS_WAITING.equals(session.getStatus())
         || (DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())
             && session.getCurrentSpeakerIds().contains(userId));
+  }
+
+  /** 카메라는 토론 내내 켜 두고, 토론이 끝났을 때만 video track을 mute한다. */
+  private boolean shouldMuteVideo(DebateRoomSession session) {
+    return DebateRoomSession.STATUS_FINISHED.equals(session.getStatus());
   }
 }
