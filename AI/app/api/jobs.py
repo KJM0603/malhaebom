@@ -82,6 +82,7 @@ async def request_evaluation(
     job = job_store.create(
         job_type=JobType.EVALUATION,
         debate_id=str(payload.debate_room_id),
+        evaluation_request=payload,
     )
     return success(request, job)
 

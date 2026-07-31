@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     api_prefix: str = "/internal/ai/v1"
     request_timeout_seconds: float = Field(default=30.0, gt=0)
     backend_base_url: str = "http://backend:8080"
+    evaluation_attempt_timeout_seconds: float = Field(default=60.0, gt=0)
+    evaluation_total_timeout_seconds: float = Field(default=300.0, gt=0)
+    evaluation_max_attempts: int = Field(default=3, ge=1, le=5)
+    evaluation_retry_base_delay_seconds: float = Field(default=0.2, ge=0)
     gms_key: str | None = Field(
         default=None,
         validation_alias=AliasChoices("GMS_KEY", "AI_GMS_KEY"),
