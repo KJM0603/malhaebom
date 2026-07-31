@@ -34,27 +34,33 @@ services:
       timeout: 3s
       retries: 10
 
-  livekit:
-    image: livekit/livekit-server:v1.13.3
-    container_name: dev-livekit
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:7980:7880"
-      - "7981:7981"
-      - "7982:7982/udp"
-    environment:
-      LIVEKIT_CONFIG: |
-        port: 7880
-        bind_addresses:
-          - 0.0.0.0
-        rtc:
-          tcp_port: 7981
-          udp_port: 7982
-          node_ip: ${LIVEKIT_NODE_IP:?LIVEKIT_NODE_IP is required}
-        room:
-          enable_remote_unmute: true
-        keys:
-          ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required}
+livekit:
+  image: livekit/livekit-server:v1.13.3
+  container_name: dev-livekit
+  restart: unless-stopped
+  ports:
+    - "127.0.0.1:7980:7880"
+    - "127.0.0.1:7990:443"
+    - "7981:7981"
+    - "7982:7982/udp"
+  environment:
+    LIVEKIT_CONFIG: |
+      port: 7880
+      bind_addresses:
+        - 0.0.0.0
+      rtc:
+        tcp_port: 7981
+        udp_port: 7982
+        node_ip: ${LIVEKIT_NODE_IP:?LIVEKIT_NODE_IP is required}
+      room:
+        enable_remote_unmute: true
+      turn:
+        enabled: true
+        domain: i15a605.p.ssafy.io
+        tls_port: 443
+        external_tls: true
+      keys:
+        ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required}
 
   backend:
     build:
