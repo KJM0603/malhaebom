@@ -16,7 +16,7 @@ class DebateRoomStateEventTests {
                 .status("IN_PROGRESS")
                 .stateVersion(7L)
                 .currentStageOrder(2)
-                .currentSpeakerIds(List.of(3L, 5L))
+                .currentSpeakerIds(List.of("3", "5"))
                 .remainingStageTimeSeconds(60)
                 .stageElapsedSeconds(0)
                 .stageEndsAt(Instant.parse("2026-07-30T15:01:00Z"))
@@ -32,6 +32,6 @@ class DebateRoomStateEventTests {
         assertThat(event.getOccurredAt()).isNotNull();
         assertThat(event.getServerNow()).isNotNull();
         assertThat(event.getState()).isSameAs(state);
-        assertThat(event.getState().getCurrentSpeakerIds()).containsExactly(3L, 5L);
+        assertThat(event.getState().getCurrentSpeakerIds()).containsExactly("3", "5");
     }
 }

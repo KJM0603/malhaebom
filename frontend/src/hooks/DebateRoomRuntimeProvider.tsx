@@ -14,11 +14,10 @@ export function DebateRoomRuntimeProvider() {
     ensureEntered: location.pathname.endsWith('/lobby'),
     currentUserId: user.id,
   });
-  const numericCurrentUserId = Number(user.id.replace(/^u/, ''));
+  const currentUserId = user.id.replace(/^u/, '');
   const isParticipant =
-    stateRuntime.state?.participants.some(
-      (participant) => participant.userId === numericCurrentUserId,
-    ) ?? false;
+    stateRuntime.state?.participants.some((participant) => participant.userId === currentUserId) ??
+    false;
   const liveKit = useDebateRoomLiveKit(debateRoomId, {
     enabled: !!stateRuntime.state && stateRuntime.state.status !== 'FINISHED',
     canPublish: isParticipant,
@@ -27,11 +26,11 @@ export function DebateRoomRuntimeProvider() {
     () => ({
       ...stateRuntime,
       debateRoomId,
-      numericCurrentUserId,
+      currentUserId,
       isParticipant,
       liveKit,
     }),
-    [debateRoomId, isParticipant, liveKit, numericCurrentUserId, stateRuntime],
+    [currentUserId, debateRoomId, isParticipant, liveKit, stateRuntime],
   );
 
   return (

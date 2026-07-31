@@ -97,8 +97,8 @@ export function useDebateRoomState(
         let nextState = await fetchWaitingRoomState(debateRoomId);
         if (
           ensureEnteredRef.current &&
-          !nextState.participants.some((item) => String(item.userId) === currentUserId) &&
-          !nextState.spectators.some((item) => String(item.userId) === currentUserId)
+          !nextState.participants.some((item) => item.userId === currentUserId) &&
+          !nextState.spectators.some((item) => item.userId === currentUserId)
         ) {
           if (nextState.status === 'WAITING') {
             nextState = await enterWaitingRoom(debateRoomId);

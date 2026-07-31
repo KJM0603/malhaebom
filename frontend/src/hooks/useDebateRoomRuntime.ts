@@ -7,7 +7,7 @@ type DebateRoomLiveKitRuntime = ReturnType<typeof useDebateRoomLiveKit>;
 
 export interface DebateRoomRuntimeValue extends DebateRoomStateRuntime {
   debateRoomId: number;
-  numericCurrentUserId: number;
+  currentUserId: string;
   isParticipant: boolean;
   liveKit: DebateRoomLiveKitRuntime;
 }

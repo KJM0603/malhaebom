@@ -57,7 +57,7 @@
   "state": {
     "status": "IN_PROGRESS",
     "currentStageOrder": 2,
-    "currentSpeakerIds": [3],
+    "currentSpeakerIds": ["3"],
     "remainingStageTimeSeconds": 60,
     "stageElapsedSeconds": 0,
     "stageEndsAt": "2026-07-30T08:01:00Z",
@@ -85,6 +85,8 @@
 | `slots[].speechSeconds` | 해당 슬롯의 발언 제한시간 |
 
 `teamTotalTimeSeconds`와 `remainingTeamTimeSeconds`의 key는 `pro`, `con`이다. 팀 전체 제한시간은 동시 발언자 수와 무관하게 한 번만 차감한다. 준비시간은 팀 시간에서 차감하지 않는다.
+
+JavaScript의 정수 정밀도 손실을 방지하기 위해 사용자 식별자는 모두 문자열로 전달한다. 대상 필드는 `hostUserId`, `currentSpeakerIds[]`, `participants[].userId`, `spectators[].userId`, `slots[].occupantUserId`이며, `occupantUserId`는 미배정 슬롯에서 `null`이다.
 
 ## 3. 상태 진행 순서
 
