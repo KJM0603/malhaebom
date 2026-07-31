@@ -79,6 +79,17 @@ class EvaluationProviderError(EvaluationExecutionError):
         )
 
 
+class EvaluationRefusalError(EvaluationExecutionError):
+    """평가 요청이 provider 안전 정책에 의해 거절됐다."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            code="EVALUATION_REFUSED",
+            message="평가 모델이 요청 처리를 거절했습니다.",
+            retryable=False,
+        )
+
+
 class EvaluationInputError(EvaluationExecutionError):
     """재시도로 해결할 수 없는 평가 입력 오류."""
 

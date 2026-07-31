@@ -8,6 +8,7 @@ from app.errors import (
     EvaluationInputError,
     EvaluationInvalidResponseError,
     EvaluationProviderError,
+    EvaluationRefusalError,
     EvaluationRetryExhaustedError,
     EvaluationTimeoutError,
 )
@@ -42,6 +43,7 @@ def test_evaluation_error_retryability_is_explicit() -> None:
     assert EvaluationInvalidResponseError().retryable is True
     assert EvaluationProviderError(retryable=True, status_code=503).retryable is True
     assert EvaluationProviderError(retryable=False, status_code=401).retryable is False
+    assert EvaluationRefusalError().retryable is False
     assert EvaluationInputError().retryable is False
     assert EvaluationRetryExhaustedError(
         last_error_code="EVALUATION_TIMEOUT"
