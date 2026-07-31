@@ -2,9 +2,7 @@ name: prod
 
 services:
   postgres:
-    build:
-      context: ./data
-      dockerfile: Dockerfile
+    image: postgres:16-alpine
     container_name: prod-postgres
     restart: unless-stopped
     environment:
@@ -49,6 +47,14 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-malhaebom}
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      # 평시에는 none. 빈 DB에 스키마를 처음 만들 때만 아래처럼 1회 덮어쓴다.
+      #   DDL_AUTO_OVERRIDE=update docker compose -f docker-compose.prod.yml -p prod up -d
+      # .env 의 SPRING_JPA_HIBERNATE_DDL_AUTO 와 충돌하지 않도록 전용 변수명을 쓴다.
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${DDL_AUTO_OVERRIDE:-none}
+      # 운영에서는 더미 인증을 강제로 끈다. environment 가 env_file 보다 우선하므로
+      # 서버의 .env 에 true 가 남아 있어도 여기서 차단된다.
+      DUMMY_AUTH_ENABLED: "false"
+      DUMMY_AUTH_SEED_DATA: "false"
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       AI_SERVER_URL: http://ai:8000
