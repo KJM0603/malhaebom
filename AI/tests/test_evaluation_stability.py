@@ -22,6 +22,9 @@ def test_evaluation_stability_settings_have_safe_defaults() -> None:
     assert settings.evaluation_total_timeout_seconds == 300.0
     assert settings.evaluation_max_attempts == 3
     assert settings.evaluation_retry_base_delay_seconds == 0.2
+    assert settings.gms_evaluation_url.endswith("/v1/chat/completions")
+    assert settings.gms_evaluation_model == "gpt-5.4"
+    assert settings.gms_evaluation_max_completion_tokens == 8192
 
 
 @pytest.mark.parametrize("max_attempts", [0, 6])
