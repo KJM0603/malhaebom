@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -65,6 +66,62 @@ class DebateStateMachineTests {
         assertThat(transition.eventType()).isEqualTo(DebateRoomStateEventType.DEBATE_PREPARING);
         assertThat(session.getCurrentStageOrder()).isEqualTo(2);
         assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_PREPARING);
+    }
+
+    @Test
+    void usesFinalPreparationBeforeTheLastStage() {
+        DebateRoomSession session = sessionWithFinalPreparation(4L);
+        session.beginPreparing(1, stateMachine.speakerIds(session, 1), 0, 0L);
+        stateMachine.advance(session, Instant.ofEpochMilli(0L));
+
+        DebateStateMachine.Transition transition =
+            stateMachine.advance(session, Instant.ofEpochMilli(2_000L));
+
+        assertThat(transition.eventType()).isEqualTo(DebateRoomStateEventType.DEBATE_PREPARING);
+        assertThat(session.getCurrentStageOrder()).isEqualTo(2);
+        assertThat(session.getRemainingStageTimeSeconds()).isEqualTo(4);
+        assertThat(session.getStageEndsAtEpochMillis()).isEqualTo(6_000L);
+    }
+
+    @Test
+    void doesNotPrepareAfterTheLastStage() {
+        DebateRoomSession session = sessionWithFinalPreparation(4L);
+        session.beginPreparing(1, stateMachine.speakerIds(session, 1), 0, 0L);
+        stateMachine.advance(session, Instant.ofEpochMilli(0L));
+        stateMachine.advance(session, Instant.ofEpochMilli(2_000L));
+        stateMachine.advance(session, Instant.ofEpochMilli(6_000L));
+
+        DebateStateMachine.Transition finished =
+            stateMachine.advance(session, Instant.ofEpochMilli(9_000L));
+
+        assertThat(finished.eventType()).isEqualTo(DebateRoomStateEventType.DEBATE_FINISHED);
+        assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_FINISHED);
+    }
+
+    @Test
+    void plansFinalPreparationInTranscriptStageStartTimes() {
+        DebateRoomSession session = sessionWithFinalPreparation(4L);
+
+        var stageStartTimes = DebateStartService.stageStartTimes(
+            session.getSteps(), LocalDateTime.of(2026, 1, 1, 0, 0), session);
+
+        assertThat(stageStartTimes.get(1)).isEqualTo(LocalDateTime.of(2026, 1, 1, 0, 0, 5));
+        assertThat(stageStartTimes.get(2)).isEqualTo(LocalDateTime.of(2026, 1, 1, 0, 0, 11));
+    }
+
+    private DebateRoomSession sessionWithFinalPreparation(long finalPreparationSeconds) {
+        DebateRoomSession base = session();
+        return DebateRoomSession.builder()
+            .debateRoomId(base.getDebateRoomId())
+            .debateType(base.getDebateType())
+            .status(base.getStatus())
+            .prepBetweenEnabled(base.isPrepBetweenEnabled())
+            .prepBetweenSeconds(base.getPrepBetweenSeconds())
+            .prepFinalEnabled(true)
+            .prepFinalSeconds(finalPreparationSeconds)
+            .steps(base.getSteps())
+            .roleAssignments(base.getRoleAssignments())
+            .build();
     }
 
     private DebateRoomSession session() {

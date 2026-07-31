@@ -52,6 +52,37 @@ class DebateRoomSessionTests {
     }
 
     @Test
+    void assignsTheRequestedSideWhenAStageHasTwoSlots() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 교차 질문")
+                        .build(),
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_CON)
+                        .roleLabel("반대 교차 질문")
+                        .build()))
+                .build();
+
+        session.enter(1L, "반대 사용자");
+        session.selectSlot(1L, 1, DebateRoomSession.SIDE_CON);
+
+        assertThat(session.getRoleAssignments())
+            .extracting(
+                DebateRoomSession.RoleAssignment::getSide,
+                DebateRoomSession.RoleAssignment::getUserId)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(DebateRoomSession.SIDE_PRO, null),
+                org.assertj.core.groups.Tuple.tuple(DebateRoomSession.SIDE_CON, 1L));
+    }
+
+    @Test
     void calculatesSlotAndTeamSpeechTimesWithoutDoubleCountingSharedStages() {
         DebateRoomSession session = timedSession();
 

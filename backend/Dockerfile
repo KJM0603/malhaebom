@@ -1,6 +1,6 @@
 FROM eclipse-temurin:17-jdk AS build
 WORKDIR /app
-COPY gradlew settings.gradle build.gradle ./
+COPY gradlew settings.gradle build.gradle gradle.properties ./
 COPY gradle ./gradle
 RUN chmod +x gradlew
 # 의존성 캐시 레이어

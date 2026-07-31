@@ -13,10 +13,13 @@ import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
+import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,8 +55,20 @@ class DebateStageTransitionServiceTests {
     @Test
     void advancesSingleCurrentSpeakerBeforeTheTimerExpires() {
         DebateRoomSession session = session();
+        DebateTranscript currentTranscript = DebateTranscript.create(
+            1L,
+            LocalDateTime.of(2026, 1, 1, 0, 0),
+            LocalDateTime.of(2026, 1, 1, 0, 1));
+        DebateTranscript nextTranscript = DebateTranscript.create(
+            2L,
+            LocalDateTime.of(2026, 1, 1, 0, 1),
+            LocalDateTime.of(2026, 1, 1, 0, 2));
         when(currentUserIdProvider.currentUserId()).thenReturn(1L);
         when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+        when(transcriptRepository.findAllByDebateRoomIdAndStageOrder(10L, 1))
+            .thenReturn(List.of(currentTranscript));
+        when(transcriptRepository.findAllByDebateRoomIdAndStageOrder(10L, 2))
+            .thenReturn(List.of(nextTranscript));
 
         var state = service.advanceByCurrentSpeaker(10L);
 
@@ -65,6 +80,9 @@ class DebateStageTransitionServiceTests {
             eq(DebateRoomStateEventType.TURN_STARTED), any());
         verify(sessionRepository).deleteById(10L);
         verify(sessionRepository).save(session);
+        assertThat(currentTranscript.getEndedAt()).isEqualTo(nextTranscript.getSpokenAt());
+        assertThat(nextTranscript.getEndedAt())
+            .isEqualTo(nextTranscript.getSpokenAt().plusSeconds(60));
     }
 
     @Test
@@ -109,6 +127,21 @@ class DebateStageTransitionServiceTests {
         verify(roomRepository).save(room);
         verify(statePublisher).publish(
             eq(DebateRoomStateEventType.DEBATE_FINISHED), any());
+    }
+
+    @Test
+    void skipsExpiredRedisIndexEntriesAndAdvancesActiveSessions() {
+        DebateRoomSession session = session();
+        session.beginPreparing(1, List.of(1L), 0, 0L);
+        when(sessionRepository.findAll()).thenReturn(Arrays.asList(null, session));
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        service.advanceExpiredStages();
+
+        assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_IN_PROGRESS);
+        assertThat(session.getCurrentStageOrder()).isEqualTo(1);
+        verify(statePublisher).publish(eq(DebateRoomStateEventType.TURN_STARTED), any());
+        verify(sessionRepository).save(session);
     }
 
     private DebateRoomSession session() {

@@ -69,4 +69,9 @@ public class DebateTranscript {
     this.endedAt = endedAt;
   }
 
+  public void updateTiming(LocalDateTime spokenAt, LocalDateTime endedAt) {
+    this.spokenAt = spokenAt;
+    this.endedAt = endedAt;
+  }
+
 }

@@ -58,3 +58,17 @@ CDN에서 SockJS와 `@stomp/stompjs`를 로드하므로 테스트 브라우저�
 `POST /api/debate-rooms/{debateRoomId}/advance`가 호출됩니다. 현재 발언자가 아닌 사용자에게는
 `DEBATE_NOT_CURRENT_SPEAKER`, 동일 단계에 여러 발언자가 있으면
 `DEBATE_EARLY_ADVANCE_NOT_ALLOWED`가 반환됩니다.
+
+## 로컬 OAuth stub
+
+`kakao-stub.mjs`는 외부 카카오 호출 없이 Bearer 인증 흐름을 검증하기 위한 테스트 전용 서버입니다.
+
+```powershell
+node tools/debate-room-state-test/kakao-stub.mjs
+```
+
+기본 포트는 `18081`이며 `GET /health`로 상태를 확인할 수 있습니다. authorization code
+`teacher`, `student`가 각각 개발 seed 교사·학생에 대응합니다. Backend에는
+`KAKAO_TOKEN_URI=http://host.docker.internal:18081/oauth/token`과
+`KAKAO_USER_INFO_URI=http://host.docker.internal:18081/v2/user/me`를 설정합니다.
+실제 인증정보를 이 파일에 추가하거나 운영 환경에서 사용하지 않습니다.

@@ -39,12 +39,13 @@ Backend의 LiveKit 토큰 Service는 다음 환경변수를 사용한다. API Se
 ```text
 LIVEKIT_NODE_IP=127.0.0.1
 LIVEKIT_URL=ws://localhost:7880
+LIVEKIT_MANAGEMENT_URL=http://livekit:7880
 LIVEKIT_API_KEY=devkey
 LIVEKIT_API_SECRET=dev-secret-please-change-1234567890
 LIVEKIT_TOKEN_TTL_SECONDS=3600
 ```
 
-개발용 LiveKit SFU는 `docker-compose.yaml`의 `livekit` 서비스로 실행된다. 첫 참가자가 유효한 join token으로 접속하면 `malhaebom-debate-{debateRoomId}` room이 자동 생성된다. 개발 테스트에서는 Backend의 `/api/dev/livekit/token`이 토큰을 발급하고 Frontend의 `/dev/livekit` 페이지가 해당 토큰으로 접속한다. 이 Controller는 `DUMMY_AUTH_ENABLED=true`일 때만 등록된다.
+개발용 LiveKit SFU는 `docker-compose.yaml`의 `livekit` 서비스로 실행된다. `LIVEKIT_URL`은 브라우저에 반환할 공개 접속 URL이고, `LIVEKIT_MANAGEMENT_URL`은 Backend가 Room Service를 호출할 내부 URL이다. 첫 참가자가 유효한 join token으로 접속하면 `malhaebom-debate-{debateRoomId}` room이 자동 생성된다. 개발 테스트에서는 Backend의 `/api/dev/livekit/token`이 토큰을 발급하고 Frontend의 `/dev/livekit` 페이지가 해당 토큰으로 접속한다. 이 Controller는 `DUMMY_AUTH_ENABLED=true`일 때만 등록된다.
 
 같은 네트워크의 다른 컴퓨터에서 접속할 때는 `LIVEKIT_NODE_IP`를 LiveKit을 실행하는 호스트의 LAN IPv4로 설정한다. 예를 들어 호스트 주소가 `70.12.247.124`라면 `.env`에 `LIVEKIT_NODE_IP=70.12.247.124`를 설정한 뒤 LiveKit을 재생성해야 한다. 접속 URL은 `ws://70.12.247.124:7880`을 사용한다.
 
@@ -209,6 +210,26 @@ Content-Type: application/json
 
 다른 PC에서 접속할 때는 LiveKit을 실행하는 호스트의 LAN IPv4를 `.env`의 `LIVEKIT_NODE_IP`와 `LIVEKIT_URL=ws://호스트-LAN-IP:7880`에 설정하고 `livekit`과 `backend`를 재생성한다. 브라우저의 보안 컨텍스트, 방화벽, ICE/STUN/TURN 조건은 로컬망 환경에 따라 별도로 확인해야 한다.
 
+### 실제 토론 화면 통합 테스트
+
+실제 화면은 다음 인증 API와 경로를 사용한다.
+
+```text
+POST /api/debate-rooms/{debateRoomId}/livekit/token
+http://localhost:5173/rooms/{debateRoomId}/lobby
+http://localhost:5173/rooms/{debateRoomId}/debate
+```
+
+참여자는 서버가 토론 시작·단계 전환 때 track을 제어할 수 있도록 대기실에서 카메라·마이크를 publish한다. 관전자는 장치 권한을 요청하거나 local track을 publish하지 않고 원격 track만 subscribe한다. 실제 브라우저 테스트에서는 교사·학생 각각에 대해 카메라·마이크 권한을 허용하고, 시작 전에 대기실의 미디어 연결 상태를 확인한다.
+
+SockJS handshake를 인증 없이 열어야 하는 로컬 OAuth 통합 테스트에서만 다음 값을 사용한다.
+
+```text
+PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED=true
+```
+
+기본값은 `false`다. 이 플래그와 wildcard origin 설정은 운영 인증·구독 권한을 대신하지 않으므로 공유·운영 환경에서 활성화하지 않는다.
+
 ## Backend 실행
 
 Windows:
@@ -256,8 +277,12 @@ backend\gradlew.bat test
 Docker 컨테이너에서 실행:
 
 ```text
+docker compose stop backend
 docker compose run --rm --no-deps backend sh ./gradlew test --no-daemon
+docker compose start backend
 ```
+
+Compose의 실행 중인 `bootRun`과 일회성 테스트 컨테이너가 같은 Gradle cache를 사용하면 파일 lock이 충돌할 수 있으므로 Backend를 먼저 중지한다. 한글이 포함된 Windows 경로의 Gradle test worker argfile 인코딩은 `backend/gradle.properties`에서 지정한다.
 
 그룹 API는 BE-003 OAuth 연동 전 `X-Dummy-User-Id` 헤더로 사용자를 식별한다. 일반 `/api/**` 요청은 온보딩 완료 후 사용할 수 있다. Swagger UI에서는 `dummyUser` API Key 입력값으로 이 헤더를 자동 전송한다.
 
@@ -388,7 +413,6 @@ docker compose logs -f ai
 
 ## 확인되지 않은 실행 문제
 
-- 현재 Windows 작업 환경에서 Python, Java, Docker 설치 여부는 별도 확인이 필요하다.
 - GMS key와 외부 GMS 네트워크 접근은 실행 환경에서 별도로 확인해야 한다.
 - WebRTC 외부 연결에는 HTTPS, ICE, STUN/TURN과 방화벽 정책이 필요할 수 있으나 현재 확정된 구성이 없다.
 
@@ -400,7 +424,7 @@ docker compose logs -f ai
 
 ```text
 docker compose --env-file .env.example config
-docker compose up --build
+docker compose --env-file .env.example up --build
 ```
 
 서비스 주소는 다음과 같다.
@@ -409,16 +433,27 @@ docker compose up --build
 - Backend: `http://localhost:8080`
 - AI: `http://localhost:8000`
 - AI health: `http://localhost:8000/health`
+- LiveKit signaling/API: `http://localhost:7880`
 - PostgreSQL: `localhost:5432`에서 로컬에만 노출
 
 백그라운드 실행과 상태·로그 확인:
 
 ```text
-docker compose up --build -d
+docker compose --env-file .env.example up --build -d
 docker compose ps
 docker compose logs -f backend
 docker compose logs -f ai
 ```
+
+토론 시작 후 `PREPARING`에서 멈추고 `listedSession is null` 오류가 반복되면 Redis session hash는 TTL로 만료됐지만 과거 keyspace 인덱스가 남은 상태인지 확인한다.
+
+```text
+docker compose exec redis redis-cli SMEMBERS debate_room_session
+docker compose exec redis redis-cli --scan --pattern "debate_room_session:*"
+docker compose exec redis redis-cli CONFIG GET notify-keyspace-events
+```
+
+Backend는 실행 중 TTL 만료를 `Ex` keyspace event로 받아 인덱스를 정리하며, 중단 중 놓친 과거 인덱스가 있어도 scheduler가 정상 session 처리를 계속한다. 실제 `debate_room_session:{id}` hash가 없는 ID만 `SREM debate_room_session {id}`로 정리할 수 있다. Redis 전체 volume 삭제는 PostgreSQL과 별개지만 다른 활성 대기실 상태도 모두 잃으므로 단순 인덱스 문제 해결에 사용하지 않는다.
 
 컨테이너만 종료하려면 다음 명령을 사용한다. PostgreSQL 데이터 volume은 유지된다.
 
@@ -486,3 +521,22 @@ Authorization: Bearer <accessToken>
 ```
 
 보호 API는 `Authorization: Bearer <accessToken>`을 사용한다. Access Token 기본 만료는 30분, Refresh Token 기본 만료는 14일이며 환경변수로 조정한다. 실제 카카오 연동 smoke test에는 팀 카카오 앱 설정과 외부 네트워크가 필요하다.
+
+외부 카카오 호출 없이 로컬 Compose 통합 테스트를 할 때는 테스트 전용 stub을 별도 터미널에서 실행할 수 있다.
+
+```powershell
+node tools/debate-room-state-test/kakao-stub.mjs
+```
+
+Backend 컨테이너에는 다음 테스트 전용 값을 주입한다.
+
+```text
+DUMMY_AUTH_ENABLED=false
+DUMMY_AUTH_SEED_DATA=true
+KAKAO_CLIENT_ID=local-integration-test
+KAKAO_TOKEN_URI=http://host.docker.internal:18081/oauth/token
+KAKAO_USER_INFO_URI=http://host.docker.internal:18081/v2/user/me
+PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED=true
+```
+
+stub의 authorization code `teacher`, `student`는 개발 seed 사용자에 대응한다. 이 stub은 로컬 테스트 전용이며 실제 토큰·사용자 정보를 대신하거나 운영 환경에서 사용하지 않는다.

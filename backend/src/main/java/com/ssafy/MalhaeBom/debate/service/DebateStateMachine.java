@@ -42,9 +42,7 @@ public class DebateStateMachine {
         }
 
         List<Long> speakerIds = speakerIds(session, nextStageOrder);
-        int preparationSeconds = session.isPrepBetweenEnabled()
-            ? Math.toIntExact(session.getPrepBetweenSeconds())
-            : 0;
+        int preparationSeconds = preparationSecondsBefore(session, nextStageOrder);
 
         if (preparationSeconds > 0) {
             session.beginPreparing(
@@ -100,6 +98,22 @@ public class DebateStateMachine {
             .filter(order -> order > currentStageOrder)
             .findFirst()
             .orElse(null);
+    }
+
+    /** Returns the preparation time before an existing next stage. */
+    int preparationSecondsBefore(DebateRoomSession session, int nextStageOrder) {
+        Integer lastStageOrder = session.getSteps().stream()
+            .map(DebateRoomSession.Step::getOrder)
+            .distinct()
+            .max(Integer::compareTo)
+            .orElse(null);
+
+        if (Objects.equals(lastStageOrder, nextStageOrder) && session.isPrepFinalEnabled()) {
+            return Math.toIntExact(session.getPrepFinalSeconds());
+        }
+        return session.isPrepBetweenEnabled()
+            ? Math.toIntExact(session.getPrepBetweenSeconds())
+            : 0;
     }
 
     public record Transition(boolean changed, DebateRoomStateEventType eventType) {

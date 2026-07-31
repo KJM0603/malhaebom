@@ -121,27 +121,42 @@ public class DebateStartService {
         return state;
     }
 
-    private Map<Integer, LocalDateTime> stageStartTimes(
+    static Map<Integer, LocalDateTime> stageStartTimes(
         List<DebateRoomSession.Step> steps,
         LocalDateTime baseTime,
         DebateRoomSession session) {
         Map<Integer, LocalDateTime> result = new java.util.LinkedHashMap<>();
         LocalDateTime nextStart = baseTime.plusSeconds(INITIAL_PREPARATION_SECONDS);
 
-        for (Integer stageOrder : steps.stream()
+        List<Integer> stageOrders = steps.stream()
             .map(DebateRoomSession.Step::getOrder)
             .distinct()
-            .toList()) {
+            .toList();
+
+        for (int index = 0; index < stageOrders.size(); index++) {
+            Integer stageOrder = stageOrders.get(index);
             result.put(stageOrder, nextStart);
             nextStart = nextStart.plusSeconds(stageSeconds(steps, stageOrder));
-            if (session.isPrepBetweenEnabled()) {
-                nextStart = nextStart.plusSeconds(session.getPrepBetweenSeconds());
+            if (index + 1 < stageOrders.size()) {
+                nextStart = nextStart.plusSeconds(
+                    preparationSecondsBefore(session, stageOrders.get(index + 1), stageOrders));
             }
         }
         return result;
     }
 
-    private int stageSeconds(List<DebateRoomSession.Step> steps, int stageOrder) {
+    private static int preparationSecondsBefore(
+        DebateRoomSession session, int nextStageOrder, List<Integer> stageOrders) {
+        boolean isFinalStage = stageOrders.get(stageOrders.size() - 1) == nextStageOrder;
+        if (isFinalStage && session.isPrepFinalEnabled()) {
+            return Math.toIntExact(session.getPrepFinalSeconds());
+        }
+        return session.isPrepBetweenEnabled()
+            ? Math.toIntExact(session.getPrepBetweenSeconds())
+            : 0;
+    }
+
+    private static int stageSeconds(List<DebateRoomSession.Step> steps, int stageOrder) {
         return Math.toIntExact(steps.stream()
             .filter(step -> step.getOrder() == stageOrder)
             .mapToLong(DebateRoomSession.Step::getSeconds)

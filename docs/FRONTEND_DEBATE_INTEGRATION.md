@@ -14,7 +14,7 @@
 | POST | `/api/debate-rooms/{id}/enter` | 참여자로 입장 |
 | POST | `/api/debate-rooms/{id}/spectate` | 관전자로 입장 |
 | PATCH | `/api/debate-rooms/{id}/spectate/toggle` | 참여자와 관전자 전환 |
-| POST | `/api/debate-rooms/{id}/role` | 발언 슬롯 선택. body `{ "stepOrder": number }` |
+| POST | `/api/debate-rooms/{id}/role` | 발언 슬롯 선택. body `{ "stepOrder": number, "side": "pro" \| "con" }` |
 | POST | `/api/debate-rooms/{id}/role/reset` | 내 역할·팀·준비 상태 초기화 |
 | POST | `/api/debate-rooms/{id}/ready` | 준비 상태 변경. body `{ "ready": boolean }` |
 | POST | `/api/debate-rooms/{id}/start` | 방장이 토론 시작 |
@@ -95,7 +95,7 @@ WAITING
 
 단계 사이 준비시간이 설정되어 있으면 `DEBATE_PREPARING` 이벤트를 먼저 보낸다. 설정이 없으면 바로 `TURN_STARTED`를 보낸다. 단계 전환은 100ms 주기의 서버 스케줄러가 자동 처리하며, 프론트 타이머가 0이 된 뒤 별도 자동 전환 API를 호출하지 않는다.
 
-토론 시작 시 서버는 역할 정의, 방 역할, transcript 레코드를 미리 생성한다. 각 transcript의 `spokenAt`·`endedAt`은 예정 시각으로 먼저 기록되며, 단계가 실제로 끝나면 해당 단계의 `endedAt`을 실제 전환 시각으로 갱신한다.
+토론 시작 시 서버는 역할 정의, 방 역할, transcript 레코드를 미리 생성한다. 각 transcript의 `spokenAt`·`endedAt`은 예정 시각으로 먼저 기록된다. 단계가 실제로 시작되면 시작·예정 종료 시각을 현재 흐름에 맞추고, 끝나면 `endedAt`을 실제 전환 시각으로 갱신한다. 따라서 수동 조기 전환 뒤에도 `endedAt < spokenAt`인 구간이 생기지 않는다.
 
 ## 4. LiveKit 미디어 제어
 

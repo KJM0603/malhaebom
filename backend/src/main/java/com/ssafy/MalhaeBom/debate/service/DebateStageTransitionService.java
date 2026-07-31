@@ -39,6 +39,12 @@ public class DebateStageTransitionService {
     public void advanceExpiredStages() {
         Instant now = Instant.now();
         for (DebateRoomSession listedSession : sessionRepository.findAll()) {
+            // Redis TTL can expire the hash while its keyspace index entry remains, especially
+            // while the application is stopped. Spring Data then exposes a null element from
+            // findAll(); one stale entry must not stop transitions for every active debate.
+            if (listedSession == null) {
+                continue;
+            }
             Object lock = roomLocks.computeIfAbsent(
                 listedSession.getDebateRoomId(), ignored -> new Object());
             synchronized (lock) {
@@ -94,6 +100,7 @@ public class DebateStageTransitionService {
         }
 
         closeCurrentStageTranscript(previous, now);
+        startCurrentStageTranscript(session, now);
         finalizeRoomIfFinished(session, transition.eventType(), now);
         session.advanceStateVersion();
         sessionRepository.deleteById(session.getDebateRoomId());
@@ -127,6 +134,28 @@ public class DebateStageTransitionService {
             .findAllByDebateRoomIdAndStageOrder(
                 previous.getDebateRoomId(), previous.getCurrentStageOrder());
         transcripts.forEach(transcript -> transcript.updateEndedAt(actualEndedAt));
+        transcriptRepository.saveAll(transcripts);
+    }
+
+    private void startCurrentStageTranscript(DebateRoomSession session, Instant startedAt) {
+        if (!DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())
+            || session.getCurrentStageOrder() == null) {
+            return;
+        }
+
+        int stageOrder = session.getCurrentStageOrder();
+        long stageSeconds = session.getSteps().stream()
+            .filter(step -> step.getOrder() == stageOrder)
+            .mapToLong(DebateRoomSession.Step::getSeconds)
+            .max()
+            .orElseThrow(() -> new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND));
+        LocalDateTime actualSpokenAt =
+            LocalDateTime.ofInstant(startedAt, java.time.ZoneId.systemDefault());
+        LocalDateTime expectedEndedAt = actualSpokenAt.plusSeconds(stageSeconds);
+        List<DebateTranscript> transcripts = transcriptRepository
+            .findAllByDebateRoomIdAndStageOrder(session.getDebateRoomId(), stageOrder);
+        transcripts.forEach(
+            transcript -> transcript.updateTiming(actualSpokenAt, expectedEndedAt));
         transcriptRepository.saveAll(transcripts);
     }
 

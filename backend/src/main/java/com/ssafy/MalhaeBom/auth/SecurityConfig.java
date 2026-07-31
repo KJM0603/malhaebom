@@ -6,6 +6,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -36,19 +37,26 @@ public class SecurityConfig {
 
   @Bean
   @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "false")
-  SecurityFilterChain jwtSecurityFilterChain(HttpSecurity http) throws Exception {
+  SecurityFilterChain jwtSecurityFilterChain(
+      HttpSecurity http,
+      @Value("${app.websocket.public-handshake-enabled:false}")
+          boolean publicWebSocketHandshakeEnabled)
+      throws Exception {
     return http.csrf(csrf -> csrf.disable())
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
-            authorize ->
-                authorize
-                    .requestMatchers(
-                        "/", "/health", "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
-                    .permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/auth/kakao/login", "/api/auth/refresh")
-                    .permitAll()
-                    .anyRequest()
-                    .authenticated())
+            authorize -> {
+              authorize
+                  .requestMatchers(
+                      "/", "/health", "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+                  .permitAll()
+                  .requestMatchers(HttpMethod.POST, "/api/auth/kakao/login", "/api/auth/refresh")
+                  .permitAll();
+              if (publicWebSocketHandshakeEnabled) {
+                authorize.requestMatchers("/ws/**").permitAll();
+              }
+              authorize.anyRequest().authenticated();
+            })
         .oauth2ResourceServer(oauth2 -> oauth2.jwt(withDefaults()))
         .build();
   }

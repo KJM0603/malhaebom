@@ -10,6 +10,7 @@ import { Input } from './components/Input';
 import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
 import { useCurrentUser } from './hooks/useCurrentUser';
+import { DebateRoomRuntimeProvider } from './hooks/DebateRoomRuntimeProvider';
 import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
 import { DiscussionDeviceCheckPage } from './pages/DiscussionDeviceCheckPage';
 import { DiscussionLivePage } from './pages/DiscussionLivePage';
@@ -375,21 +376,16 @@ function App() {
         }
       />
       <Route
-        path="/rooms/:roomId/lobby"
+        path="/rooms/:roomId"
         element={
           <RequireAuth>
-            <DiscussionLobbyPage />
+            <DebateRoomRuntimeProvider />
           </RequireAuth>
         }
-      />
-      <Route
-        path="/rooms/:roomId/debate"
-        element={
-          <RequireAuth>
-            <DiscussionLivePage />
-          </RequireAuth>
-        }
-      />
+      >
+        <Route path="lobby" element={<DiscussionLobbyPage />} />
+        <Route path="debate" element={<DiscussionLivePage />} />
+      </Route>
       {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
       <Route
         path="/rooms/:roomId/result"

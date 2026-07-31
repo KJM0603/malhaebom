@@ -139,13 +139,22 @@ public class DebateRoomSession {
 
     /** 발언 순서 선택. 같은 팀의 발언 순서는 여러 개 선택 가능하고, 다른 팀 발언 순서는 선택할 수 없다. */
     public void selectSlot(Long userId, int stepOrder) {
+        selectSlot(userId, stepOrder, null);
+    }
+
+    public void selectSlot(Long userId, int stepOrder, String requestedSide) {
         requireWaiting();
         Member member = requireMember(userId);
         if (!ROLE_PARTICIPANT.equals(member.getRole())) {
             throw new BusinessException(ErrorCode.DEBATE_NOT_PARTICIPANT);
         }
+        if (requestedSide != null
+            && !SIDE_PRO.equals(requestedSide)
+            && !SIDE_CON.equals(requestedSide)) {
+            throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_SELECTABLE);
+        }
 
-        RoleAssignment slot = findSelectableSlot(stepOrder, userId);
+        RoleAssignment slot = findSelectableSlot(stepOrder, userId, requestedSide);
         if (slot == null) {
             throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND);
         }
@@ -371,9 +380,11 @@ public class DebateRoomSession {
         }
     }
 
-    private RoleAssignment findSelectableSlot(int stepOrder, Long userId) {
+    private RoleAssignment findSelectableSlot(
+        int stepOrder, Long userId, String requestedSide) {
         return roleAssignments.stream()
             .filter(slot -> slot.getStepOrder() == stepOrder)
+            .filter(slot -> requestedSide == null || requestedSide.equals(slot.getSide()))
             .filter(slot -> slot.getUserId() == null || userId.equals(slot.getUserId()))
             .findFirst()
             .orElse(null);

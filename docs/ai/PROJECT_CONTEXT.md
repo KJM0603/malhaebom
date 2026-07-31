@@ -4,7 +4,7 @@
 
 현재 저장소의 공통 설명에 따르면 초등학생·중학생의 온라인 토론 수업을 지원하는 서비스를 목표로 한다. 교사는 그룹과 토론을 관리하고, 학생은 화상 토론에 참여하며, 토론 기록을 바탕으로 AI 피드백과 성장 분석을 제공하는 방향이다.
 
-이 설명은 현재 코드에 완성된 기능이 있다는 뜻이 아니다. 현재 저장소는 초기 골격에 가깝다.
+현재 저장소에는 인증·그룹·토론방 상태 관리와 LiveKit 기반 화상 토론 흐름이 구현되어 있다. AI/STT·평가 생성과 운영 배포는 아직 별도 범위다.
 
 ## 주요 사용자와 문제
 
@@ -31,27 +31,25 @@
 - `backend`: 교사 그룹 생성·학생 초대코드 가입 API와 그룹 저장 계층
 - `backend`: BE-003 OAuth 연동 전 `X-Dummy-User-Id` 기반 사용자 식별과 Swagger 요청자 전환, 온보딩·그룹 API
 - `backend`: 카카오 Authorization Code 로그인, 신규 사용자 생성, 서비스 JWT·Refresh Token 발급·갱신·로그아웃 기반
-- `backend`: LiveKit 접속 토큰 생성 Service, 더미 인증 기반 개발용 토큰 API와 로컬 LiveKit Compose 설정
+- `backend`: 인증된 토론방 LiveKit 토큰 API, 개발용 토큰 API, 단계별 mute/unmute 제어와 로컬 LiveKit Compose 설정
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
 - `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
 - `data/Dockerfile`: PostgreSQL 이미지에 초기 `schema.sql`을 포함하는 컨테이너 정의
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
-- `frontend`: React + TypeScript + Vite + styled-components 기반 앱과 `/dev/livekit` 개발용 직접 연결 테스트 페이지
+- `frontend`: React + TypeScript + Vite + styled-components 기반 앱, STOMP 대기실·실제 토론 화면과 `/dev/livekit` 개발용 직접 연결 테스트 페이지
 
 ## 아직 구현되지 않은 기능
 
-- FE 화면과 도메인 컴포넌트 (디렉터리 자체는 생성됨, 아래 참고)
-- WebRTC 음성 수집·전송·signaling
 - durable 작업 큐와 실시간 STT pipeline
 - Backend의 실제 AI HTTP client와 durable 작업 처리
-- 운영 토론 화면의 WebRTC 음성·자막 연동
+- 운영 토론 화면의 실시간 자막·녹음 업로드 연동
 - 운영용 User 회원가입·저장 흐름과 migration
 - 운영 환경에서는 카카오 로그인과 Bearer JWT를 사용하며, 개발·테스트 호환을 위해 `X-Dummy-User-Id`를 설정으로 유지한다.
 - AI 피드백과 성장 분석 로직
 
 현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_key`로 MinIO object를 읽어 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
 
-Backend에는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑해 LiveKit join JWT를 생성하는 Service와 `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`이 추가되었다. 첫 참가자의 유효한 토큰 접속으로 LiveKit room이 자동 생성되며, Frontend의 `/dev/livekit` 페이지가 토큰으로 연결·publish·subscribe를 테스트한다. 실제 토론 화면의 LiveKit 통합과 토론방 권한 검증은 아직 구현하지 않았다.
+Backend는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑한다. 실제 화면은 인증된 `POST /api/debate-rooms/{id}/livekit/token`을 사용하고, 참가자는 publish·subscribe, 관전자는 subscribe만 허용된다. `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`과 Frontend의 `/dev/livekit`은 독립 미디어 검증용으로 유지한다.
 
 Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> user -> utterance` 구조와 발언 메타데이터를 먼저 등록한다. STT 전사 성공 시 기존 발언의 `content`와 상태만 갱신하며, 이는 피드백 생성 전 단계의 process-local context다. 실제 평가·피드백 생성 로직과 영속 저장은 아직 구현 범위가 아니다.
 
@@ -148,6 +146,58 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 토론방 목록 응답에는 참여자 수·정원·관전자 수·실시간 세션 상태가 없으므로 Frontend가 해당 값을 임의 생성하지 않는다. 종료 시각이 있으면 완료, 없으면 입장 가능한 대기 상태로 표시한다.
 - 교사 학생 관리 화면은 그룹 API가 제공하는 이름·프로필·참여 횟수·최신 개인 평가와 `P1`~`P4` 기준 점수를 사용한다. 누적 토론 이력은 그룹 API 계약에 포함되지 않아 이 화면에서 임의 생성하지 않는다.
 - 학생 마이페이지는 `/api/users/me/student-profile`로 누적 피드백과 참여 토론을 조회하고, 결과 화면은 `/api/users/me/debates/{debateRoomId}`로 개인 평가와 본인 발언·발언별 AI 피드백을 조회한다. 학생 토론 상세 계약에 없는 팀 평가는 임의 생성하지 않는다.
-- 토론 대기방은 참여자·관전자·발언 슬롯·준비·시작 가능 상태를 WaitingRoom REST API 응답으로 표시하고, 입장·관전 전환·역할 선택/초기화·준비·시작 동작을 서버에 반영한다. WebSocket 상태 구독 전까지 다른 사용자의 변경은 3초 간격 재조회로 동기화한다. 채팅 REST API는 없으므로 목업 메시지와 로컬 전송은 사용하지 않는다.
+- 토론 대기방은 최초 REST snapshot과 `/topic/debate-rooms/{id}/state` STOMP 구독으로 참여자·관전자·발언 슬롯·준비·시작 가능 상태를 표시한다. 더 큰 `stateVersion`만 적용하고 재연결 시 REST로 재동기화하며, 기존 3초 폴링은 사용하지 않는다. 채팅 계약이 없으므로 입력은 비활성화한다.
 - 학생 토론 화면은 `/api/debate-rooms/{debateRoomId}/help-requests`로 소속 그룹 교사에게 호출을 생성한다. 교사 대시보드는 관리 그룹별 `/api/groups/{groupId}/help-requests`를 전체 페이지 조회해 최신순으로 합쳐 전체 호출 기록에 표시한다.
 - 교사 화면의 공통 헤더는 알림 목록·미읽음 개수·읽음 처리 API를 사용하고, Bearer 인증 헤더를 포함한 `fetch` 스트림으로 `/api/notifications/stream`의 `help-request` SSE 이벤트를 구독한다. 실시간 이벤트 수신 시 목록과 미읽음 개수를 다시 조회한다.
+
+## 현재 브랜치 작업 컨텍스트 (2026-07-30 확인)
+
+### 작업 식별
+
+- 현재 브랜치: `feat/S15P11A605-199-debate-state-manage`
+- Jira 티켓: `S15P11A605-199` (브랜치명과 커밋 메시지에서 확인; Jira 원문은 이 저장소에서 확인하지 못함)
+- HEAD: `2038aa6` — 토론 종료 영속화 및 프론트 연동 명세 보강
+- 기준 `dev`: `e77b05a`
+- 원격 추적 브랜치와 HEAD가 일치하며, 확인 시점 작업 트리는 clean 상태였다.
+
+### 브랜치의 작업 목적
+
+이 브랜치는 토론방의 대기 상태를 실제 토론 진행 상태로 전환하고, 발언 단계·현재 발언자·팀별 남은 시간을 서버가 단일 상태로 관리하도록 만드는 작업이다. 상태 변경은 REST 액션으로 시작되거나 서버 스케줄러로 자동 발생하며, 전체 상태 snapshot을 STOMP로 토론방에 broadcast한다. 단계 전환 시 LiveKit의 audio/video track mute 상태를 서버가 조정하고, 토론 종료 시 Redis 세션과 RDB 토론·발언 기록을 정리한다.
+
+브랜치의 주요 작업 흐름은 다음 커밋들로 확인된다.
+
+- `4d895af`: 실시간 토론방 상태 이벤트 envelope와 상태 topic 추가
+- `e0a41cb`: 토론 시작 시 역할·발언 기록 사전 생성, Redis 진행 세션 초기화, 단계 상태 머신·100ms 스케줄러 추가
+- `121eee8`: 현재 단계의 발언자만 LiveKit에서 송출하도록 단계별 audio/video mute 제어 추가
+- `0242332`: 독립적인 브라우저 기반 토론 상태·STOMP 테스트 도구 추가
+- `d7ff995`: 단일 현재 발언자의 제한시간 전 `POST /advance` 수동 전환 추가
+- `2038aa6`: 토론 종료 시 실제 `debate_room.ended_at`·마지막 transcript `ended_at` 저장 및 프론트 연동 가이드 복구
+
+### 현재 구현된 상태 관리
+
+- `DebateRoomSession`은 Redis의 `debate_room_session:{debateRoomId}`에 저장되며 6시간 TTL을 사용한다. 상태는 `WAITING → PREPARING → IN_PROGRESS → FINISHED` 흐름을 따른다.
+- 방장 시작 시 역할 정의·방 역할·transcript를 DB에 미리 만들고, 첫 준비시간 5초 후 첫 발언 단계로 전환한다. 발언의 예정 `spokenAt`·`endedAt`은 시작 시 기록하며, 각 단계가 실제로 시작·종료될 때 실제 흐름에 맞게 갱신해 수동 조기 전환 뒤에도 시간 구간이 역전되지 않게 한다.
+- `DebateStateMachine`이 준비시간 만료, 발언시간 만료, 다음 단계 준비시간, 동시 발언자 단계를 결정한다. `DebateStateScheduler`가 100ms 주기로 만료 세션을 처리한다.
+- `POST /api/debate-rooms/{debateRoomId}/advance`는 현재 발언자 본인이고 현재 단계의 발언자가 1명일 때만 허용한다. 동시 발언 단계는 조기 전환하지 않는다. 주요 오류는 `DEBATE_NOT_IN_PROGRESS`, `DEBATE_NOT_CURRENT_SPEAKER`, `DEBATE_EARLY_ADVANCE_NOT_ALLOWED`, `DEBATE_MEDIA_CONTROL_FAILED`다.
+- 상태는 `/topic/debate-rooms/{debateRoomId}/state`로 `eventId`, `type`, `stateVersion`, 서버 시각과 전체 `WaitingRoomStateRes` snapshot을 전달한다. 프론트는 더 큰 `stateVersion`만 반영하고 `type`은 UI 트리거로 사용한다. 상세 REST·STOMP·LiveKit 계약은 [`docs/FRONTEND_DEBATE_INTEGRATION.md`](../FRONTEND_DEBATE_INTEGRATION.md)를 기준으로 한다.
+
+### LiveKit 및 종료 처리
+
+- LiveKit room 이름은 `malhaebom-debate-{debateRoomId}`, participant identity는 `user-{userId}`다. 참여자는 `WAITING`·`PREPARING`·`IN_PROGRESS` 동안 publish할 수 있고, 관전자는 subscribe만 할 수 있다.
+- 단계 전환마다 현재 `currentSpeakerIds`의 트랙은 unmute하고 나머지 참가자 트랙은 mute한다. 트랙 SID는 Redis registry에 보관하고, 미디어 제어는 참가자별 최대 3회 재시도한다. 최종 실패 시 이전 Redis 상태를 유지하고 `CONTROL_FAILED` 이벤트와 `DEBATE_MEDIA_CONTROL_FAILED`를 사용한다.
+- 마지막 단계가 끝나면 참가자 미디어를 mute하고 성공한 참가자의 track registry를 삭제한 뒤, 마지막 transcript의 실제 종료 시각과 `debate_room.ended_at`을 저장하고 Redis 세션을 `FINISHED`로 저장한다. 이후 `DEBATE_FINISHED` snapshot을 broadcast한다.
+- `docker-compose.yaml`의 LiveKit에 원격 unmute 설정이 추가되었고, API Secret은 Backend 환경변수 경계에 남아 있다.
+
+### 현재 범위 밖 또는 후속 확인 필요
+
+- Redis 상태는 저장되지만 Backend 재시작 후 진행 상태 복구와 다중 Backend 스케줄러 조정은 구현하지 않았다. 현재 스케줄러는 단일 Backend 프로세스 기준이다.
+- 이 브랜치는 AI/STT 호출이나 평가·피드백 생성 자체를 연결하지 않는다. transcript의 내용 전사와 AI 리포트 생성은 기존 AI-001 및 후속 범위다.
+- 운영 WebSocket handshake 인증·구독 권한과 `allowedOriginPatterns("*")` 강화는 운영 전환 전 후속 작업이다. Compose의 공개 handshake 플래그는 로컬 통합 테스트에서만 사용한다.
+
+## S15P11A605-199 구현·검증 갱신 (2026-07-30)
+
+- 대기실과 실제 토론 화면은 인증된 REST snapshot·STOMP 상태 topic을 함께 사용한다. 토론 화면은 서버 `stageEndsAt`, 현재 발언자, 팀별 잔여 시간과 슬롯별 발언시간을 표시한다.
+- 실제 토론 화면은 인증된 LiveKit API로 연결한다. 참여자는 대기실부터 카메라·마이크를 publish하고, 관전자는 원격 track만 subscribe한다. 방 단위 runtime provider가 대기실→토론 화면 이동 중 연결을 유지하며 단계 전환은 서버 mute 상태를 따른다.
+- 단일 현재 발언자의 `/advance`, 동시 발언 조기 전환 거부, 자동 단계 전환, `FINISHED` 결과 이동, 미디어 제어 실패 시 이전 상태 유지와 화면 경고를 구현했다.
+- 마지막 단계 전 준비시간은 `prepFinalEnabled=true`일 때 `prepFinalSeconds`를 사용한다. 마지막 단계 종료 후 준비시간은 없으며 transcript 예정 시각도 같은 규칙으로 계산한다.
+- Windows 호스트와 Docker에서 Backend 121개 테스트가 모두 통과해 test worker `ClassNotFoundException`이 제거됐다. Compose에서 교사·학생 입장부터 종료·DB 저장까지 실제 브라우저 흐름을 검증했고, Frontend lint·build도 통과했다.

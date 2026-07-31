@@ -17,16 +17,27 @@ export interface WaitingRoomSlot {
   stepOrder: number;
   side: string;
   roleLabel: string;
+  speechSeconds: number;
   occupantUserId: number | null;
   occupantName: string | null;
 }
 
+export type WaitingRoomStatus = 'WAITING' | 'PREPARING' | 'IN_PROGRESS' | 'FINISHED';
+
 export interface WaitingRoomState {
   debateRoomId: number;
-  status: 'WAITING' | 'IN_PROGRESS';
+  status: WaitingRoomStatus;
+  stateVersion: number;
   hostUserId: number;
   participantCount: number;
   canStart: boolean;
+  currentStageOrder: number | null;
+  currentSpeakerIds: number[];
+  remainingStageTimeSeconds: number | null;
+  stageElapsedSeconds: number | null;
+  stageEndsAt: string | null;
+  teamTotalTimeSeconds: Record<string, number>;
+  remainingTeamTimeSeconds: Record<string, number>;
   participants: WaitingRoomParticipant[];
   spectators: WaitingRoomSpectator[];
   slots: WaitingRoomSlot[];
@@ -49,11 +60,12 @@ export function enterWaitingRoom(debateRoomId: number): Promise<WaitingRoomState
 export function selectWaitingRoomRole(
   debateRoomId: number,
   stepOrder: number,
+  side: 'pro' | 'con',
 ): Promise<WaitingRoomState> {
   return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/role'), {
     method: 'POST',
     auth: true,
-    body: { stepOrder },
+    body: { stepOrder, side },
   });
 }
 
@@ -91,6 +103,13 @@ export function setWaitingRoomReady(
 
 export function startWaitingRoom(debateRoomId: number): Promise<WaitingRoomState> {
   return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/start'), {
+    method: 'POST',
+    auth: true,
+  });
+}
+
+export function advanceWaitingRoom(debateRoomId: number): Promise<WaitingRoomState> {
+  return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/advance'), {
     method: 'POST',
     auth: true,
   });

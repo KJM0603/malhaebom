@@ -41,7 +41,10 @@ services:
   livekit:
     image: livekit/livekit-server:v1.13.3
     container_name: malhaebom-livekit
-    network_mode: host
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:7882:7882/udp"
     environment:
       LIVEKIT_CONFIG: |
         port: 7880
@@ -92,9 +95,12 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-true}
       DUMMY_AUTH_SEED_DATA: ${DUMMY_AUTH_SEED_DATA:-true}
+      PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED: ${PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED:-false}
       KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:5173/oauth/kakao/callback}
+      KAKAO_TOKEN_URI: ${KAKAO_TOKEN_URI:-https://kauth.kakao.com/oauth/token}
+      KAKAO_USER_INFO_URI: ${KAKAO_USER_INFO_URI:-https://kapi.kakao.com/v2/user/me}
       JWT_SECRET: ${JWT_SECRET:-change-this-local-development-secret-at-least-32-bytes}
       JWT_ISSUER: ${JWT_ISSUER:-malhaebom-backend}
       JWT_ACCESS_TOKEN_SECONDS: ${JWT_ACCESS_TOKEN_SECONDS:-1800}
@@ -103,6 +109,7 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-dev-secret-please-change-1234567890}
       LIVEKIT_TOKEN_TTL_SECONDS: ${LIVEKIT_TOKEN_TTL_SECONDS:-3600}
       LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_MANAGEMENT_URL: ${LIVEKIT_MANAGEMENT_URL:-http://livekit:7880}
     depends_on:
       postgres:
         condition: service_healthy

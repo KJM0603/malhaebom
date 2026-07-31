@@ -48,15 +48,15 @@ public class LiveKitRoomAdminClientImpl implements LiveKitRoomAdminClient {
   private RoomServiceClient createClient() {
     validateProperties();
     return RoomServiceClient.createClient(
-        managementUrl(properties.serverUrl()), properties.apiKey(), properties.apiSecret());
+        managementUrl(properties.managementUrl()), properties.apiKey(), properties.apiSecret());
   }
 
   private void validateProperties() {
     if (isBlank(properties.apiKey()) || isBlank(properties.apiSecret())) {
       throw new LiveKitControlException("LIVEKIT_API_KEY와 LIVEKIT_API_SECRET 설정이 필요합니다.");
     }
-    if (isBlank(properties.serverUrl())) {
-      throw new LiveKitControlException("LIVEKIT_URL 설정이 필요합니다.");
+    if (isBlank(properties.managementUrl())) {
+      throw new LiveKitControlException("LIVEKIT_MANAGEMENT_URL 설정이 필요합니다.");
     }
   }
 

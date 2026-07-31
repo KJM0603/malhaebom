@@ -44,10 +44,10 @@ public class WaitingRoomService {
         return persist(session);
     }
 
-    public WaitingRoomStateRes selectRole(Long debateRoomId, int stepOrder) {
+    public WaitingRoomStateRes selectRole(Long debateRoomId, int stepOrder, String side) {
         User user = getCurrentUser();
         DebateRoomSession session = findSession(debateRoomId);
-        session.selectSlot(user.getId(), stepOrder);
+        session.selectSlot(user.getId(), stepOrder, side);
         return persist(session);
     }
 
