@@ -2,10 +2,7 @@ name: malhaebom
 
 services:
   postgres:
-    build:
-      context: ./data
-      dockerfile: Dockerfile
-    image: malhaebom-postgres:16
+    image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-malhaebom}
       POSTGRES_USER: ${POSTGRES_USER:-malhaebom}
@@ -97,7 +94,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-malhaebom}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-malhaebom-local}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-true}

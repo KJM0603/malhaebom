@@ -52,6 +52,9 @@ interface DebateProgressState {
 
 type DebateRoomState = WaitingRoomState;
 
+const PASS_ENABLE_DELAY_SECONDS = 20;
+const PASS_TRANSITION_DELAY_MS = 400;
+
 function getSpeakerSidePalette(side: SpeakerSide, theme: AppTheme): SpeakerSidePalette {
   if (side === 'pro') {
     return {
@@ -498,6 +501,12 @@ const PassButton = styled(Button)`
   }
 `;
 
+function createTransitionDelay() {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(resolve, PASS_TRANSITION_DELAY_MS);
+  });
+}
+
 function getAvatarSrc(avatarId: string) {
   return AVATARS.find((avatar) => avatar.id === avatarId)?.icon ?? AVATARS[0].icon;
 }
@@ -807,7 +816,10 @@ export function DiscussionLivePage() {
   const canPass =
     roomState.status === 'IN_PROGRESS' &&
     roomState.currentSpeakerIds.length === 1 &&
-    roomState.currentSpeakerIds[0] === numericCurrentUserId;
+    roomState.currentSpeakerIds[0] === numericCurrentUserId &&
+    progress.personalElapsedSeconds >= PASS_ENABLE_DELAY_SECONDS &&
+    !isAdvancing &&
+    nextSpeaker !== undefined;
   const completedCount = speakerRows.filter((speaker) => speaker.status === 'completed').length;
   const stageSide =
     progress.phase === 'ended' || progress.currentSpeakerUserIds.length > 1
@@ -840,7 +852,7 @@ export function DiscussionLivePage() {
     progress.phase === 'preparing'
       ? '준비시간 (스킵할 수 없어요)'
       : isAdvancing
-        ? '발언권 넘기는 중...'
+        ? '발언자 전환 중...'
         : canPass
           ? '발언권 넘기기'
           : progress.phase === 'ended'
@@ -849,7 +861,9 @@ export function DiscussionLivePage() {
               ? '동시 발언 단계는 자동 전환돼요'
               : !isMyTurn
                 ? '현재 발언자만 넘길 수 있어요'
-                : '발언권 넘기기';
+                : nextSpeaker === undefined
+                  ? '다음 발언자가 없어요'
+                  : `발언권 넘기기 (${PASS_ENABLE_DELAY_SECONDS}초 후 활성화)`;
   const localVideoTrack = liveKit.localTracks.find((track) => track.kind === 'video');
   const remoteVideoTracks = useMemo(
     () =>
@@ -876,6 +890,7 @@ export function DiscussionLivePage() {
     setIsAdvancing(true);
     setAdvanceNotice('');
     try {
+      await createTransitionDelay();
       applyState(await advanceWaitingRoom(debateRoomId));
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';

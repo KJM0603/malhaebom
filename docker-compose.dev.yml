@@ -2,9 +2,7 @@ name: dev
 
 services:
   postgres:
-    build:
-      context: ./data
-      dockerfile: Dockerfile
+    image: postgres:16-alpine
     container_name: dev-postgres
     restart: unless-stopped
     environment:
@@ -71,11 +69,14 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-malhaebom}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-${DB_PASSWORD}}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      # 배포 환경이므로 더미 인증을 끈다. environment 가 env_file 보다 우선하므로
+      # 서버의 .env 에 true 가 남아 있어도 여기서 차단된다.
+      DUMMY_AUTH_ENABLED: "false"
+      DUMMY_AUTH_SEED_DATA: "false"
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       AI_SERVER_URL: http://ai:8000
-      DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-false}
-      DUMMY_AUTH_SEED_DATA: ${DUMMY_AUTH_SEED_DATA:-false}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       WEBSOCKET_ALLOWED_ORIGIN_PATTERNS: ${WEBSOCKET_ALLOWED_ORIGIN_PATTERNS:-https://i15a605.p.ssafy.io:8090}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
