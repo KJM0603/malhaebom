@@ -7,18 +7,21 @@ import json
 
 import pytest
 
+from app.errors import EvaluationRetryExhaustedError
 from app.schemas.evaluation import EvaluationRequest
 from app.services.team_evaluation import (
-    TeamEvaluationResponseError,
     TeamEvaluationService,
 )
+from app.services.structured_llm import StructuredLlmExecutor
 
 
 class MockEvaluationClient:
     """정해진 JSON을 반환하고 호출 프롬프트를 기록한다."""
 
-    def __init__(self, response: str) -> None:
-        self.response = response
+    def __init__(self, response: str | list[str]) -> None:
+        self.responses = (
+            list(response) if isinstance(response, list) else [response]
+        )
         self.calls: list[tuple[str, str]] = []
 
     async def generate_team_evaluation(
@@ -28,7 +31,24 @@ class MockEvaluationClient:
         user_prompt: str,
     ) -> str:
         self.calls.append((system_prompt, user_prompt))
-        return self.response
+        return self.responses.pop(0)
+
+
+def _executor(max_attempts: int = 1) -> StructuredLlmExecutor:
+    return StructuredLlmExecutor(
+        attempt_timeout_seconds=1,
+        total_timeout_seconds=5,
+        max_attempts=max_attempts,
+        retry_base_delay_seconds=0,
+    )
+
+
+def _service(
+    client: MockEvaluationClient,
+    *,
+    max_attempts: int = 1,
+) -> TeamEvaluationService:
+    return TeamEvaluationService(client, _executor(max_attempts))
 
 
 def _request(*, empty_side: str | None = None) -> EvaluationRequest:
@@ -144,7 +164,7 @@ def test_service_returns_validated_team_evaluation() -> None:
     """정상 mock 결과를 양 팀 평가 계약으로 반환한다."""
 
     client = MockEvaluationClient(json.dumps(_valid_payload(), ensure_ascii=False))
-    result = asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+    result = asyncio.run(_service(client).evaluate(_request()))
 
     assert [report.side for report in result.team_reports] == ["AFF", "NEG"]
     assert all(len(report.criteria) == 4 for report in result.team_reports)
@@ -163,10 +183,10 @@ def test_service_rejects_feedback_owned_by_opposing_team() -> None:
     client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
 
     with pytest.raises(
-        TeamEvaluationResponseError,
-        match="owned by the evaluated team",
-    ):
-        asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+        EvaluationRetryExhaustedError,
+    ) as raised:
+        asyncio.run(_service(client).evaluate(_request()))
+    assert raised.value.last_error_code == "INVALID_LLM_RESPONSE"
 
 
 def test_service_rejects_quote_not_found_in_transcript() -> None:
@@ -181,10 +201,9 @@ def test_service_rejects_quote_not_found_in_transcript() -> None:
     client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
 
     with pytest.raises(
-        TeamEvaluationResponseError,
-        match="quoted_text must appear",
+        EvaluationRetryExhaustedError,
     ):
-        asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+        asyncio.run(_service(client).evaluate(_request()))
 
 
 def test_service_rejects_invalid_json() -> None:
@@ -193,10 +212,9 @@ def test_service_rejects_invalid_json() -> None:
     client = MockEvaluationClient("not-json")
 
     with pytest.raises(
-        TeamEvaluationResponseError,
-        match="expected schema",
+        EvaluationRetryExhaustedError,
     ):
-        asyncio.run(TeamEvaluationService(client).evaluate(_request()))
+        asyncio.run(_service(client).evaluate(_request()))
 
 
 def test_service_skips_client_when_both_teams_have_no_transcripts() -> None:
@@ -208,7 +226,7 @@ def test_service_skips_client_when_both_teams_have_no_transcripts() -> None:
     empty_request = EvaluationRequest.model_validate(payload)
     client = MockEvaluationClient("not-used")
 
-    result = asyncio.run(TeamEvaluationService(client).evaluate(empty_request))
+    result = asyncio.run(_service(client).evaluate(empty_request))
 
     assert client.calls == []
     assert all(
@@ -230,7 +248,7 @@ def test_service_overrides_empty_team_with_insufficient_result() -> None:
     client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
 
     result = asyncio.run(
-        TeamEvaluationService(client).evaluate(_request(empty_side="NEG"))
+        _service(client).evaluate(_request(empty_side="NEG"))
     )
 
     reports = {report.side: report for report in result.team_reports}
@@ -239,3 +257,27 @@ def test_service_overrides_empty_team_with_insufficient_result() -> None:
         criterion.rating == "not_assessable"
         for criterion in reports["NEG"].criteria
     )
+
+
+def test_service_retries_semantic_failure_then_succeeds() -> None:
+    """상대 팀 근거 혼입 응답 다음의 정상 결과를 다시 검증한다."""
+
+    invalid_payload = _valid_payload()
+    invalid_payload["team_reports"][0]["criteria"][0] = _criterion(
+        "T1",
+        21,
+        "벌점보다 교육을 먼저 시행해야 합니다.",
+    )
+    client = MockEvaluationClient(
+        [
+            json.dumps(invalid_payload, ensure_ascii=False),
+            json.dumps(_valid_payload(), ensure_ascii=False),
+        ]
+    )
+
+    result = asyncio.run(
+        _service(client, max_attempts=2).evaluate(_request())
+    )
+
+    assert result.team_reports[0].criteria[0].criterion_code == "T1"
+    assert len(client.calls) == 2

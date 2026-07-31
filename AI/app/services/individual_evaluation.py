@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import re
 
-from pydantic import ValidationError
-
 from app.clients.evaluation_llm import EvaluationLlmClient
+from app.errors import EvaluationInvalidResponseError
 from app.prompts.individual_evaluation import (
     build_individual_evaluation_prompts,
 )
@@ -19,13 +18,17 @@ from app.schemas.evaluation import (
     IndividualEvaluationResult,
     Rating,
 )
+from app.services.structured_llm import StructuredLlmExecutor
 
 
 class IndividualEvaluationError(Exception):
     """개인 평가 생성 또는 검증 실패의 기본 오류."""
 
 
-class IndividualEvaluationResponseError(IndividualEvaluationError):
+class IndividualEvaluationResponseError(
+    EvaluationInvalidResponseError,
+    IndividualEvaluationError,
+):
     """모델의 개인 평가 결과가 입력 계약과 일치하지 않을 때 발생한다."""
 
 
@@ -112,8 +115,13 @@ def validate_individual_evaluation_result(
 class IndividualEvaluationService:
     """참여자를 한 명씩 평가하고 토론 전체 개인 결과를 조립한다."""
 
-    def __init__(self, client: EvaluationLlmClient) -> None:
+    def __init__(
+        self,
+        client: EvaluationLlmClient,
+        executor: StructuredLlmExecutor,
+    ) -> None:
         self._client = client
+        self._executor = executor
 
     async def evaluate_user(
         self,
@@ -131,23 +139,21 @@ class IndividualEvaluationService:
             return _insufficient_individual_report(target_user_id)
 
         prompts = build_individual_evaluation_prompts(request, target_user_id)
-        raw_result = await self._client.generate_individual_evaluation(
-            system_prompt=prompts.system_prompt,
-            user_prompt=prompts.user_prompt,
+        return await self._executor.execute(
+            operation=lambda: self._client.generate_individual_evaluation(
+                system_prompt=prompts.system_prompt,
+                user_prompt=prompts.user_prompt,
+            ),
+            result_schema=IndividualEvaluationResult,
+            semantic_validator=lambda generated: (
+                validate_individual_evaluation_result(
+                    target_user_id=target_user_id,
+                    transcripts=target_transcripts,
+                    result=generated,
+                )
+            ),
+            operation_name="individual_evaluation",
         )
-        try:
-            result = IndividualEvaluationResult.model_validate_json(raw_result)
-        except (ValidationError, ValueError) as exc:
-            raise IndividualEvaluationResponseError(
-                "individual evaluation response does not match the expected schema"
-            ) from exc
-
-        validate_individual_evaluation_result(
-            target_user_id=target_user_id,
-            transcripts=target_transcripts,
-            result=result,
-        )
-        return result
 
     async def evaluate_all(
         self,

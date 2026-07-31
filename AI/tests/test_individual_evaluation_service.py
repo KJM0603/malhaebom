@@ -6,11 +6,12 @@ import json
 
 import pytest
 
+from app.errors import EvaluationRetryExhaustedError
 from app.schemas.evaluation import EvaluationRequest
 from app.services.individual_evaluation import (
-    IndividualEvaluationResponseError,
     IndividualEvaluationService,
 )
+from app.services.structured_llm import StructuredLlmExecutor
 
 
 class MockIndividualEvaluationClient:
@@ -28,6 +29,23 @@ class MockIndividualEvaluationClient:
     ) -> str:
         self.calls.append((system_prompt, user_prompt))
         return self.responses.pop(0)
+
+
+def _executor(max_attempts: int = 1) -> StructuredLlmExecutor:
+    return StructuredLlmExecutor(
+        attempt_timeout_seconds=1,
+        total_timeout_seconds=5,
+        max_attempts=max_attempts,
+        retry_base_delay_seconds=0,
+    )
+
+
+def _service(
+    client: MockIndividualEvaluationClient,
+    *,
+    max_attempts: int = 1,
+) -> IndividualEvaluationService:
+    return IndividualEvaluationService(client, _executor(max_attempts))
 
 
 def _request(*, empty_user_id: int | None = None) -> EvaluationRequest:
@@ -142,7 +160,7 @@ def test_service_evaluates_each_user_independently() -> None:
         ]
     )
 
-    result = asyncio.run(IndividualEvaluationService(client).evaluate_all(_request()))
+    result = asyncio.run(_service(client).evaluate_all(_request()))
 
     assert [report.user_id for report in result.individual_reports] == [
         101,
@@ -165,12 +183,9 @@ def test_service_rejects_feedback_owned_by_teammate() -> None:
     )
 
     with pytest.raises(
-        IndividualEvaluationResponseError,
-        match="owned by the evaluated user",
+        EvaluationRetryExhaustedError,
     ):
-        asyncio.run(
-            IndividualEvaluationService(client).evaluate_user(_request(), 101)
-        )
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
 
 
 def test_service_rejects_feedback_owned_by_opponent() -> None:
@@ -186,12 +201,9 @@ def test_service_rejects_feedback_owned_by_opponent() -> None:
     )
 
     with pytest.raises(
-        IndividualEvaluationResponseError,
-        match="owned by the evaluated user",
+        EvaluationRetryExhaustedError,
     ):
-        asyncio.run(
-            IndividualEvaluationService(client).evaluate_user(_request(), 101)
-        )
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
 
 
 def test_service_rejects_user_id_mismatch() -> None:
@@ -207,12 +219,9 @@ def test_service_rejects_user_id_mismatch() -> None:
     )
 
     with pytest.raises(
-        IndividualEvaluationResponseError,
-        match="does not match target user",
+        EvaluationRetryExhaustedError,
     ):
-        asyncio.run(
-            IndividualEvaluationService(client).evaluate_user(_request(), 101)
-        )
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
 
 
 def test_service_rejects_quote_not_found_in_owned_transcript() -> None:
@@ -228,12 +237,9 @@ def test_service_rejects_quote_not_found_in_owned_transcript() -> None:
     )
 
     with pytest.raises(
-        IndividualEvaluationResponseError,
-        match="quoted_text must appear",
+        EvaluationRetryExhaustedError,
     ):
-        asyncio.run(
-            IndividualEvaluationService(client).evaluate_user(_request(), 101)
-        )
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
 
 
 def test_service_skips_client_for_user_without_transcript() -> None:
@@ -241,7 +247,7 @@ def test_service_skips_client_for_user_without_transcript() -> None:
 
     client = MockIndividualEvaluationClient([])
     result = asyncio.run(
-        IndividualEvaluationService(client).evaluate_user(
+        _service(client).evaluate_user(
             _request(empty_user_id=101),
             101,
         )
@@ -262,9 +268,34 @@ def test_service_rejects_invalid_json() -> None:
     client = MockIndividualEvaluationClient(["not-json"])
 
     with pytest.raises(
-        IndividualEvaluationResponseError,
-        match="expected schema",
+        EvaluationRetryExhaustedError,
     ):
-        asyncio.run(
-            IndividualEvaluationService(client).evaluate_user(_request(), 101)
-        )
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_retries_foreign_feedback_then_succeeds() -> None:
+    """타인 발언 혼입 응답 이후 대상 사용자 근거만 든 결과로 복구한다."""
+
+    client = MockIndividualEvaluationClient(
+        [
+            json.dumps(
+                _report(101, 12, "쓰레기 발생량을 줄일 수 있습니다."),
+                ensure_ascii=False,
+            ),
+            json.dumps(
+                _report(
+                    101,
+                    11,
+                    "사회적 비용을 줄이기 위해 제한해야 합니다.",
+                ),
+                ensure_ascii=False,
+            ),
+        ]
+    )
+
+    result = asyncio.run(
+        _service(client, max_attempts=2).evaluate_user(_request(), 101)
+    )
+
+    assert result.user_id == 101
+    assert len(client.calls) == 2
