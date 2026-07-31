@@ -45,8 +45,8 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="MalhaeBom AI Internal API",
         description=(
-            "Backend-AI contract with asynchronous GMS Whisper transcription. "
-            "Evaluation execution remains a contract sample."
+            "Backend-AI contract with asynchronous GMS Whisper transcription "
+            "and structured team/individual evaluation."
         ),
         version=settings.version,
     )

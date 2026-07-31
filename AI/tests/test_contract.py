@@ -5,7 +5,10 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.jobs import get_transcription_job_runner
+from app.api.jobs import (
+    get_evaluation_job_runner,
+    get_transcription_job_runner,
+)
 from app.main import app
 from app.schemas.debate_context import (
     DebateContextCreateRequest,
@@ -13,12 +16,14 @@ from app.schemas.debate_context import (
     UserContextCreateRequest,
     UtteranceContextCreateRequest,
 )
+from app.schemas.evaluation import EvaluationRequest
 from app.schemas.jobs import JobFailure, JobType
 from app.schemas.transcription import TranscriptionRequest
 from app.services.jobs import job_store
 from app.stores.debate_context import debate_context_store
 
 client = TestClient(app)
+evaluation_job_ids: list[UUID] = []
 
 
 def create_contract_context() -> None:
@@ -53,17 +58,27 @@ def create_contract_context() -> None:
 def isolate_contract_jobs():
     """계약 테스트가 실제 URL과 GMS를 호출하지 않도록 runner를 비운다."""
 
-    async def noop_runner(_job_id: UUID) -> None:
+    async def noop_transcription_runner(_job_id: UUID) -> None:
         return None
+
+    async def record_evaluation_runner(job_id: UUID) -> None:
+        evaluation_job_ids.append(job_id)
 
     job_store.clear()
     debate_context_store.clear()
+    evaluation_job_ids.clear()
     create_contract_context()
-    app.dependency_overrides[get_transcription_job_runner] = lambda: noop_runner
+    app.dependency_overrides[get_transcription_job_runner] = (
+        lambda: noop_transcription_runner
+    )
+    app.dependency_overrides[get_evaluation_job_runner] = (
+        lambda: record_evaluation_runner
+    )
     yield
     app.dependency_overrides.clear()
     job_store.clear()
     debate_context_store.clear()
+    evaluation_job_ids.clear()
 
 
 def test_health() -> None:
@@ -237,6 +252,7 @@ def test_evaluation_job_contract() -> None:
 
     assert response.status_code == 202
     assert response.json()["data"]["jobType"] == "EVALUATION"
+    assert evaluation_job_ids == [UUID(response.json()["data"]["jobId"])]
 
 
 def test_validation_error_contract() -> None:
@@ -329,3 +345,49 @@ def test_transcription_retry_contract() -> None:
     assert body["data"]["jobId"] == str(job.job_id)
     assert body["data"]["status"] == "PENDING"
     assert body["data"]["retryCount"] == 1
+
+
+def test_evaluation_retry_registers_evaluation_runner() -> None:
+    """실패한 평가 job은 원 요청을 유지한 채 평가 runner에 다시 등록한다."""
+
+    payload = EvaluationRequest.model_validate(
+        {
+            "debate_room_id": 17,
+            "topic": "교실에서 일회용품 사용을 제한해야 하는가",
+            "format": "modified_karl_popper_3v3",
+            "teams": [
+                {
+                    "side": "AFF",
+                    "team_name": "찬성팀",
+                    "users": [{"user_id": 101, "transcripts": []}],
+                },
+                {
+                    "side": "NEG",
+                    "team_name": "반대팀",
+                    "users": [{"user_id": 201, "transcripts": []}],
+                },
+            ],
+        }
+    )
+    job = job_store.create(
+        job_type=JobType.EVALUATION,
+        debate_id=str(payload.debate_room_id),
+        evaluation_request=payload,
+    )
+    job_store.fail(
+        job.job_id,
+        JobFailure(
+            code="EVALUATION_PROVIDER_ERROR",
+            message="평가 모델 호출에 실패했습니다.",
+        ),
+    )
+
+    response = client.post(
+        f"/internal/ai/v1/jobs/{job.job_id}/retry",
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["data"]["status"] == "PENDING"
+    assert body["data"]["retryCount"] == 1
+    assert evaluation_job_ids == [job.job_id]
