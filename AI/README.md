@@ -8,7 +8,7 @@ Backend가 호출하는 STT·토론 평가용 FastAPI 서비스다. 전사 요�
 - `POST /internal/ai/v1/debate-contexts`: 토론·팀·사용자·발언 슬롯 사전 생성
 - `GET /internal/ai/v1/debate-contexts/{debate_id}`: 토론 컨텍스트 조회
 - `PATCH /internal/ai/v1/debate-contexts/{debate_id}/status`: 토론 상태 변경
-- `POST /internal/ai/v1/evaluations`: 평가 job 접수 계약(sample)
+- `POST /internal/ai/v1/evaluations`: 팀·개인 평가 job 접수
 - `GET /internal/ai/v1/jobs/{jobId}`: job 상태와 결과 조회
 - `POST /internal/ai/v1/jobs/{jobId}/retry`: 실패 job 재시도
 - `GET /health`: 서비스 상태 확인
@@ -21,11 +21,26 @@ audio_key → MinIO object read → audio validation → GMS Whisper → job res
 
 Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에 대해서만 들어온다. 따라서 컨텍스트를 생성하는 순간 상태는 `IN_PROGRESS`로 시작한다. 전사 완료 후에는 미리 만들어 둔 발언의 `content`만 채워지며, 전사 상태는 `COMPLETED`가 된다.
 
-평가 endpoint는 아직 sample job 접수 계약이며 실제 provider와 background job에는 연결되지 않았다. 내부 `TeamEvaluationService`는 전체 전사문에서 AFF·NEG 팀의 서술형 `strategy_summary`와 T1~T4 평가를 한 번에 생성할 수 있도록 mock 가능한 `EvaluationLlmClient` 경계를 사용한다. 결과는 `TeamEvaluationBatchResult`로 검증하며, 기준별 대표 근거는 최대 2개, 근거 발언과 인용문은 입력 전사문에 실제로 존재해야 한다. 실제 GMS 평가 모델 연결, 공통 재시도·타임아웃과 Backend 결과 반환은 후속 범위다.
+평가 요청도 `202 Accepted`와 `jobId`로 접수한다. background runner는 GMS의 OpenAI 호환 Chat Completions endpoint를 호출하고, 팀 평가와 모든 개인 평가가 끝난 뒤 발언별 피드백을 조립한다. 팀·개인 결과 중 하나라도 실패하면 부분 결과를 저장하지 않는다.
+
+`TeamEvaluationService`는 전체 전사문에서 AFF·NEG 팀의 서술형 `strategy_summary`와 T1~T4 평가를 한 번에 생성한다. 결과는 `TeamEvaluationBatchResult`로 검증하며, 기준별 대표 근거는 최대 2개, 근거 발언과 인용문은 입력 전사문에 실제로 존재해야 한다.
 
 `IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. `assemble_individual_result`는 기준별 근거를 새로 생성하지 않고 `transcript_id` 기준으로 재배열해 다시보기용 피드백을 만든다. 별도 개인 전체 총평·잘한 점·판단 불가 사유 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 기존 발언 피드백 계약을 사용한다.
 
-`StructuredLlmExecutor`는 평가 모델 호출에 시도별·전체 timeout을 적용하고, JSON·Pydantic 스키마·발언 관계 검증 실패를 최대 시도 횟수 안에서 재시도한다. provider 응답 원문과 전사문은 오류나 로그에 기록하지 않는다. 내부 `process_evaluation_job`은 팀·개인·발언별 결과가 모두 검증된 뒤에만 결과를 완료 상태로 저장하며, 한 단계라도 실패하면 부분 결과 없이 고정 실패 코드만 남긴다. 실제 GMS 평가 client와 evaluation endpoint의 background runner 연결은 provider API 계약 확정 후 추가한다.
+`GmsEvaluationLlmClient`는 `gpt-5.4`와 strict JSON Schema를 사용한다. `StructuredLlmExecutor`는 평가 모델 호출에 시도별·전체 timeout을 적용하고, JSON·Pydantic 스키마·발언 관계 검증 실패를 최대 시도 횟수 안에서 재시도한다. provider 응답 원문과 전사문은 오류나 로그에 기록하지 않는다. 내부 `process_evaluation_job`은 팀·개인·발언별 결과가 모두 검증된 뒤에만 결과를 완료 상태로 저장하며, 한 단계라도 실패하면 부분 결과 없이 고정 실패 코드만 남긴다.
+
+평가 연결에 사용하는 환경변수는 다음과 같다. 실제 key는 `.env`에만 둔다.
+
+```text
+GMS_KEY=<로컬 전용 GMS key>
+GMS_EVALUATION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions
+GMS_EVALUATION_MODEL=gpt-5.4
+GMS_EVALUATION_MAX_COMPLETION_TOKENS=8192
+AI_EVALUATION_ATTEMPT_TIMEOUT_SECONDS=60
+AI_EVALUATION_TOTAL_TIMEOUT_SECONDS=300
+AI_EVALUATION_MAX_ATTEMPTS=3
+AI_EVALUATION_RETRY_BASE_DELAY_SECONDS=0.2
+```
 
 컨텍스트 생성 예시는 다음과 같다.
 
@@ -133,3 +148,14 @@ python -m compileall -q AI
 python -m pytest AI/tests -q
 docker compose config --quiet
 ```
+
+실제 GMS 평가는 단위 테스트에서 호출하지 않는다. 로컬 `.env`에 `GMS_KEY`를 설정한 뒤 비식별 합성 토론으로 팀 1회·개인 2회 호출을 확인하려면 저장소 루트에서 다음 smoke test를 명시적으로 실행한다.
+
+```text
+python AI/scripts/smoke_gms_evaluation.py
+```
+
+이 스크립트는 key, 프롬프트, provider 원문을 출력하지 않는다. 성공 시 검증이 끝난 최종 평가 JSON과 전체 소요 시간만 출력한다.
+
+외부 호출 없이 합성 입력과 스크립트 실행 환경만 확인할 때는
+`python AI/scripts/smoke_gms_evaluation.py --validate-only`를 사용한다.

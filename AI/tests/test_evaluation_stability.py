@@ -8,6 +8,7 @@ from app.errors import (
     EvaluationInputError,
     EvaluationInvalidResponseError,
     EvaluationProviderError,
+    EvaluationRefusalError,
     EvaluationRetryExhaustedError,
     EvaluationTimeoutError,
 )
@@ -22,6 +23,9 @@ def test_evaluation_stability_settings_have_safe_defaults() -> None:
     assert settings.evaluation_total_timeout_seconds == 300.0
     assert settings.evaluation_max_attempts == 3
     assert settings.evaluation_retry_base_delay_seconds == 0.2
+    assert settings.gms_evaluation_url.endswith("/v1/chat/completions")
+    assert settings.gms_evaluation_model == "gpt-5.4"
+    assert settings.gms_evaluation_max_completion_tokens == 8192
 
 
 @pytest.mark.parametrize("max_attempts", [0, 6])
@@ -39,6 +43,7 @@ def test_evaluation_error_retryability_is_explicit() -> None:
     assert EvaluationInvalidResponseError().retryable is True
     assert EvaluationProviderError(retryable=True, status_code=503).retryable is True
     assert EvaluationProviderError(retryable=False, status_code=401).retryable is False
+    assert EvaluationRefusalError().retryable is False
     assert EvaluationInputError().retryable is False
     assert EvaluationRetryExhaustedError(
         last_error_code="EVALUATION_TIMEOUT"

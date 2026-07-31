@@ -31,6 +31,31 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("GMS_KEY", "AI_GMS_KEY"),
     )
+    gms_evaluation_url: str = Field(
+        default=(
+            "https://gms.ssafy.io/gmsapi/"
+            "api.openai.com/v1/chat/completions"
+        ),
+        validation_alias=AliasChoices(
+            "GMS_EVALUATION_URL",
+            "AI_GMS_EVALUATION_URL",
+        ),
+    )
+    gms_evaluation_model: str = Field(
+        default="gpt-5.4",
+        validation_alias=AliasChoices(
+            "GMS_EVALUATION_MODEL",
+            "AI_GMS_EVALUATION_MODEL",
+        ),
+    )
+    gms_evaluation_max_completion_tokens: int = Field(
+        default=8192,
+        gt=0,
+        validation_alias=AliasChoices(
+            "GMS_EVALUATION_MAX_COMPLETION_TOKENS",
+            "AI_GMS_EVALUATION_MAX_COMPLETION_TOKENS",
+        ),
+    )
     gms_transcription_url: str = Field(
         default=(
             "https://gms.ssafy.io/gmsapi/"
