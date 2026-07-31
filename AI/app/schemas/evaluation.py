@@ -174,7 +174,28 @@ class IndividualCriterionResult(BaseModel):
     rating: Rating
     observation: str = Field(min_length=1)
     improvement: str = Field(min_length=1)
-    transcript_feedbacks: list[TranscriptFeedback] = Field(default_factory=list)
+    transcript_feedbacks: list[TranscriptFeedback] = Field(
+        default_factory=list,
+        max_length=2,
+    )
+
+    @model_validator(mode="after")
+    def validate_feedbacks(self) -> IndividualCriterionResult:
+        """개인 기준의 근거 발언 중복과 판단 불가 근거를 막는다."""
+
+        transcript_ids = [
+            feedback.transcript_id for feedback in self.transcript_feedbacks
+        ]
+        if len(transcript_ids) != len(set(transcript_ids)):
+            raise ValueError(
+                "individual criterion transcript feedback ids must be unique"
+            )
+        if self.rating == Rating.NOT_ASSESSABLE and self.transcript_feedbacks:
+            raise ValueError(
+                "not assessable individual criterion must not contain "
+                "transcript feedbacks"
+            )
+        return self
 
 
 class TeamEvaluationResult(BaseModel):
@@ -230,6 +251,22 @@ class IndividualEvaluationResult(BaseModel):
             set(codes)
         ):
             raise ValueError("individual criteria must contain P1-P4 exactly once")
+        return self
+
+
+class IndividualEvaluationBatchResult(BaseModel):
+    """AI-011에서 생성하는 토론 참여자 전체의 개인 평가 결과."""
+
+    debate_room_id: int = Field(gt=0)
+    individual_reports: list[IndividualEvaluationResult] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_individual_reports(self) -> IndividualEvaluationBatchResult:
+        """동일한 사용자의 개인 결과가 중복되지 않도록 한다."""
+
+        user_ids = [report.user_id for report in self.individual_reports]
+        if len(user_ids) != len(set(user_ids)):
+            raise ValueError("individual report user_id values must be unique")
         return self
 
 

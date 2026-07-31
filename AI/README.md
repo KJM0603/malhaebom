@@ -23,6 +23,8 @@ Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에 대해�
 
 평가 endpoint는 아직 sample job 접수 계약이며 실제 provider와 background job에는 연결되지 않았다. 내부 `TeamEvaluationService`는 전체 전사문에서 AFF·NEG 팀의 서술형 `strategy_summary`와 T1~T4 평가를 한 번에 생성할 수 있도록 mock 가능한 `EvaluationLlmClient` 경계를 사용한다. 결과는 `TeamEvaluationBatchResult`로 검증하며, 기준별 대표 근거는 최대 2개, 근거 발언과 인용문은 입력 전사문에 실제로 존재해야 한다. 실제 GMS 평가 모델 연결, 공통 재시도·타임아웃과 Backend 결과 반환은 후속 범위다.
 
+`IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. `assemble_individual_result`는 기준별 근거를 새로 생성하지 않고 `transcript_id` 기준으로 재배열해 다시보기용 피드백을 만든다. 별도 개인 전체 총평·잘한 점·판단 불가 사유 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 기존 발언 피드백 계약을 사용한다.
+
 컨텍스트 생성 예시는 다음과 같다.
 
 ```json

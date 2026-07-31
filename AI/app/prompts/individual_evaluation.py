@@ -1,0 +1,149 @@
+"""전체 전사문 맥락을 사용하는 대상 사용자 P1~P4 평가 프롬프트."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from app.prompts.evaluation_policy import COMMON_EVALUATION_POLICY
+from app.schemas.evaluation import (
+    EvaluationRequest,
+    EvaluationTranscript,
+    TeamSide,
+)
+
+
+@dataclass(frozen=True)
+class IndividualEvaluationPrompts:
+    """개인 평가 provider 호출에 전달할 프롬프트."""
+
+    system_prompt: str
+    user_prompt: str
+
+
+INDIVIDUAL_RUBRIC = """
+개인 평가 기준:
+- P1 주장과 근거 구성
+  strong: 주장이 명확하고 관련 근거를 제시하며 주장과 근거의 연결을 설명한다.
+  partial: 기본 요소는 있으나 연결, 구체성 또는 완결성이 부족하다.
+  needs_improvement: 주장 기회가 있었지만 근거가 없거나 근거가 주장과 관련되지 않는다.
+  not_assessable: 대상 사용자의 평가 가능한 주장 발언이 없다.
+- P2 상대 입장 이해와 직접 대응
+  strong: 상대 발언의 핵심을 구체적으로 짚고 직접적이고 관련성 있게 대응한다.
+  partial: 상대에게 대응하지만 일부만 다루거나 핵심 설명이 부족하다.
+  needs_improvement: 대응 기회가 있었지만 무관한 답, 회피 또는 왜곡이 나타난다.
+  not_assessable: 대상 사용자에게 상대 발언에 대응할 기회가 없다.
+- P3 역할 수행과 팀 기여
+  strong: 배정된 역할을 수행하고 팀원의 논의를 구체적으로 연결하거나 발전시킨다.
+  partial: 기본 역할은 수행하지만 팀 논의와의 연결 또는 발전이 제한적이다.
+  needs_improvement: 역할 수행 기회가 있었지만 역할과 무관하거나 팀 논의와 단절된다.
+  not_assessable: 역할 정보나 해당 역할의 발언 기회 또는 대상 사용자 발언이 없다.
+- P4 명료하고 존중하는 표현
+  strong: 핵심 내용이 명료하고 상대를 존중하면서 의견을 분명하게 표현한다.
+  partial: 의미는 전달되지만 다소 모호하거나 장황하고 존중 표현이 일관되지 않다.
+  needs_improvement: 의미 전달이 반복적으로 어렵거나 명확히 부적절한 표현이 나타난다.
+  not_assessable: 대상 사용자 발언이 없거나 STT 품질 때문에 판단할 수 없다.
+""".strip()
+
+
+SYSTEM_PROMPT = f"""
+당신은 초등·중학생 토론에서 대상 사용자 한 명의 관찰 가능한 수행을 평가하는 도우미다.
+전체 전사문은 맥락 파악용이며, 개인 평가와 근거는 대상 사용자의 실제 발언만 사용한다.
+
+{COMMON_EVALUATION_POLICY}
+
+{INDIVIDUAL_RUBRIC}
+
+개인 평가 규칙:
+1. 대상 사용자의 발언과 다른 참여자의 발언을 엄격하게 구분한다.
+2. 같은 팀원과 상대 팀 발언은 맥락 파악에만 사용한다.
+3. 다른 참여자의 행동, 주장 또는 표현을 대상 사용자의 수행으로 평가하지 않는다.
+4. 각 기준의 transcript_feedbacks는 대상 사용자 소유 발언만 참조한다.
+5. priority_improvement는 다음 토론에서 실행할 가장 중요한 행동 하나로 작성한다.
+
+출력 규칙:
+1. 대상 사용자 한 명의 IndividualEvaluationResult JSON 객체만 반환한다.
+2. Markdown 코드 블록이나 설명을 덧붙이지 않는다.
+3. user_id는 입력의 대상 사용자 ID를 그대로 사용한다.
+4. criteria는 P1, P2, P3, P4를 정확히 한 번씩 포함한다.
+5. criterion_code와 rating은 정의된 영문 enum 값을 사용한다.
+""".strip()
+
+
+def build_individual_evaluation_prompts(
+    request: EvaluationRequest,
+    target_user_id: int,
+) -> IndividualEvaluationPrompts:
+    """대상 사용자를 표시하고 전체 전사문 순서를 보존한다."""
+
+    transcript_rows: list[
+        tuple[
+            int,
+            datetime,
+            int,
+            TeamSide,
+            str,
+            int,
+            EvaluationTranscript,
+        ]
+    ] = []
+    target_team_name: str | None = None
+    target_side: TeamSide | None = None
+
+    for team in request.teams:
+        for user in team.users:
+            if user.user_id == target_user_id:
+                target_team_name = team.team_name
+                target_side = team.side
+            for transcript in user.transcripts:
+                transcript_rows.append(
+                    (
+                        transcript.stage_order,
+                        transcript.spoken_at,
+                        transcript.transcript_id,
+                        team.side,
+                        team.team_name,
+                        user.user_id,
+                        transcript,
+                    )
+                )
+
+    if target_team_name is None or target_side is None:
+        raise ValueError("target_user_id must exist in evaluation request")
+
+    transcript_rows.sort(key=lambda row: (row[0], row[1], row[2]))
+    rendered_transcripts: list[str] = []
+    for _, _, _, side, team_name, user_id, transcript in transcript_rows:
+        relation = "평가 대상" if user_id == target_user_id else "맥락 참고"
+        rendered_transcripts.append(
+            (
+                f"[순서={transcript.stage_order}]"
+                f"[진영={side.value}]"
+                f"[팀={team_name}]"
+                f"[역할={transcript.role}]"
+                f"[user_id={user_id}]"
+                f"[{relation}]"
+                f"[transcript_id={transcript.transcript_id}]\n"
+                f"{transcript.content}"
+            )
+        )
+
+    transcript_text = "\n\n".join(rendered_transcripts) or "(완료된 발언 없음)"
+    user_prompt = f"""
+토론방 ID: {request.debate_room_id}
+토론 주제: {request.topic}
+토론 형식: {request.format}
+
+평가 대상:
+- user_id: {target_user_id}
+- side: {target_side.value}
+- team_name: {target_team_name}
+
+전체 전사문:
+{transcript_text}
+
+전체 전사문은 맥락으로만 참고하고 대상 사용자의 발언만 근거로
+priority_improvement와 P1~P4 평가를 지정된 JSON 구조로 반환하라.
+""".strip()
+    return IndividualEvaluationPrompts(
+        system_prompt=SYSTEM_PROMPT,
+        user_prompt=user_prompt,
+    )
