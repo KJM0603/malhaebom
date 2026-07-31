@@ -89,6 +89,44 @@ def test_team_request_uses_gms_auth_and_strict_schema() -> None:
     assert body["store"] is False
 
 
+def test_gms_request_and_response_preserve_utf8_korean_text() -> None:
+    """GMS 요청 프롬프트와 응답 JSON 문자열의 한글을 그대로 보존한다."""
+
+    captured: dict[str, object] = {}
+    response_content = '{"strategy_summary":"근거를 연결해 주장을 전개했습니다."}'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Content-Type"].startswith("application/json")
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return completion_response(response_content)
+
+    client = GmsEvaluationLlmClient(
+        evaluation_settings(),
+        transport=httpx.MockTransport(handler),
+    )
+
+    result = asyncio.run(
+        client.generate_team_evaluation(
+            system_prompt="한국어로 근거 기반 평가를 작성하세요.",
+            user_prompt="찬성팀 발언: 스마트폰은 유용한 학습 도구입니다.",
+        )
+    )
+
+    body = captured["body"]
+    assert isinstance(body, dict)
+    assert body["messages"] == [
+        {
+            "role": "developer",
+            "content": "한국어로 근거 기반 평가를 작성하세요.",
+        },
+        {
+            "role": "user",
+            "content": "찬성팀 발언: 스마트폰은 유용한 학습 도구입니다.",
+        },
+    ]
+    assert result == response_content
+
+
 def test_individual_request_uses_individual_schema() -> None:
     """개인 평가는 개인 결과 전용 schema 이름을 사용한다."""
 

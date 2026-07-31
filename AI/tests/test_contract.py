@@ -1,5 +1,6 @@
 """AI-001 sample contract verification."""
 
+import json
 from uuid import UUID
 
 import pytest
@@ -253,6 +254,82 @@ def test_evaluation_job_contract() -> None:
     assert response.status_code == 202
     assert response.json()["data"]["jobType"] == "EVALUATION"
     assert evaluation_job_ids == [UUID(response.json()["data"]["jobId"])]
+
+
+def test_evaluation_request_preserves_utf8_korean_text() -> None:
+    """UTF-8 JSON 본문의 한글이 평가 입력 저장 과정에서 보존된다."""
+
+    payload = {
+        "debate_room_id": 2,
+        "topic": "학교에서 학생들의 스마트폰 사용을 허용해야 한다",
+        "format": "modified_karl_popper_3v3",
+        "teams": [
+            {
+                "side": "AFF",
+                "team_name": "찬성팀",
+                "users": [
+                    {
+                        "user_id": 102,
+                        "transcripts": [
+                            {
+                                "transcript_id": 1002,
+                                "role": "찬성 입론",
+                                "stage_order": 1,
+                                "content": "스마트폰은 유용한 학습 도구입니다.",
+                                "spoken_at": "2026-07-30T09:00:00",
+                                "ended_at": "2026-07-30T09:00:10",
+                            }
+                        ],
+                    }
+                ],
+            },
+            {
+                "side": "NEG",
+                "team_name": "반대팀",
+                "users": [
+                    {
+                        "user_id": 202,
+                        "transcripts": [
+                            {
+                                "transcript_id": 2002,
+                                "role": "반대 입론",
+                                "stage_order": 2,
+                                "content": "수업 집중도 저하를 먼저 고려해야 합니다.",
+                                "spoken_at": "2026-07-30T09:01:00",
+                                "ended_at": "2026-07-30T09:01:10",
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+    }
+    raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    response = client.post(
+        "/internal/ai/v1/evaluations",
+        content=raw_body,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+    )
+
+    assert response.status_code == 202
+    job_id = UUID(response.json()["data"]["jobId"])
+    stored_request = job_store.get_evaluation_request(job_id)
+    assert stored_request is not None
+    assert stored_request.topic == payload["topic"]
+    assert [team.team_name for team in stored_request.teams] == [
+        "찬성팀",
+        "반대팀",
+    ]
+    assert stored_request.teams[0].users[0].transcripts[0].role == "찬성 입론"
+    assert (
+        stored_request.teams[0].users[0].transcripts[0].content
+        == "스마트폰은 유용한 학습 도구입니다."
+    )
+    assert (
+        stored_request.teams[1].users[0].transcripts[0].content
+        == "수업 집중도 저하를 먼저 고려해야 합니다."
+    )
 
 
 def test_validation_error_contract() -> None:
