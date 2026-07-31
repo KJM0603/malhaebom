@@ -11,6 +11,9 @@ export default defineConfig(({ mode }) => {
     .filter(Boolean);
 
   return {
+    define: {
+      global: 'globalThis',
+    },
     plugins: [react()],
     server: {
       host: '0.0.0.0',
@@ -19,6 +22,11 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: backendProxyTarget,
           changeOrigin: true,
+        },
+        '/ws': {
+          target: backendProxyTarget,
+          changeOrigin: true,
+          ws: true,
         },
       },
     },

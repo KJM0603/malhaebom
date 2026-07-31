@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { createHelpRequest } from '../api/helpRequest';
+import { advanceWaitingRoom, type WaitingRoomState } from '../api/waitingRoom';
+import { ApiError } from '../api/client';
 import { Button } from '../components/Button';
 import { AVATARS } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+import { useDebateRoomRuntime } from '../hooks/useDebateRoomRuntime';
 import type { AppTheme } from '../styles/theme';
 
 type SpeakerSide = 'pro' | 'con' | 'both';
@@ -41,202 +44,16 @@ interface DebateProgressState {
   phase: DebatePhase;
   currentStepOrder: number | null;
   currentSpeakerUserId: string | null;
+  currentSpeakerUserIds: string[];
   nextSpeakerUserId: string | null;
   remainingSeconds: number;
   personalElapsedSeconds: number;
 }
 
-interface DebateRoomParticipantState {
-  userId: number;
-  userName: string;
-  team: SpeakerSide | null;
-  ready: boolean;
-  slotOrders: number[];
-}
-
-interface DebateRoomSpectatorState {
-  userId: number;
-  userName: string;
-}
-
-interface DebateRoomSlotState {
-  stepOrder: number;
-  side: SpeakerSide;
-  roleLabel: string;
-  occupantUserId: number | null;
-  occupantName: string | null;
-}
-
-interface DebateRoomState {
-  debateRoomId: number;
-  status: 'WAITING' | 'IN_PROGRESS' | 'ENDED';
-  currentStageOrder: number | null;
-  currentSpeakerIds: number[];
-  remainingStageTimeSeconds: number | null;
-  stageElapsedSeconds: number | null;
-  participants: DebateRoomParticipantState[];
-  spectators?: DebateRoomSpectatorState[];
-  slots: DebateRoomSlotState[];
-}
-
-const MOCK_ROOM_INFO = {
-  title: '찬성 입론',
-  topic: '입장·주장·근거·연결 논리',
-};
-
-const DEFAULT_STAGE_SECONDS_BY_ORDER = new Map([
-  [1, 120],
-  [2, 120],
-  [3, 90],
-  [4, 90],
-  [5, 60],
-  [6, 60],
-  [7, 60],
-  [8, 60],
-]);
+type DebateRoomState = WaitingRoomState;
 
 const PASS_ENABLE_DELAY_SECONDS = 20;
 const PASS_TRANSITION_DELAY_MS = 400;
-
-const MOCK_BACKEND_STATE_SEQUENCE: DebateRoomState[] = [
-  {
-    debateRoomId: 10,
-    status: 'IN_PROGRESS',
-    currentStageOrder: 1,
-    currentSpeakerIds: [],
-    remainingStageTimeSeconds: 10,
-    stageElapsedSeconds: 0,
-    participants: [
-      { userId: 1, userName: '김민준', team: 'pro', ready: true, slotOrders: [1] },
-      { userId: 2, userName: '박지호', team: 'con', ready: true, slotOrders: [2] },
-      { userId: 3, userName: '이서연', team: 'pro', ready: true, slotOrders: [3] },
-      { userId: 4, userName: '정하윤', team: 'con', ready: true, slotOrders: [4] },
-      { userId: 5, userName: '서준우', team: 'pro', ready: true, slotOrders: [5] },
-      { userId: 6, userName: '나 (최유나)', team: 'con', ready: true, slotOrders: [6] },
-      { userId: 7, userName: '강태오', team: 'pro', ready: true, slotOrders: [7] },
-      { userId: 8, userName: '문하람', team: 'con', ready: true, slotOrders: [8] },
-    ],
-    spectators: [],
-    slots: [
-      {
-        stepOrder: 1,
-        side: 'pro',
-        roleLabel: '찬성 입론',
-        occupantUserId: 1,
-        occupantName: '김민준',
-      },
-      {
-        stepOrder: 2,
-        side: 'con',
-        roleLabel: '반대 입론',
-        occupantUserId: 2,
-        occupantName: '박지호',
-      },
-      {
-        stepOrder: 3,
-        side: 'pro',
-        roleLabel: '찬성 반론',
-        occupantUserId: 3,
-        occupantName: '이서연',
-      },
-      {
-        stepOrder: 4,
-        side: 'con',
-        roleLabel: '반대 반론',
-        occupantUserId: 4,
-        occupantName: '정하윤',
-      },
-      {
-        stepOrder: 5,
-        side: 'pro',
-        roleLabel: '찬성 보강',
-        occupantUserId: 5,
-        occupantName: '서준우',
-      },
-      {
-        stepOrder: 6,
-        side: 'con',
-        roleLabel: '반대 보강',
-        occupantUserId: 6,
-        occupantName: '나 (최유나)',
-      },
-      {
-        stepOrder: 7,
-        side: 'pro',
-        roleLabel: '찬성 최종 발언',
-        occupantUserId: 7,
-        occupantName: '강태오',
-      },
-      {
-        stepOrder: 8,
-        side: 'con',
-        roleLabel: '반대 최종 발언',
-        occupantUserId: 8,
-        occupantName: '문하람',
-      },
-    ],
-  },
-  {
-    debateRoomId: 10,
-    status: 'IN_PROGRESS',
-    currentStageOrder: 1,
-    currentSpeakerIds: [1],
-    remainingStageTimeSeconds: 120,
-    stageElapsedSeconds: 0,
-    participants: [],
-    slots: [],
-  },
-  {
-    debateRoomId: 10,
-    status: 'IN_PROGRESS',
-    currentStageOrder: 2,
-    currentSpeakerIds: [],
-    remainingStageTimeSeconds: 10,
-    stageElapsedSeconds: 0,
-    participants: [],
-    slots: [],
-  },
-  {
-    debateRoomId: 10,
-    status: 'IN_PROGRESS',
-    currentStageOrder: 2,
-    currentSpeakerIds: [2],
-    remainingStageTimeSeconds: 120,
-    stageElapsedSeconds: 0,
-    participants: [],
-    slots: [],
-  },
-  {
-    debateRoomId: 10,
-    status: 'IN_PROGRESS',
-    currentStageOrder: 3,
-    currentSpeakerIds: [],
-    remainingStageTimeSeconds: 10,
-    stageElapsedSeconds: 0,
-    participants: [],
-    slots: [],
-  },
-  {
-    debateRoomId: 10,
-    status: 'IN_PROGRESS',
-    currentStageOrder: 3,
-    currentSpeakerIds: [3],
-    remainingStageTimeSeconds: 90,
-    stageElapsedSeconds: 0,
-    participants: [],
-    slots: [],
-  },
-  {
-    debateRoomId: 10,
-    status: 'ENDED',
-    currentStageOrder: null,
-    currentSpeakerIds: [],
-    remainingStageTimeSeconds: 0,
-    stageElapsedSeconds: 0,
-    participants: [],
-    slots: [],
-  },
-];
 
 function getSpeakerSidePalette(side: SpeakerSide, theme: AppTheme): SpeakerSidePalette {
   if (side === 'pro') {
@@ -684,91 +501,6 @@ const PassButton = styled(Button)`
   }
 `;
 
-interface MockDebateRoomStateController {
-  roomState: DebateRoomState;
-  passToNextSpeaker: () => void;
-}
-
-function findNextSpeakingStateIndex(currentIndex: number) {
-  const nextSpeakingIndex = MOCK_BACKEND_STATE_SEQUENCE.findIndex(
-    (state, index) => index > currentIndex && state.currentSpeakerIds.length > 0,
-  );
-
-  if (nextSpeakingIndex >= 0) {
-    return nextSpeakingIndex;
-  }
-
-  const endedIndex = MOCK_BACKEND_STATE_SEQUENCE.findIndex(
-    (state, index) => index > currentIndex && state.status === 'ENDED',
-  );
-
-  return endedIndex >= 0 ? endedIndex : currentIndex;
-}
-
-function useMockDebateRoomState(): MockDebateRoomStateController {
-  const [sequenceIndex, setSequenceIndex] = useState(0);
-  const [remainingSeconds, setRemainingSeconds] = useState(
-    MOCK_BACKEND_STATE_SEQUENCE[0].remainingStageTimeSeconds ?? 0,
-  );
-  const currentState = MOCK_BACKEND_STATE_SEQUENCE[sequenceIndex];
-  const baseState = MOCK_BACKEND_STATE_SEQUENCE[0];
-
-  useEffect(() => {
-    const timerId = window.setInterval(() => {
-      setRemainingSeconds((previous) => {
-        if (previous > 1) {
-          return previous - 1;
-        }
-
-        setSequenceIndex((currentIndex) => {
-          const nextIndex = Math.min(currentIndex + 1, MOCK_BACKEND_STATE_SEQUENCE.length - 1);
-          setRemainingSeconds(
-            MOCK_BACKEND_STATE_SEQUENCE[nextIndex].remainingStageTimeSeconds ?? 0,
-          );
-          return nextIndex;
-        });
-        return 0;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(timerId);
-  }, []);
-
-  const passToNextSpeaker = () => {
-    setSequenceIndex((currentIndex) => {
-      const nextIndex = findNextSpeakingStateIndex(currentIndex);
-      setRemainingSeconds(MOCK_BACKEND_STATE_SEQUENCE[nextIndex].remainingStageTimeSeconds ?? 0);
-      return nextIndex;
-    });
-  };
-
-  const stateWithStableRoomData = {
-    ...baseState,
-    ...currentState,
-    participants:
-      currentState.participants.length > 0 ? currentState.participants : baseState.participants,
-    spectators: currentState.spectators ?? baseState.spectators,
-    slots: currentState.slots.length > 0 ? currentState.slots : baseState.slots,
-  };
-
-  return {
-    roomState: {
-      ...stateWithStableRoomData,
-      remainingStageTimeSeconds: remainingSeconds,
-      stageElapsedSeconds:
-        currentState.currentSpeakerIds.length > 0
-          ? (currentState.remainingStageTimeSeconds ?? 0) - remainingSeconds
-          : 0,
-    },
-    passToNextSpeaker,
-  };
-}
-
-function toSpeakerUserKey(userId: string) {
-  if (!userId) return null;
-  return userId.startsWith('u') ? userId : (toUserKey(userId) ?? null);
-}
-
 function createTransitionDelay() {
   return new Promise<void>((resolve) => {
     window.setTimeout(resolve, PASS_TRANSITION_DELAY_MS);
@@ -798,8 +530,16 @@ function toUserKey(userId: number | string | null) {
   return `u${userId}`;
 }
 
-function getStageSeconds(stepOrder: number) {
-  return DEFAULT_STAGE_SECONDS_BY_ORDER.get(stepOrder) ?? 60;
+function liveKitIdentityToUserKey(identity: string) {
+  const match = /^user-(\d+)$/.exec(identity);
+  return match ? toUserKey(match[1]) : identity;
+}
+
+function getStageSeconds(state: DebateRoomState, stepOrder: number) {
+  return Math.max(
+    0,
+    ...state.slots.filter((slot) => slot.stepOrder === stepOrder).map((slot) => slot.speechSeconds),
+  );
 }
 
 function getAvatarId(userId: number | null) {
@@ -812,37 +552,42 @@ function getSpeakerOrderItems(state: DebateRoomState): SpeakerOrderItem[] {
   return [...state.slots]
     .sort((left, right) => left.stepOrder - right.stepOrder)
     .map((slot) => ({
-      id: `slot-${slot.stepOrder}`,
-      userId: toUserKey(slot.occupantUserId) ?? `slot-${slot.stepOrder}`,
+      id: `slot-${slot.stepOrder}-${slot.side}`,
+      userId: toUserKey(slot.occupantUserId) ?? `slot-${slot.stepOrder}-${slot.side}`,
       name: slot.occupantName ?? '미배정',
       avatarId: getAvatarId(slot.occupantUserId),
-      side: slot.side,
+      side: slot.side === 'con' ? 'con' : 'pro',
       order: slot.stepOrder,
       speechLabel: slot.roleLabel,
-      allocatedSeconds: getStageSeconds(slot.stepOrder),
+      allocatedSeconds: slot.speechSeconds,
     }));
 }
 
 function toDebateProgressState(state: DebateRoomState): DebateProgressState {
   const phase =
-    state.status === 'ENDED'
+    state.status === 'FINISHED'
       ? 'ended'
-      : state.status !== 'IN_PROGRESS'
+      : state.status === 'WAITING'
         ? 'waiting'
-        : state.currentSpeakerIds.length > 0
-          ? 'speaking'
-          : 'preparing';
-  const currentSpeakerId = state.currentSpeakerIds[0] ?? null;
+        : state.status === 'PREPARING'
+          ? 'preparing'
+          : state.currentSpeakerIds.length > 0
+            ? 'speaking'
+            : 'preparing';
+  const currentSpeakerUserIds = state.currentSpeakerIds
+    .map((userId) => toUserKey(userId))
+    .filter((userId): userId is string => !!userId);
   const currentStageOrder = state.currentStageOrder;
   const nextSlot =
     currentStageOrder === null
       ? state.slots[0]
-      : state.slots.find((slot) => slot.stepOrder >= currentStageOrder);
+      : state.slots.find((slot) => slot.stepOrder > currentStageOrder);
 
   return {
     phase,
     currentStepOrder: currentStageOrder,
-    currentSpeakerUserId: toUserKey(currentSpeakerId) ?? null,
+    currentSpeakerUserId: currentSpeakerUserIds[0] ?? null,
+    currentSpeakerUserIds,
     nextSpeakerUserId: toUserKey(nextSlot?.occupantUserId ?? null) ?? null,
     remainingSeconds: state.remainingStageTimeSeconds ?? 0,
     personalElapsedSeconds: state.stageElapsedSeconds ?? 0,
@@ -856,10 +601,27 @@ function getSpeakerByUserId(speakers: SpeakerOrderItem[], userId: string | null)
 
 function getCurrentSpeaker(progress: DebateProgressState, speakers: SpeakerOrderItem[]) {
   return (
-    getSpeakerByUserId(speakers, progress.currentSpeakerUserId) ??
-    getSpeakerByUserId(speakers, progress.nextSpeakerUserId) ??
+    speakers.find(
+      (speaker) =>
+        speaker.order === progress.currentStepOrder &&
+        progress.currentSpeakerUserIds.includes(speaker.userId),
+    ) ??
+    getNextSpeaker(progress, speakers) ??
     speakers[0]
   );
+}
+
+function getNextSpeaker(progress: DebateProgressState, speakers: SpeakerOrderItem[]) {
+  if (!progress.nextSpeakerUserId) return undefined;
+  return speakers.find(
+    (speaker) =>
+      speaker.userId === progress.nextSpeakerUserId &&
+      (progress.currentStepOrder === null || speaker.order > progress.currentStepOrder),
+  );
+}
+
+function getUniqueSpeakersByUserId(speakers: SpeakerOrderItem[]) {
+  return [...new Map(speakers.map((speaker) => [speaker.userId, speaker])).values()];
 }
 
 function getSpeakerRows(progress: DebateProgressState, speakers: SpeakerOrderItem[]): SpeakerRow[] {
@@ -872,7 +634,9 @@ function getSpeakerRows(progress: DebateProgressState, speakers: SpeakerOrderIte
         (progress.currentStepOrder === null &&
           progress.nextSpeakerUserId !== null &&
           item.order < (getSpeakerByUserId(speakers, progress.nextSpeakerUserId)?.order ?? 0));
-      const speaking = progress.currentSpeakerUserId === item.userId;
+      const speaking =
+        item.order === progress.currentStepOrder &&
+        progress.currentSpeakerUserIds.includes(item.userId);
 
       return {
         ...item,
@@ -887,11 +651,12 @@ function getStatusLabel(status: SpeakerStatus) {
   return '대기';
 }
 
-function getParticipantTeam(state: DebateRoomState, userId: string) {
+function getParticipantTeam(state: DebateRoomState, userId: string): SpeakerSide {
   const numericUserId = Number(userId.replace(/^u/, ''));
-  return (
-    state.participants.find((participant) => participant.userId === numericUserId)?.team ?? 'pro'
-  );
+  return state.participants.find((participant) => participant.userId === numericUserId)?.team ===
+    'con'
+    ? 'con'
+    : 'pro';
 }
 
 function getTeamTotalSeconds(speakers: SpeakerOrderItem[], side: SpeakerSide) {
@@ -908,48 +673,240 @@ function getTeamRemainingSeconds(
   const completedSeconds = speakers
     .filter((speaker) => speaker.side === side && speaker.order < (progress.currentStepOrder ?? 0))
     .reduce((total, speaker) => total + speaker.allocatedSeconds, 0);
-  const currentSpeaker = getSpeakerByUserId(speakers, progress.currentSpeakerUserId);
-  const elapsedSeconds = currentSpeaker?.side === side ? progress.personalElapsedSeconds : 0;
+  const sideIsSpeaking = speakers.some(
+    (speaker) => speaker.side === side && progress.currentSpeakerUserIds.includes(speaker.userId),
+  );
+  const elapsedSeconds = sideIsSpeaking ? progress.personalElapsedSeconds : 0;
 
   return getTeamTotalSeconds(speakers, side) - completedSeconds - elapsedSeconds;
 }
 
+const EMPTY_ROOM_STATE: DebateRoomState = {
+  debateRoomId: 0,
+  status: 'WAITING',
+  stateVersion: -1,
+  hostUserId: 0,
+  participantCount: 0,
+  canStart: false,
+  currentStageOrder: null,
+  currentSpeakerIds: [],
+  remainingStageTimeSeconds: 0,
+  stageElapsedSeconds: 0,
+  stageEndsAt: null,
+  teamTotalTimeSeconds: {},
+  remainingTeamTimeSeconds: {},
+  participants: [],
+  spectators: [],
+  slots: [],
+};
+
+const EMPTY_SPEAKER: SpeakerOrderItem = {
+  id: 'empty-speaker',
+  userId: '',
+  name: '발언자 대기 중',
+  avatarId: 'fox',
+  side: 'both',
+  order: 1,
+  speechLabel: '',
+  allocatedSeconds: 0,
+};
+
+function AttachedTrack({
+  track,
+}: {
+  track: import('livekit-client').LocalTrack | import('livekit-client').RemoteTrack;
+}) {
+  const elementRef = useRef<HTMLMediaElement>(null);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    track.attach(element);
+    return () => {
+      track.detach(element);
+    };
+  }, [track]);
+
+  if (track.kind === 'video') {
+    return (
+      <video
+        ref={elementRef as unknown as RefObject<HTMLVideoElement>}
+        autoPlay
+        playsInline
+        muted
+      />
+    );
+  }
+  return <audio ref={elementRef as unknown as RefObject<HTMLAudioElement>} autoPlay />;
+}
+
 export function DiscussionLivePage() {
   const { roomId } = useParams<{ roomId: string }>();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const [isRequestingHelp, setIsRequestingHelp] = useState(false);
-  const [isPassingSpeaker, setIsPassingSpeaker] = useState(false);
   const [helpNotice, setHelpNotice] = useState('');
   const [helpError, setHelpError] = useState(false);
+  const [advanceNotice, setAdvanceNotice] = useState('');
+  const [isAdvancing, setIsAdvancing] = useState(false);
 
-  const { roomState, passToNextSpeaker } = useMockDebateRoomState();
+  const {
+    debateRoomId,
+    numericCurrentUserId,
+    isParticipant,
+    state: liveRoomState,
+    error: stateError,
+    connected: stateConnected,
+    applyState,
+    liveKit,
+  } = useDebateRoomRuntime();
+
+  const snapshotRoomState = liveRoomState ?? EMPTY_ROOM_STATE;
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!snapshotRoomState.stageEndsAt) return;
+    const timerId = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timerId);
+  }, [snapshotRoomState.stageEndsAt]);
+  const roomState = useMemo(() => {
+    if (!snapshotRoomState.stageEndsAt) return snapshotRoomState;
+    const stageEndsAt = Date.parse(snapshotRoomState.stageEndsAt);
+    const remainingStageTimeSeconds = Math.max(0, Math.ceil((stageEndsAt - clockNow) / 1000));
+    const stageSeconds = snapshotRoomState.currentStageOrder
+      ? getStageSeconds(snapshotRoomState, snapshotRoomState.currentStageOrder)
+      : 0;
+    const snapshotStageRemaining = snapshotRoomState.remainingStageTimeSeconds ?? 0;
+    const elapsedSinceSnapshot = Math.max(0, snapshotStageRemaining - remainingStageTimeSeconds);
+    const activeStageSides = new Set(
+      snapshotRoomState.slots
+        .filter((slot) => slot.stepOrder === snapshotRoomState.currentStageOrder)
+        .map((slot) => slot.side),
+    );
+    const remainingTeamTimeSeconds = {
+      ...snapshotRoomState.remainingTeamTimeSeconds,
+    };
+    if (snapshotRoomState.status === 'IN_PROGRESS' && elapsedSinceSnapshot > 0) {
+      activeStageSides.forEach((side) => {
+        const snapshotTeamRemaining = remainingTeamTimeSeconds[side];
+        if (snapshotTeamRemaining !== undefined) {
+          remainingTeamTimeSeconds[side] = Math.max(
+            0,
+            snapshotTeamRemaining - elapsedSinceSnapshot,
+          );
+        }
+      });
+    }
+    return {
+      ...snapshotRoomState,
+      remainingStageTimeSeconds,
+      remainingTeamTimeSeconds,
+      stageElapsedSeconds:
+        snapshotRoomState.status === 'IN_PROGRESS'
+          ? Math.max(0, stageSeconds - remainingStageTimeSeconds)
+          : 0,
+    };
+  }, [clockNow, snapshotRoomState]);
   const speakers = useMemo(() => getSpeakerOrderItems(roomState), [roomState]);
   const progress = useMemo(() => toDebateProgressState(roomState), [roomState]);
-  const currentSpeaker = getCurrentSpeaker(progress, speakers);
-  const nextSpeaker = getSpeakerByUserId(speakers, progress.nextSpeakerUserId);
+  const currentSpeaker = getCurrentSpeaker(progress, speakers) ?? EMPTY_SPEAKER;
+  const nextSpeaker = getNextSpeaker(progress, speakers);
   const speakerRows = useMemo(() => getSpeakerRows(progress, speakers), [progress, speakers]);
-  const currentUserKey = toSpeakerUserKey(user.id);
-  const isMyTurn = progress.currentSpeakerUserId === currentUserKey;
+  const currentUserKey = toUserKey(numericCurrentUserId);
+  const isMyTurn = !!currentUserKey && progress.currentSpeakerUserIds.includes(currentUserKey);
   const canPass =
-    isMyTurn &&
-    progress.phase === 'speaking' &&
+    roomState.status === 'IN_PROGRESS' &&
+    roomState.currentSpeakerIds.length === 1 &&
+    roomState.currentSpeakerIds[0] === numericCurrentUserId &&
     progress.personalElapsedSeconds >= PASS_ENABLE_DELAY_SECONDS &&
-    !isPassingSpeaker &&
+    !isAdvancing &&
     nextSpeaker !== undefined;
   const completedCount = speakerRows.filter((speaker) => speaker.status === 'completed').length;
-  const stageSide = progress.phase === 'ended' ? 'both' : currentSpeaker.side;
-  const displayTiles =
+  const stageSide =
+    progress.phase === 'ended' || progress.currentSpeakerUserIds.length > 1
+      ? 'both'
+      : currentSpeaker.side;
+  const displayTiles = getUniqueSpeakersByUserId(
     progress.phase === 'ended'
       ? speakers
-      : speakers.filter((speaker) => speaker.userId !== currentSpeaker.userId);
-  const myTeam = getParticipantTeam(roomState, currentUserKey ?? user.id);
-  const activeTeamRemaining = getTeamRemainingSeconds(speakers, progress, myTeam);
-  const activeTeamTotal = getTeamTotalSeconds(speakers, myTeam);
+      : speakers.filter((speaker) => speaker.userId !== currentSpeaker.userId),
+  );
+  const myTeam = getParticipantTeam(roomState, user.id);
+  const activeTeamRemaining =
+    roomState.remainingTeamTimeSeconds?.[myTeam] ??
+    getTeamRemainingSeconds(speakers, progress, myTeam);
+  const activeTeamTotal =
+    roomState.teamTotalTimeSeconds?.[myTeam] ?? getTeamTotalSeconds(speakers, myTeam);
   const teamTimePercent =
     activeTeamTotal > 0
       ? Math.max(0, Math.min(100, (activeTeamRemaining / activeTeamTotal) * 100))
       : 0;
-  const phaseIndex = Math.max(1, Math.ceil((currentSpeaker.order || 1) / 2));
+  const stageOrders = [...new Set(speakers.map((speaker) => speaker.order))];
+  const phaseCount = Math.max(1, stageOrders.length);
+  const currentStageIndex =
+    progress.currentStepOrder === null
+      ? 0
+      : Math.max(0, stageOrders.indexOf(progress.currentStepOrder));
+  const phaseIndex = progress.phase === 'ended' ? phaseCount : currentStageIndex + 1;
+  const renderedStageOrders = stageOrders.length > 0 ? stageOrders : [0];
+  const passButtonLabel =
+    progress.phase === 'preparing'
+      ? '준비시간 (스킵할 수 없어요)'
+      : isAdvancing
+        ? '발언자 전환 중...'
+        : canPass
+          ? '발언권 넘기기'
+          : progress.phase === 'ended'
+            ? '토론이 종료됐어요'
+            : roomState.currentSpeakerIds.length > 1
+              ? '동시 발언 단계는 자동 전환돼요'
+              : !isMyTurn
+                ? '현재 발언자만 넘길 수 있어요'
+                : nextSpeaker === undefined
+                  ? '다음 발언자가 없어요'
+                  : `발언권 넘기기 (${PASS_ENABLE_DELAY_SECONDS}초 후 활성화)`;
+  const localVideoTrack = liveKit.localTracks.find((track) => track.kind === 'video');
+  const remoteVideoTracks = useMemo(
+    () =>
+      new Map(
+        liveKit.remoteTracks
+          .filter((entry) => entry.kind === 'video')
+          .map((entry) => [liveKitIdentityToUserKey(entry.identity), entry.track]),
+      ),
+    [liveKit.remoteTracks],
+  );
+  const currentSpeakerVideoTrack =
+    currentSpeaker.userId === currentUserKey
+      ? localVideoTrack
+      : remoteVideoTracks.get(currentSpeaker.userId);
+  const remoteAudioTracks = liveKit.remoteTracks.filter((entry) => entry.kind === 'audio');
+
+  useEffect(() => {
+    if (liveRoomState?.status !== 'FINISHED') return;
+    navigate(isParticipant && user.role === 'student' ? `/rooms/${roomId}/result` : '/');
+  }, [isParticipant, liveRoomState?.status, navigate, roomId, user.role]);
+
+  const passTurn = async () => {
+    if (!canPass || isAdvancing) return;
+    setIsAdvancing(true);
+    setAdvanceNotice('');
+    try {
+      await createTransitionDelay();
+      applyState(await advanceWaitingRoom(debateRoomId));
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      setAdvanceNotice(
+        code === 'DEBATE_EARLY_ADVANCE_NOT_ALLOWED'
+          ? '아직 발언을 넘길 수 없는 단계입니다.'
+          : code === 'DEBATE_MEDIA_CONTROL_FAILED'
+            ? '미디어 전환에 실패해 현재 상태를 유지했습니다. 잠시 후 다시 시도해 주세요.'
+            : error instanceof Error
+              ? error.message
+              : '발언권을 넘기지 못했습니다.',
+      );
+    } finally {
+      setIsAdvancing(false);
+    }
+  };
 
   const requestTeacherHelp = async () => {
     const debateRoomId = Number(roomId);
@@ -972,34 +929,40 @@ export function DiscussionLivePage() {
     }
   };
 
-  const passSpeakerTurn = async () => {
-    if (!canPass) return;
-
-    setIsPassingSpeaker(true);
-    try {
-      await createTransitionDelay();
-      passToNextSpeaker();
-    } finally {
-      setIsPassingSpeaker(false);
-    }
-  };
-
   return (
     <Page>
       <Main>
         <DebateShell>
           <TopBar>
-            <PhasePill>
-              {MOCK_ROOM_INFO.title} ({MOCK_ROOM_INFO.topic})
-            </PhasePill>
-            <ProgressText>{phaseIndex} / 4 단계</ProgressText>
-            <ProgressText>{roomId ?? 'mock-room'}</ProgressText>
+            <PhasePill>토론방 #{roomId}</PhasePill>
+            <ProgressText>
+              {phaseIndex} / {phaseCount} 단계
+            </ProgressText>
+            <ProgressText>{stateConnected ? '실시간 연결됨' : '실시간 연결 중'}</ProgressText>
+            <ProgressText>
+              {liveKit.status === 'connected' ? '미디어 연결됨' : '미디어 연결 중'}
+            </ProgressText>
             <StepBars aria-hidden="true">
-              {[1, 2, 3, 4].map((step) => (
-                <StepBar key={step} $active={step === phaseIndex} $filled={step < phaseIndex} />
+              {renderedStageOrders.map((stageOrder, index) => (
+                <StepBar
+                  key={stageOrder}
+                  $active={progress.phase !== 'ended' && index + 1 === phaseIndex}
+                  $filled={progress.phase === 'ended' || index + 1 < phaseIndex}
+                />
               ))}
             </StepBars>
           </TopBar>
+
+          {(stateError || liveKit.error || advanceNotice) && (
+            <HelpNotice $error>
+              {stateError || liveKit.error || advanceNotice}
+              {liveKit.status === 'error' && (
+                <Button variant="outline" size="sm" onClick={liveKit.retry}>
+                  미디어 재연결
+                </Button>
+              )}
+            </HelpNotice>
+          )}
 
           <Body>
             <MainColumn>
@@ -1007,7 +970,11 @@ export function DiscussionLivePage() {
                 <SpeakerBadge $side={stageSide}>
                   {isMyTurn ? '내 발언 차례' : `${currentSpeaker.name} 발언 중`}
                 </SpeakerBadge>
-                <MainAvatar src={getAvatarSrc(currentSpeaker.avatarId)} alt="" />
+                {currentSpeakerVideoTrack ? (
+                  <AttachedTrack track={currentSpeakerVideoTrack} />
+                ) : (
+                  <MainAvatar src={getAvatarSrc(currentSpeaker.avatarId)} alt="" />
+                )}
                 <SpeechTimer>
                   {progress.phase === 'preparing' ? '준비 시간 ' : '남은 발언 시간 '}
                   <AccentTime>{formatClock(progress.remainingSeconds)}</AccentTime>
@@ -1019,12 +986,20 @@ export function DiscussionLivePage() {
 
               <ParticipantGrid>
                 {displayTiles.map((speaker) => {
-                  const muted = speaker.userId !== progress.currentSpeakerUserId;
+                  const muted = !progress.currentSpeakerUserIds.includes(speaker.userId);
+                  const videoTrack =
+                    speaker.userId === currentUserKey
+                      ? localVideoTrack
+                      : remoteVideoTracks.get(speaker.userId);
 
                   return (
                     <ParticipantTile key={speaker.id} $muted={muted}>
                       <TileOrder>{speaker.order}</TileOrder>
-                      <TileAvatar src={getAvatarSrc(speaker.avatarId)} alt="" />
+                      {videoTrack ? (
+                        <AttachedTrack track={videoTrack} />
+                      ) : (
+                        <TileAvatar src={getAvatarSrc(speaker.avatarId)} alt="" />
+                      )}
                       <TileName>{speaker.name}</TileName>
                       <TileMedia>카메라 {muted ? '음소거' : '마이크'}</TileMedia>
                     </ParticipantTile>
@@ -1044,7 +1019,7 @@ export function DiscussionLivePage() {
 
               <OrderCard>
                 <OrderTitle>
-                  참여자 {speakerRows.length}명 · 발언 순서대로 · {completedCount}명 완료
+                  발언 순서 {speakerRows.length}개 · {completedCount}개 완료
                 </OrderTitle>
                 <OrderList>
                   {speakerRows.map((speaker) => {
@@ -1082,6 +1057,12 @@ export function DiscussionLivePage() {
             </RightPanel>
           </Body>
 
+          <div aria-hidden="true" style={{ display: 'none' }}>
+            {remoteAudioTracks.map((entry) => (
+              <AttachedTrack key={entry.id} track={entry.track} />
+            ))}
+          </div>
+
           <FooterBar>
             <NextSpeakerChip>
               다음 발언자 ·{' '}
@@ -1090,16 +1071,10 @@ export function DiscussionLivePage() {
             <PassButton
               variant="primary"
               size="lg"
-              disabled={!canPass}
-              onClick={() => void passSpeakerTurn()}
+              disabled={!canPass || isAdvancing}
+              onClick={() => void passTurn()}
             >
-              {progress.phase === 'preparing'
-                ? '준비시간 (스킵할 수 없어요)'
-                : isPassingSpeaker
-                  ? '발언자 전환 중...'
-                  : canPass
-                    ? '발언권 넘기기'
-                    : `발언권 넘기기 (${PASS_ENABLE_DELAY_SECONDS}초 후 활성화)`}
+              {passButtonLabel}
             </PassButton>
           </FooterBar>
         </DebateShell>

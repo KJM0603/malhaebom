@@ -2,7 +2,6 @@ package com.ssafy.MalhaeBom.debate.repository;
 
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomRole;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,5 +18,10 @@ public interface DebateRoomRoleRepository extends JpaRepository<DebateRoomRole, 
   List<DebateRoomRole> findAllByUserIdAndDebateRoomGroupIdOrderByDebateRoomCreatedAtDesc(
       Long userId, Long groupId);
 
-  Optional<DebateRoomRole> findByUserIdAndDebateRoomId(Long userId, Long debateRoomId);
+  List<DebateRoomRole> findAllByUserIdAndDebateRoomIdOrderByIdAsc(
+      Long userId, Long debateRoomId);
+
+  boolean existsByUserIdAndDebateRoomId(Long userId, Long debateRoomId);
+
+  boolean existsByDebateRoomId(Long debateRoomId);
 }

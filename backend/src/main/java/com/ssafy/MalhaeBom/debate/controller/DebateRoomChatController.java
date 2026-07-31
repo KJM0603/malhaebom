@@ -8,6 +8,7 @@ import com.ssafy.MalhaeBom.moderation.service.BannedWordFilter;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
 import java.time.LocalDateTime;
+import java.security.Principal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -29,14 +30,14 @@ public class DebateRoomChatController {
     private final UserRepository userRepository;
 
     @MessageMapping("/debate-rooms/{debateRoomId}/chat")
-    public void chat(@DestinationVariable Long debateRoomId, ChatMessageReq request) {
+    public void chat(
+        @DestinationVariable Long debateRoomId, ChatMessageReq request, Principal principal) {
 
-        if (request.getSenderId() == null) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
-        }
-
-        User sender = userRepository.findById(request.getSenderId())
+        User sender = userRepository.findById(authenticatedUserId(principal))
             .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        if (sender.isWithdrawn()) {
+            throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
+        }
 
         String content = bannedWordFilter.filter(request.getContent());
 
@@ -44,5 +45,16 @@ public class DebateRoomChatController {
             ChatMessageRes.of(sender.getId(), sender.getRealName(), content, LocalDateTime.now());
 
         messagingTemplate.convertAndSend(String.format(CHAT_TOPIC, debateRoomId), message);
+    }
+
+    private Long authenticatedUserId(Principal principal) {
+        try {
+            if (principal == null) {
+                throw new NumberFormatException();
+            }
+            return Long.valueOf(principal.getName());
+        } catch (NumberFormatException exception) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
     }
 }

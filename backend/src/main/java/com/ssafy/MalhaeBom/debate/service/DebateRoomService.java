@@ -15,6 +15,7 @@ import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -40,6 +41,8 @@ public class DebateRoomService {
         User user = getCurrentUser();
 
         validateGroupExistence(request.getGroupId());
+        requireTeacher(user);
+        requireManagedGroup(user.getId(), request.getGroupId());
 
         DebateRoom debateRoom = DebateRoom.create(
             request.getRoomName(),
@@ -77,6 +80,7 @@ public class DebateRoomService {
         requireTeacher(user);
 
         DebateRoom debateRoom = findDebateRoom(debateRoomId);
+        requireManagedGroup(user.getId(), debateRoom.getGroupId());
 
         debateRoom.softDelete();
         debateRoomSessionRepository.deleteById(debateRoomId);
@@ -92,30 +96,39 @@ public class DebateRoomService {
         }
     }
 
+    private void requireManagedGroup(Long userId, Long groupId) {
+        if (!learningGroupRepository.existsByGroupIdAndOwnerUserId(groupId, userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+    }
+
     private DebateRoomSession toSession(
         Long debateRoomId, Long hostUserId, DebateRoomCreateReq request) {
 
         List<DebateRoomSession.Step> steps = request.getSteps().stream()
-            .map(step -> DebateRoomSession.Step.builder()
-                .order(step.getOrder())
-                .side(step.getSide())
-                .label(step.getLabel())
-                .seconds(step.getSeconds())
-                .build())
+            .flatMap(step -> expandedSides(step.getSide())
+                .map(side -> DebateRoomSession.Step.builder()
+                    .order(step.getOrder())
+                    .side(side)
+                    .label(step.getLabel())
+                    .seconds(step.getSeconds())
+                    .build()))
             .toList();
 
         List<DebateRoomSession.RoleAssignment> roleAssignments = request.getSteps().stream()
-            .map(step -> DebateRoomSession.RoleAssignment.builder()
-                .stepOrder(step.getOrder())
-                .side(step.getSide())
-                .roleLabel(step.getLabel())
-                .userId(null)
-                .build())
+            .flatMap(step -> expandedSides(step.getSide())
+                .map(side -> DebateRoomSession.RoleAssignment.builder()
+                    .stepOrder(step.getOrder())
+                    .side(side)
+                    .roleLabel(step.getLabel())
+                    .userId(null)
+                    .build()))
             .toList();
 
         return DebateRoomSession.builder()
             .debateRoomId(debateRoomId)
             .hostUserId(hostUserId)
+            .debateType(request.getDebateType())
             .participantCount(request.getParticipantCount())
             .prepBetweenEnabled(request.getPrepBetweenEnabled())
             .prepBetweenSeconds(request.getPrepBetweenSeconds())
@@ -125,6 +138,13 @@ public class DebateRoomService {
             .steps(steps)
             .roleAssignments(roleAssignments)
             .build();
+    }
+
+    private Stream<String> expandedSides(String side) {
+        if ("both".equals(side)) {
+            return Stream.of(DebateRoomSession.SIDE_PRO, DebateRoomSession.SIDE_CON);
+        }
+        return Stream.of(side);
     }
 
     private DebateRoom findDebateRoom(Long debateRoomId) {

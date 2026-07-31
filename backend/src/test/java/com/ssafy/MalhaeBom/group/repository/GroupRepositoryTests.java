@@ -2,19 +2,24 @@ package com.ssafy.MalhaeBom.group.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ssafy.MalhaeBom.config.TestRedisRepositoryConfig;
 import com.ssafy.MalhaeBom.group.domain.GroupMember;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
+import com.ssafy.MalhaeBom.user.domain.User;
+import com.ssafy.MalhaeBom.user.repository.UserRepository;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @Transactional
+@Import(TestRedisRepositoryConfig.class)
 class GroupRepositoryTests {
 
   private static final Long TEST_TEACHER_ID = 900000001L;
@@ -24,24 +29,16 @@ class GroupRepositoryTests {
 
   @Autowired private GroupMemberRepository groupMemberRepository;
 
-  @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private UserRepository userRepository;
 
   @BeforeEach
   void setUp() {
-    jdbcTemplate.update(
-        "INSERT INTO users (user_id, kakao_id, role, email) VALUES (?, ?, ?, ?) "
-            + "ON CONFLICT (user_id) DO NOTHING",
-        TEST_TEACHER_ID,
-        990000001L,
-        "ROLE_NO_INFO",
-        "jpa-test-teacher@example.com");
-    jdbcTemplate.update(
-        "INSERT INTO users (user_id, kakao_id, role, email) VALUES (?, ?, ?, ?) "
-            + "ON CONFLICT (user_id) DO NOTHING",
-        TEST_STUDENT_ID,
-        990000002L,
-        "ROLE_NO_INFO",
-        "jpa-test-student@example.com");
+    userRepository.saveAllAndFlush(
+        List.of(
+            new User(
+                TEST_TEACHER_ID, 990000001L, "jpa-test-teacher@example.com"),
+            new User(
+                TEST_STUDENT_ID, 990000002L, "jpa-test-student@example.com")));
   }
 
   @Test

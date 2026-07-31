@@ -15,4 +15,6 @@ public interface LearningGroupRepository extends JpaRepository<LearningGroup, Lo
   Optional<LearningGroup> findByInviteCode(String inviteCode);
 
   List<LearningGroup> findAllByOwnerUserIdOrderByGroupIdDesc(Long ownerUserId);
+
+  boolean existsByGroupIdAndOwnerUserId(Long groupId, Long ownerUserId);
 }

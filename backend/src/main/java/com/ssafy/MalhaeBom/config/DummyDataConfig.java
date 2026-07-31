@@ -14,8 +14,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @ConditionalOnProperty(
     name = "app.dummy-auth.seed-data",
-    havingValue = "true",
-    matchIfMissing = true)
+    havingValue = "true")
 public class DummyDataConfig {
 
   @Bean

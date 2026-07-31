@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.ssafy.MalhaeBom.auth.CurrentUserIdentity;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.config.TestRedisRepositoryConfig;
 import com.ssafy.MalhaeBom.onboarding.domain.TeacherInviteCode;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRequest;
 import com.ssafy.MalhaeBom.onboarding.dto.OnboardingRole;
@@ -19,10 +20,12 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @Transactional
+@Import(TestRedisRepositoryConfig.class)
 class OnboardingServiceTests {
 
   private static final long TEST_USER_ID = 980000001L;

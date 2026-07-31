@@ -62,4 +62,11 @@ public interface WaitingRoomApiSpec {
     @ApiResponse(useReturnTypeSchema = true)
     @PostMapping("/api/debate-rooms/{debateRoomId}/start")
     ResponseEntity<WaitingRoomStateRes> start(@PathVariable Long debateRoomId);
+
+    @Operation(
+        summary = "현재 발언자 단계 종료 API",
+        description = "현재 발언자가 다음 단계로 넘깁니다. 동시 발언 단계에서는 제한시간 전환만 허용됩니다.")
+    @ApiResponse(useReturnTypeSchema = true)
+    @PostMapping("/api/debate-rooms/{debateRoomId}/advance")
+    ResponseEntity<WaitingRoomStateRes> advance(@PathVariable Long debateRoomId);
 }

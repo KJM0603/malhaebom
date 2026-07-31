@@ -29,6 +29,13 @@ public class LiveKitTokenService {
    * LiveKit RoomService의 createRoom API를 호출하지 않는다.
    */
   public String createJoinToken(Long debateRoomId, Long userId, ParticipantType participantType) {
+    return createJoinToken(
+        debateRoomId, userId, participantType, participantType == ParticipantType.PARTICIPANT);
+  }
+
+  /** 현재 토론 상태를 반영해 참가자의 송출 권한을 제한한 토큰을 발급한다. */
+  public String createJoinToken(
+      Long debateRoomId, Long userId, ParticipantType participantType, boolean canPublish) {
     validateRequest(debateRoomId, userId, participantType);
     validateProperties();
 
@@ -38,9 +45,9 @@ public class LiveKitTokenService {
     token.addGrants(
         new RoomJoin(true),
         new RoomName(roomName(debateRoomId)),
-        new CanPublish(participantType == ParticipantType.PARTICIPANT),
+        new CanPublish(participantType == ParticipantType.PARTICIPANT && canPublish),
         new CanSubscribe(true),
-        new CanPublishData(participantType == ParticipantType.PARTICIPANT));
+        new CanPublishData(participantType == ParticipantType.PARTICIPANT && canPublish));
 
     return token.toJwt();
   }

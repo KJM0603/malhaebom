@@ -50,4 +50,28 @@ public class DebateTranscript {
       foreignKey = @ForeignKey(name = "fk_debate_transcript_role"))
   private DebateRoomRole debateRoomRole;
 
+  public static DebateTranscript create(
+      Long debateRoomRoleId, LocalDateTime spokenAt, LocalDateTime endedAt) {
+    DebateTranscript transcript = new DebateTranscript();
+    transcript.transcriptContent = "";
+    transcript.spokenAt = spokenAt;
+    transcript.endedAt = endedAt;
+    transcript.createdAt = LocalDateTime.now();
+    transcript.debateRoomRoleId = debateRoomRoleId;
+    return transcript;
+  }
+
+  public void updateTranscriptContent(String content) {
+    this.transcriptContent = content == null ? "" : content;
+  }
+
+  public void updateEndedAt(LocalDateTime endedAt) {
+    this.endedAt = endedAt;
+  }
+
+  public void updateTiming(LocalDateTime spokenAt, LocalDateTime endedAt) {
+    this.spokenAt = spokenAt;
+    this.endedAt = endedAt;
+  }
+
 }
