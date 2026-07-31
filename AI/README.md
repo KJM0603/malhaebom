@@ -25,6 +25,8 @@ Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에 대해�
 
 `IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. `assemble_individual_result`는 기준별 근거를 새로 생성하지 않고 `transcript_id` 기준으로 재배열해 다시보기용 피드백을 만든다. 별도 개인 전체 총평·잘한 점·판단 불가 사유 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 기존 발언 피드백 계약을 사용한다.
 
+`StructuredLlmExecutor`는 평가 모델 호출에 시도별·전체 timeout을 적용하고, JSON·Pydantic 스키마·발언 관계 검증 실패를 최대 시도 횟수 안에서 재시도한다. provider 응답 원문과 전사문은 오류나 로그에 기록하지 않는다. 내부 `process_evaluation_job`은 팀·개인·발언별 결과가 모두 검증된 뒤에만 결과를 완료 상태로 저장하며, 한 단계라도 실패하면 부분 결과 없이 고정 실패 코드만 남긴다. 실제 GMS 평가 client와 evaluation endpoint의 background runner 연결은 provider API 계약 확정 후 추가한다.
+
 컨텍스트 생성 예시는 다음과 같다.
 
 ```json
