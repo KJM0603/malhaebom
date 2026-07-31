@@ -92,6 +92,7 @@ public class DebateRoomSession {
     public void enter(Long userId, String userName) {
         requireWaiting();
         if (findMember(userId) == null) {
+            requireParticipantCapacity();
             members.add(
                 Member.builder()
                     .userId(userId)
@@ -105,6 +106,7 @@ public class DebateRoomSession {
 
     /** 참여자 <-> 관전자 토글. 관전자로 바뀌면 선택한 역할/준비 상태를 모두 해제한다. */
     public void toggleSpectator(Long userId) {
+        validateToggleSpectator(userId);
         Member member = requireMember(userId);
         if (ROLE_PARTICIPANT.equals(member.getRole())) {
             makeSpectator(member);
@@ -113,21 +115,46 @@ public class DebateRoomSession {
         }
     }
 
+    public void validateToggleSpectator(Long userId) {
+        requireWaiting();
+        Member member = requireMember(userId);
+        if (ROLE_SPECTATOR.equals(member.getRole())) {
+            requireParticipantCapacity();
+        }
+    }
+
     /** 관전자로 참여(단방향). 대기방에 없으면 관전자로 입장시키고, 참여자였으면 역할을 해제하고 관전자로 전환한다. */
     public void becomeSpectator(Long userId, String userName) {
+        validateBecomeSpectator(userId);
         Member member = findMember(userId);
         if (member == null) {
-            members.add(
-                Member.builder()
-                    .userId(userId)
-                    .userName(userName)
-                    .role(ROLE_SPECTATOR)
-                    .team(null)
-                    .ready(false)
-                    .build());
+            addSpectator(userId, userName);
             return;
         }
         makeSpectator(member);
+    }
+
+    public void validateBecomeSpectator(Long userId) {
+        Member member = findMember(userId);
+        if (STATUS_WAITING.equals(status)) {
+            return;
+        }
+        if ((STATUS_PREPARING.equals(status) || STATUS_IN_PROGRESS.equals(status))
+            && (member == null || ROLE_SPECTATOR.equals(member.getRole()))) {
+            return;
+        }
+        throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+    }
+
+    private void addSpectator(Long userId, String userName) {
+        members.add(
+            Member.builder()
+                .userId(userId)
+                .userName(userName)
+                .role(ROLE_SPECTATOR)
+                .team(null)
+                .ready(false)
+                .build());
     }
 
     private void makeSpectator(Member member) {
@@ -349,6 +376,7 @@ public class DebateRoomSession {
         List<Member> participants =
             members.stream().filter(m -> ROLE_PARTICIPANT.equals(m.getRole())).toList();
         return !participants.isEmpty()
+            && participants.stream().anyMatch(member -> Objects.equals(hostUserId, member.getUserId()))
             && participants.stream().allMatch(m -> ownsSlot(m.getUserId()));
     }
 
@@ -377,6 +405,15 @@ public class DebateRoomSession {
     private void requireWaiting() {
         if (!STATUS_WAITING.equals(status)) {
             throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+        }
+    }
+
+    private void requireParticipantCapacity() {
+        long participants = members.stream()
+            .filter(member -> ROLE_PARTICIPANT.equals(member.getRole()))
+            .count();
+        if (participants >= participantCount) {
+            throw new BusinessException(ErrorCode.DEBATE_ROOM_FULL);
         }
     }
 

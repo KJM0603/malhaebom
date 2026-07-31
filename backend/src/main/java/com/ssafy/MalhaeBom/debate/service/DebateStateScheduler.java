@@ -11,7 +11,7 @@ public class DebateStateScheduler {
 
     private final DebateStageTransitionService transitionService;
 
-    @Scheduled(fixedDelayString = "${debate.state.scheduler-delay-ms:100}")
+    @Scheduled(fixedDelayString = "${debate.state.scheduler-delay-ms:500}")
     public void advanceExpiredStages() {
         transitionService.advanceExpiredStages();
     }

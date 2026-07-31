@@ -1,16 +1,19 @@
 package com.ssafy.MalhaeBom.debate.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.livekit.LiveKitControlPort;
+import com.ssafy.MalhaeBom.livekit.exception.LiveKitControlException;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -28,8 +31,8 @@ class DebateControlExecutorTests {
     DebateRoomSession previous = session(DebateRoomSession.STATUS_PREPARING);
 
     when(controlPort.apply(any(), anySet()))
-        .thenReturn(Set.of(2L))
-        .thenReturn(Set.of());
+        .thenReturn(new LiveKitControlPort.Result(Set.of(2L), Set.of()))
+        .thenReturn(LiveKitControlPort.Result.success());
 
     assertThat(executor.apply(target, previous)).isTrue();
 
@@ -50,7 +53,8 @@ class DebateControlExecutorTests {
     DebateRoomSession target = session(DebateRoomSession.STATUS_IN_PROGRESS);
     DebateRoomSession previous = session(DebateRoomSession.STATUS_PREPARING);
 
-    when(controlPort.apply(any(), anySet())).thenReturn(Set.of(2L));
+    when(controlPort.apply(any(), anySet()))
+        .thenReturn(new LiveKitControlPort.Result(Set.of(2L), Set.of()));
 
     assertThat(executor.apply(target, previous)).isFalse();
 
@@ -82,11 +86,78 @@ class DebateControlExecutorTests {
                         .build()))
             .build();
 
-    when(controlPort.apply(any(), anySet())).thenReturn(Set.of());
+    when(controlPort.apply(any(), anySet())).thenReturn(LiveKitControlPort.Result.success());
 
     assertThat(executor.apply(target, target)).isTrue();
 
     verify(controlPort).apply(any(), eq(Set.of(1L)));
+  }
+
+  @Test
+  void proceedsAfterThreeAttemptsWhenOnlyAlreadyStartedParticipantsAreDisconnected() {
+    LiveKitControlPort controlPort = Mockito.mock(LiveKitControlPort.class);
+    DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
+    DebateControlExecutor executor = new DebateControlExecutor(controlPort, statePublisher);
+    DebateRoomSession target = session(DebateRoomSession.STATUS_IN_PROGRESS);
+    DebateRoomSession previous = session(DebateRoomSession.STATUS_PREPARING);
+
+    when(controlPort.apply(any(), anySet()))
+        .thenReturn(new LiveKitControlPort.Result(Set.of(), Set.of(2L)));
+
+    assertThat(executor.apply(target, previous)).isTrue();
+
+    verify(controlPort, times(3)).apply(any(), anySet());
+    verify(statePublisher, never())
+        .publish(eq(DebateRoomStateEventType.CONTROL_FAILED), any());
+  }
+
+  @Test
+  void rejectsStartWhenARequiredParticipantIsDisconnected() {
+    LiveKitControlPort controlPort = Mockito.mock(LiveKitControlPort.class);
+    DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
+    DebateControlExecutor executor = new DebateControlExecutor(controlPort, statePublisher);
+    DebateRoomSession target = session(DebateRoomSession.STATUS_PREPARING);
+    DebateRoomSession previous = session(DebateRoomSession.STATUS_WAITING);
+
+    when(controlPort.apply(any(), anySet()))
+        .thenReturn(new LiveKitControlPort.Result(Set.of(), Set.of(2L)));
+
+    assertThat(executor.apply(target, previous)).isFalse();
+
+    verify(statePublisher)
+        .publish(eq(DebateRoomStateEventType.CONTROL_FAILED), any());
+  }
+
+  @Test
+  void reconcilesOnlyTheReconnectedParticipantAndDoesNotIgnoreMissingTracks() {
+    LiveKitControlPort controlPort = Mockito.mock(LiveKitControlPort.class);
+    DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
+    DebateControlExecutor executor = new DebateControlExecutor(controlPort, statePublisher);
+    DebateRoomSession session = session(DebateRoomSession.STATUS_IN_PROGRESS);
+
+    when(controlPort.apply(any(), eq(Set.of(2L))))
+        .thenReturn(new LiveKitControlPort.Result(Set.of(), Set.of(2L)));
+
+    assertThatThrownBy(() -> executor.reconcileParticipantOrThrow(session, 2L))
+        .isInstanceOf(LiveKitControlException.class);
+
+    verify(controlPort, times(3)).apply(any(), eq(Set.of(2L)));
+    verify(statePublisher, never()).publish(any(), any());
+  }
+
+  @Test
+  void enforcesCurrentPolicyOnceWithoutPublishingTransitionEvents() {
+    LiveKitControlPort controlPort = Mockito.mock(LiveKitControlPort.class);
+    DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
+    DebateControlExecutor executor = new DebateControlExecutor(controlPort, statePublisher);
+    DebateRoomSession session = session(DebateRoomSession.STATUS_PREPARING);
+    when(controlPort.apply(any(), anySet()))
+        .thenReturn(new LiveKitControlPort.Result(Set.of(2L), Set.of()));
+
+    executor.enforceCurrentPolicy(session);
+
+    verify(controlPort).apply(session, Set.of(1L, 2L));
+    verify(statePublisher, never()).publish(any(), any());
   }
 
   private DebateRoomSession session(String status) {

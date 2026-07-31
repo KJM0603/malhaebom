@@ -6,7 +6,6 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -28,7 +27,7 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
   @Bean
-  @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "true", matchIfMissing = true)
+  @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "true")
   SecurityFilterChain dummySecurityFilterChain(HttpSecurity http) throws Exception {
     return http.csrf(csrf -> csrf.disable())
         .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
@@ -37,24 +36,22 @@ public class SecurityConfig {
 
   @Bean
   @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "false")
-  SecurityFilterChain jwtSecurityFilterChain(
-      HttpSecurity http,
-      @Value("${app.websocket.public-handshake-enabled:false}")
-          boolean publicWebSocketHandshakeEnabled)
-      throws Exception {
+  SecurityFilterChain jwtSecurityFilterChain(HttpSecurity http) throws Exception {
     return http.csrf(csrf -> csrf.disable())
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             authorize -> {
               authorize
                   .requestMatchers(
-                      "/", "/health", "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+                      "/",
+                      "/health",
+                      "/api-docs/**",
+                      "/swagger-ui/**",
+                      "/swagger-ui.html",
+                      "/ws/**")
                   .permitAll()
                   .requestMatchers(HttpMethod.POST, "/api/auth/kakao/login", "/api/auth/refresh")
                   .permitAll();
-              if (publicWebSocketHandshakeEnabled) {
-                authorize.requestMatchers("/ws/**").permitAll();
-              }
               authorize.anyRequest().authenticated();
             })
         .oauth2ResourceServer(oauth2 -> oauth2.jwt(withDefaults()))
@@ -73,11 +70,22 @@ public class SecurityConfig {
   @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "false")
   JwtEncoder jwtEncoder(AuthProperties properties) {
     return new NimbusJwtEncoder(
-        new ImmutableSecret<>(properties.jwt().secret().getBytes(StandardCharsets.UTF_8)));
+        new ImmutableSecret<>(jwtSecretBytes(properties)));
   }
 
   private SecretKey secretKey(AuthProperties properties) {
-    return new SecretKeySpec(
-        properties.jwt().secret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+    return new SecretKeySpec(jwtSecretBytes(properties), "HmacSHA256");
+  }
+
+  private byte[] jwtSecretBytes(AuthProperties properties) {
+    String secret = properties.jwt().secret();
+    if (secret == null || secret.isBlank()) {
+      throw new IllegalStateException("JWT_SECRET must be configured when dummy auth is disabled.");
+    }
+    byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
+    if (secretBytes.length < 32) {
+      throw new IllegalStateException("JWT_SECRET must be at least 32 bytes.");
+    }
+    return secretBytes;
   }
 }

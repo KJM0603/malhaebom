@@ -766,9 +766,31 @@ export function DiscussionLivePage() {
     const stageSeconds = snapshotRoomState.currentStageOrder
       ? getStageSeconds(snapshotRoomState, snapshotRoomState.currentStageOrder)
       : 0;
+    const snapshotStageRemaining = snapshotRoomState.remainingStageTimeSeconds ?? 0;
+    const elapsedSinceSnapshot = Math.max(0, snapshotStageRemaining - remainingStageTimeSeconds);
+    const activeStageSides = new Set(
+      snapshotRoomState.slots
+        .filter((slot) => slot.stepOrder === snapshotRoomState.currentStageOrder)
+        .map((slot) => slot.side),
+    );
+    const remainingTeamTimeSeconds = {
+      ...snapshotRoomState.remainingTeamTimeSeconds,
+    };
+    if (snapshotRoomState.status === 'IN_PROGRESS' && elapsedSinceSnapshot > 0) {
+      activeStageSides.forEach((side) => {
+        const snapshotTeamRemaining = remainingTeamTimeSeconds[side];
+        if (snapshotTeamRemaining !== undefined) {
+          remainingTeamTimeSeconds[side] = Math.max(
+            0,
+            snapshotTeamRemaining - elapsedSinceSnapshot,
+          );
+        }
+      });
+    }
     return {
       ...snapshotRoomState,
       remainingStageTimeSeconds,
+      remainingTeamTimeSeconds,
       stageElapsedSeconds:
         snapshotRoomState.status === 'IN_PROGRESS'
           ? Math.max(0, stageSeconds - remainingStageTimeSeconds)

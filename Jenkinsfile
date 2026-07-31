@@ -34,6 +34,21 @@ pipeline {
             }
         }
 
+        stage('Test') {
+            parallel {
+                stage('Backend Test') {
+                    steps {
+                        sh 'docker build --target test -f backend/Dockerfile backend'
+                    }
+                }
+                stage('Frontend Lint and Build') {
+                    steps {
+                        sh 'docker build --target test -f frontend/Dockerfile frontend'
+                    }
+                }
+            }
+        }
+
         stage('Build') {
             steps {
                 sh 'docker compose -f ${COMPOSE_FILE} -p ${DEPLOY_ENV} build'

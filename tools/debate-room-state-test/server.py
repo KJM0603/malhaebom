@@ -31,10 +31,16 @@ class TestServerHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):  # noqa: N802 - required by BaseHTTPRequestHandler
-        self.proxy_request()
+        if self.path.startswith("/proxy/"):
+            self.proxy_request()
+            return
+        self.send_error(404)
 
     def do_PATCH(self):  # noqa: N802 - required by BaseHTTPRequestHandler
-        self.proxy_request()
+        if self.path.startswith("/proxy/"):
+            self.proxy_request()
+            return
+        self.send_error(404)
 
     def proxy_request(self):
         backend = urlsplit(BACKEND_URL)

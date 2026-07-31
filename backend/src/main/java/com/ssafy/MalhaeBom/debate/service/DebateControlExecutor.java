@@ -34,39 +34,108 @@ public class DebateControlExecutor {
   }
 
   public boolean apply(DebateRoomSession target, DebateRoomSession previous) {
-    Set<Long> pendingUserIds = controlledUserIds(target);
+    return apply(target, previous, controlledUserIds(target), true, true);
+  }
+
+  public void reconcileParticipantOrThrow(DebateRoomSession session, Long userId) {
+    if (!controlledUserIds(session).contains(userId)) {
+      throw new LiveKitControlException("토론 참가자만 미디어 상태를 동기화할 수 있습니다.");
+    }
+    if (!apply(session, session, Set.of(userId), false, false)) {
+      throw new LiveKitControlException("LiveKit 참가자 미디어 상태 동기화에 실패했습니다.");
+    }
+  }
+
+  /**
+   * 현재 Redis 상태의 미디어 정책을 주기적으로 다시 확인한다.
+   *
+   * <p>클라이언트가 reconcile을 생략하거나 기존 track을 임의로 unmute해도 다음 scheduler tick에서
+   * 서버 정책을 다시 적용한다. 연결 이탈이나 일시 실패는 단계 전환을 막지 않고 다음 tick에서 재시도한다.
+   */
+  public void enforceCurrentPolicy(DebateRoomSession session) {
+    Set<Long> userIds = controlledUserIds(session);
+    if (userIds.isEmpty()) {
+      return;
+    }
+    try {
+      LiveKitControlPort.Result result = controlPort.apply(session, userIds);
+      if (!result.failedUserIds().isEmpty()) {
+        log.warn(
+            "LiveKit 미디어 정책 주기 검증에 실패했습니다. roomId={}, userIds={}",
+            session.getDebateRoomId(),
+            result.failedUserIds());
+      }
+    } catch (RuntimeException exception) {
+      log.warn(
+          "LiveKit 미디어 정책 주기 검증 중 예외가 발생했습니다. roomId={}",
+          session.getDebateRoomId(),
+          exception);
+    }
+  }
+
+  public boolean compensate(DebateRoomSession target, DebateRoomSession previous) {
+    return apply(target, previous, controlledUserIds(target), false, true);
+  }
+
+  private boolean apply(
+      DebateRoomSession target,
+      DebateRoomSession previous,
+      Set<Long> initialUserIds,
+      boolean publishControlEvents,
+      boolean ignoreDisconnectedAfterStart) {
+    Set<Long> pendingUserIds = new LinkedHashSet<>(initialUserIds);
     if (pendingUserIds.isEmpty()) {
       return true;
     }
 
+    LiveKitControlPort.Result lastResult = LiveKitControlPort.Result.success();
     for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      Set<Long> failedUserIds;
       try {
-        failedUserIds = new LinkedHashSet<>(controlPort.apply(target, pendingUserIds));
+        lastResult = controlPort.apply(target, pendingUserIds);
       } catch (RuntimeException exception) {
         log.warn(
             "LiveKit 권한 반영 시도 실패 roomId={}, attempt={}",
             target.getDebateRoomId(),
             attempt,
             exception);
-        failedUserIds = new LinkedHashSet<>(pendingUserIds);
+        lastResult = new LiveKitControlPort.Result(pendingUserIds, Set.of());
       }
 
-      if (failedUserIds.isEmpty()) {
+      if (lastResult.retryUserIds().isEmpty()) {
         return true;
       }
-      pendingUserIds = failedUserIds;
+      pendingUserIds = lastResult.retryUserIds();
 
-      if (attempt < MAX_ATTEMPTS) {
+      if (publishControlEvents && attempt < MAX_ATTEMPTS) {
         statePublisher.publish(
             DebateRoomStateEventType.CONTROL_RETRYING, WaitingRoomStateRes.of(previous));
+      }
+      if (attempt < MAX_ATTEMPTS) {
         sleepBeforeRetry();
       }
     }
 
-    statePublisher.publish(
-        DebateRoomStateEventType.CONTROL_FAILED, WaitingRoomStateRes.of(previous));
+    if (ignoreDisconnectedAfterStart
+        && canIgnoreDisconnectedParticipants(previous, lastResult)) {
+      log.warn(
+          "LiveKit에서 이탈한 참가자를 제외하고 토론 단계를 진행합니다. roomId={}, userIds={}",
+          target.getDebateRoomId(),
+          lastResult.disconnectedUserIds());
+      return true;
+    }
+
+    if (publishControlEvents) {
+      statePublisher.publish(
+          DebateRoomStateEventType.CONTROL_FAILED, WaitingRoomStateRes.of(previous));
+    }
     return false;
+  }
+
+  private boolean canIgnoreDisconnectedParticipants(
+      DebateRoomSession previous, LiveKitControlPort.Result result) {
+    return !DebateRoomSession.STATUS_WAITING.equals(previous.getStatus())
+        && result.failedUserIds().isEmpty()
+        && !result.disconnectedUserIds().isEmpty();
   }
 
   private Set<Long> controlledUserIds(DebateRoomSession session) {

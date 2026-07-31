@@ -49,7 +49,7 @@
 
 현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_key`로 MinIO object를 읽어 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
 
-Backend는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑한다. 실제 화면은 인증된 `POST /api/debate-rooms/{id}/livekit/token`을 사용하고, 참가자는 publish·subscribe, 관전자는 subscribe만 허용된다. `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`과 Frontend의 `/dev/livekit`은 독립 미디어 검증용으로 유지한다.
+Backend는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑한다. 실제 화면은 인증된 `/livekit/token`·`/livekit/activate`·`/livekit/reconcile` 흐름을 사용하고, 현재 Redis 참가자만 연결 후 publish 권한을 얻으며 관전자는 subscribe만 허용된다. `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`과 Frontend의 `/dev/livekit`은 독립 미디어 검증용으로 유지한다.
 
 Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> user -> utterance` 구조와 발언 메타데이터를 먼저 등록한다. STT 전사 성공 시 기존 발언의 `content`와 상태만 갱신하며, 이는 피드백 생성 전 단계의 process-local context다. 실제 평가·피드백 생성 로직과 영속 저장은 아직 구현 범위가 아니다.
 
@@ -79,7 +79,7 @@ AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사�
 ## 미정 또는 추가 논의 필요
 
 - 현재 브랜치의 실험 목표를 공통 제품 아키텍처에 반영할지 여부
-- LiveKit signaling과 미디어 수신은 LiveKit SFU가 담당하고, Backend는 토큰 서명만 담당한다.
+- LiveKit signaling과 미디어 수신은 LiveKit SFU가 담당하고, Backend는 토큰 서명과 토론 상태에 따른 audio/video track mute·unmute를 담당한다.
 - GMS 외부 음성 데이터 보관·동의 정책
 - WebRTC signaling과 외부 네트워크 노출, HTTPS, STUN/TURN 구성
 - FE 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략 (아래 FE 기술 스택 참고)
@@ -183,7 +183,7 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 
 ### LiveKit 및 종료 처리
 
-- LiveKit room 이름은 `malhaebom-debate-{debateRoomId}`, participant identity는 `user-{userId}`다. 참여자는 `WAITING`·`PREPARING`·`IN_PROGRESS` 동안 publish할 수 있고, 관전자는 subscribe만 할 수 있다.
+- LiveKit room 이름은 `malhaebom-debate-{debateRoomId}`, participant identity는 `user-{userId}`다. 실제 join token은 모두 publish 불가로 발급하고, 연결 후 현재 Redis 참가자만 `/livekit/activate` 검증을 거쳐 `WAITING`·`PREPARING`·`IN_PROGRESS` 동안 publish할 수 있다. 관전자는 subscribe만 할 수 있다.
 - 단계 전환마다 현재 `currentSpeakerIds`의 트랙은 unmute하고 나머지 참가자 트랙은 mute한다. 트랙 SID는 Redis registry에 보관하고, 미디어 제어는 참가자별 최대 3회 재시도한다. 최종 실패 시 이전 Redis 상태를 유지하고 `CONTROL_FAILED` 이벤트와 `DEBATE_MEDIA_CONTROL_FAILED`를 사용한다.
 - 마지막 단계가 끝나면 참가자 미디어를 mute하고 성공한 참가자의 track registry를 삭제한 뒤, 마지막 transcript의 실제 종료 시각과 `debate_room.ended_at`을 저장하고 Redis 세션을 `FINISHED`로 저장한다. 이후 `DEBATE_FINISHED` snapshot을 broadcast한다.
 - `docker-compose.yaml`의 LiveKit에 원격 unmute 설정이 추가되었고, API Secret은 Backend 환경변수 경계에 남아 있다.
@@ -192,12 +192,12 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 
 - Redis 상태는 저장되지만 Backend 재시작 후 진행 상태 복구와 다중 Backend 스케줄러 조정은 구현하지 않았다. 현재 스케줄러는 단일 Backend 프로세스 기준이다.
 - 이 브랜치는 AI/STT 호출이나 평가·피드백 생성 자체를 연결하지 않는다. transcript의 내용 전사와 AI 리포트 생성은 기존 AI-001 및 후속 범위다.
-- 운영 WebSocket handshake 인증·구독 권한과 `allowedOriginPatterns("*")` 강화는 운영 전환 전 후속 작업이다. Compose의 공개 handshake 플래그는 로컬 통합 테스트에서만 사용한다.
+- SockJS HTTP handshake는 공개하되 STOMP `CONNECT`에서 JWT 또는 명시적인 개발용 더미 사용자를 인증하고, `SUBSCRIBE`·`SEND`에서 활성 사용자와 토론방 그룹 소속을 검증한다. 허용 origin은 `WEBSOCKET_ALLOWED_ORIGIN_PATTERNS`로 제한한다.
 
 ## S15P11A605-199 구현·검증 갱신 (2026-07-30)
 
 - 대기실과 실제 토론 화면은 인증된 REST snapshot·STOMP 상태 topic을 함께 사용한다. 토론 화면은 서버 `stageEndsAt`, 현재 발언자, 팀별 잔여 시간과 슬롯별 발언시간을 표시한다.
-- 실제 토론 화면은 인증된 LiveKit API로 연결한다. 참여자는 대기실부터 카메라·마이크를 publish하고, 관전자는 원격 track만 subscribe한다. 방 단위 runtime provider가 대기실→토론 화면 이동 중 연결을 유지하며 단계 전환은 서버 mute 상태를 따른다.
+- 실제 토론 화면은 인증된 LiveKit API로 연결한다. 참가자·관전자 토큰은 모두 publish 불가로 시작하고, 참여자는 연결 후 `/livekit/activate` 검증을 거쳐 카메라·마이크를 muted 상태로 publish하며 관전자는 원격 track만 subscribe한다. 방 단위 runtime provider가 대기실→토론 화면 이동 중 연결을 유지하며 단계 전환은 서버 mute 상태를 따른다. 최초 연결·새 track publish·LiveKit 재연결 시 `/livekit/reconcile`을 호출해 새 track에 현재 서버 정책을 다시 적용한다.
 - 단일 현재 발언자의 `/advance`, 동시 발언 조기 전환 거부, 자동 단계 전환, `FINISHED` 결과 이동, 미디어 제어 실패 시 이전 상태 유지와 화면 경고를 구현했다.
 - 마지막 단계 전 준비시간은 `prepFinalEnabled=true`일 때 `prepFinalSeconds`를 사용한다. 마지막 단계 종료 후 준비시간은 없으며 transcript 예정 시각도 같은 규칙으로 계산한다.
 - Windows 호스트와 Docker에서 Backend 121개 테스트가 모두 통과해 test worker `ClassNotFoundException`이 제거됐다. Compose에서 교사·학생 입장부터 종료·DB 저장까지 실제 브라우저 흐름을 검증했고, Frontend lint·build도 통과했다.

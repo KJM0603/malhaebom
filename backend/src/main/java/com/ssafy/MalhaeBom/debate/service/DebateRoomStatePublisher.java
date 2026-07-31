@@ -6,6 +6,8 @@ import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 토론방 상태를 대기실과 토론 진행 중에 공통으로 broadcast한다. */
 @Service
@@ -17,6 +19,21 @@ public class DebateRoomStatePublisher {
     private final SimpMessagingTemplate messagingTemplate;
 
     public void publish(DebateRoomStateEventType type, WaitingRoomStateRes state) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+            && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        publishImmediately(type, state);
+                    }
+                });
+            return;
+        }
+        publishImmediately(type, state);
+    }
+
+    public void publishImmediately(DebateRoomStateEventType type, WaitingRoomStateRes state) {
         DebateRoomStateEvent event = DebateRoomStateEvent.of(type, state);
         messagingTemplate.convertAndSend(topic(state.getDebateRoomId()), event);
     }

@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ConnectionState,
+  createLocalTracks,
   LocalTrack,
   RemoteTrack,
   Room,
   RoomEvent,
+  Track,
   type RemoteParticipant,
 } from 'livekit-client';
-import { requestDebateRoomLiveKitToken } from '../api/livekit';
+import {
+  activateDebateRoomLiveKitParticipant,
+  reconcileDebateRoomLiveKit,
+  requestDebateRoomLiveKitToken,
+} from '../api/livekit';
 
 export interface RemoteTrackEntry {
   id: string;
@@ -47,6 +53,8 @@ export function useDebateRoomLiveKit(
     }
 
     let cancelled = false;
+    let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
+    let mediaActivationPromise: Promise<void> | undefined;
     setStatus('connecting');
     setError('');
 
@@ -81,6 +89,123 @@ export function useDebateRoomLiveKit(
       );
     };
 
+    const refreshRemoteTracks = () => {
+      const nextTracks: RemoteTrackEntry[] = [];
+      room.remoteParticipants.forEach((participant) => {
+        participant.trackPublications.forEach((publication) => {
+          if (!(publication.track instanceof RemoteTrack)) {
+            return;
+          }
+          nextTracks.push({
+            id: `${participant.identity}-${publication.trackSid}`,
+            identity: participant.identity,
+            track: publication.track,
+            muted: publication.isMuted,
+            kind: publication.track.kind,
+            sid: publication.trackSid,
+          });
+        });
+      });
+      setRemoteTracks(nextTracks);
+    };
+
+    const failReconcile = async (reason: unknown) => {
+      await room.disconnect();
+      if (cancelled) return;
+      setStatus('error');
+      setError(
+        reason instanceof Error ? reason.message : '현재 토론의 미디어 상태를 적용하지 못했습니다.',
+      );
+    };
+
+    const scheduleReconcile = () => {
+      if (!canPublish) return;
+      const publishedKinds = new Set(
+        Array.from(room.localParticipant.trackPublications.values())
+          .map((publication) => publication.track?.kind)
+          .filter((kind): kind is Track.Kind => kind !== undefined),
+      );
+      if (!publishedKinds.has(Track.Kind.Audio) || !publishedKinds.has(Track.Kind.Video)) {
+        return;
+      }
+      if (reconcileTimer) {
+        clearTimeout(reconcileTimer);
+      }
+      reconcileTimer = setTimeout(() => {
+        void reconcileDebateRoomLiveKit(debateRoomId).catch(failReconcile);
+      }, 200);
+    };
+
+    const waitForPublishPermission = async () => {
+      const deadline = Date.now() + 2_000;
+      while (!room.localParticipant.permissions?.canPublish) {
+        if (cancelled || room.state === ConnectionState.Disconnected) {
+          throw new Error('LiveKit 연결이 종료되었습니다.');
+        }
+        if (Date.now() >= deadline) {
+          throw new Error('LiveKit 발행 권한을 적용하지 못했습니다.');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+
+    const ensurePublishedMediaTracks = async () => {
+      const publishedKinds = new Set(
+        Array.from(room.localParticipant.trackPublications.values())
+          .map((publication) => publication.track?.kind)
+          .filter((kind): kind is Track.Kind => kind !== undefined),
+      );
+      const needsAudio = !publishedKinds.has(Track.Kind.Audio);
+      const needsVideo = !publishedKinds.has(Track.Kind.Video);
+      if (!needsAudio && !needsVideo) {
+        refreshLocalTracks();
+        return;
+      }
+
+      const tracks = await createLocalTracks({
+        audio: needsAudio,
+        video: needsVideo,
+      });
+      try {
+        if (cancelled || room.state !== ConnectionState.Connected) {
+          throw new Error('LiveKit 연결이 종료되었습니다.');
+        }
+        for (const track of tracks) {
+          await room.localParticipant.publishTrack(track);
+        }
+      } catch (reason) {
+        tracks.forEach((track) => track.stop());
+        throw reason;
+      }
+      refreshLocalTracks();
+    };
+
+    const activateParticipantMedia = () => {
+      if (mediaActivationPromise) {
+        return mediaActivationPromise;
+      }
+      const operation = (async () => {
+        await activateDebateRoomLiveKitParticipant(debateRoomId);
+        await waitForPublishPermission();
+        await ensurePublishedMediaTracks();
+        await reconcileDebateRoomLiveKit(debateRoomId);
+      })();
+      mediaActivationPromise = operation;
+      operation.then(
+        () => {
+          if (mediaActivationPromise === operation) {
+            mediaActivationPromise = undefined;
+          }
+        },
+        () => {
+          if (mediaActivationPromise === operation) {
+            mediaActivationPromise = undefined;
+          }
+        },
+      );
+      return operation;
+    };
+
     const connect = async () => {
       try {
         if (room.state !== ConnectionState.Disconnected) {
@@ -91,14 +216,44 @@ export function useDebateRoomLiveKit(
         const tokenData = await requestDebateRoomLiveKitToken(debateRoomId);
         if (cancelled) return;
 
-        room.on(RoomEvent.Connected, () => setStatus('connected'));
+        room.on(RoomEvent.Connected, () => {
+          if (!canPublish) {
+            setStatus('connected');
+          }
+        });
         room.on(RoomEvent.Disconnected, () => {
           setStatus('disconnected');
           setLocalTracks([]);
           setRemoteTracks([]);
         });
-        room.on(RoomEvent.Reconnecting, () => setStatus('connecting'));
-        room.on(RoomEvent.Reconnected, () => setStatus('connected'));
+        room.on(RoomEvent.Reconnecting, () => {
+          const muteOperations = Array.from(room.localParticipant.trackPublications.values())
+            .map((publication) => publication.track)
+            .filter((track): track is LocalTrack => track instanceof LocalTrack)
+            .map((track) => track.mute());
+          void Promise.all(muteOperations).catch(failReconcile);
+          setStatus('connecting');
+        });
+        room.on(RoomEvent.Reconnected, () => {
+          void (async () => {
+            if (canPublish) {
+              await activateParticipantMedia();
+            }
+            if (cancelled) return;
+            setStatus('connected');
+            refreshLocalTracks();
+            refreshRemoteTracks();
+          })().catch(failReconcile);
+        });
+        room.on(RoomEvent.ParticipantPermissionsChanged, () => {
+          if (
+            canPublish &&
+            room.state === ConnectionState.Connected &&
+            !room.localParticipant.permissions?.canPublish
+          ) {
+            void activateParticipantMedia().catch(failReconcile);
+          }
+        });
         room.on(RoomEvent.ParticipantDisconnected, (participant) => {
           setRemoteTracks((previous) =>
             previous.filter((track) => track.identity !== participant.identity),
@@ -132,23 +287,24 @@ export function useDebateRoomLiveKit(
             ),
           );
         });
-        room.on(RoomEvent.LocalTrackPublished, refreshLocalTracks);
+        room.on(RoomEvent.LocalTrackPublished, () => {
+          refreshLocalTracks();
+          scheduleReconcile();
+        });
         room.on(RoomEvent.LocalTrackUnpublished, refreshLocalTracks);
 
         await room.connect(tokenData.serverUrl, tokenData.token);
-        room.remoteParticipants.forEach((participant) => {
-          participant.trackPublications.forEach((publication) => {
-            if (publication.track instanceof RemoteTrack) {
-              upsertRemoteTrack(publication.track, publication, participant);
-            }
-          });
-        });
+        refreshRemoteTracks();
 
         if (canPublish) {
-          await room.localParticipant.enableCameraAndMicrophone();
-          refreshLocalTracks();
+          await activateParticipantMedia();
+        }
+        if (!cancelled) {
+          setStatus('connected');
         }
       } catch (reason) {
+        if (cancelled) return;
+        await room.disconnect();
         if (cancelled) return;
         setStatus('error');
         setError(reason instanceof Error ? reason.message : 'LiveKit 연결에 실패했습니다.');
@@ -158,6 +314,9 @@ export function useDebateRoomLiveKit(
     void connect();
     return () => {
       cancelled = true;
+      if (reconcileTimer) {
+        clearTimeout(reconcileTimer);
+      }
       room.removeAllListeners();
       void room.disconnect();
       setStatus('disconnected');

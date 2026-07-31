@@ -216,19 +216,21 @@ Content-Type: application/json
 
 ```text
 POST /api/debate-rooms/{debateRoomId}/livekit/token
+POST /api/debate-rooms/{debateRoomId}/livekit/activate
+POST /api/debate-rooms/{debateRoomId}/livekit/reconcile
 http://localhost:5173/rooms/{debateRoomId}/lobby
 http://localhost:5173/rooms/{debateRoomId}/debate
 ```
 
-참여자는 서버가 토론 시작·단계 전환 때 track을 제어할 수 있도록 대기실에서 카메라·마이크를 publish한다. 관전자는 장치 권한을 요청하거나 local track을 publish하지 않고 원격 track만 subscribe한다. 실제 브라우저 테스트에서는 교사·학생 각각에 대해 카메라·마이크 권한을 허용하고, 시작 전에 대기실의 미디어 연결 상태를 확인한다.
+실제 join token은 참가자·관전자 모두 publish 불가로 발급된다. 참여자는 LiveKit 연결 직후 `/livekit/activate`를 호출해 현재 Redis 역할을 다시 검증받고 해당 연결의 publish 권한을 얻은 다음, 카메라·마이크를 muted 상태로 publish한다. 관전자는 activate나 장치 권한 요청 없이 원격 track만 subscribe한다. 참여자 Frontend는 최초 연결·새 track publish·LiveKit 재연결 뒤 `/livekit/reconcile`을 호출해 현재 `WAITING`·`PREPARING`·`IN_PROGRESS` 정책을 새 track에 다시 적용한다. 실제 브라우저 테스트에서는 교사·학생 각각에 대해 카메라·마이크 권한을 허용하고, 시작 전에 대기실의 미디어 연결 상태를 확인한다.
 
-SockJS handshake를 인증 없이 열어야 하는 로컬 OAuth 통합 테스트에서만 다음 값을 사용한다.
+SockJS HTTP handshake는 항상 접근 가능하지만 STOMP `CONNECT` 프레임에서 인증한다. 운영 인증 모드는 `Authorization: Bearer <accessToken>`, 더미 인증 모드는 `X-Dummy-User-Id: <userId>` connect header가 필요하다. 상태·채팅 destination은 활성 사용자이면서 해당 토론방 그룹의 소유자·구성원인 경우에만 구독·전송할 수 있다. 브라우저 origin은 다음처럼 명시적으로 제한한다.
 
 ```text
-PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED=true
+WEBSOCKET_ALLOWED_ORIGIN_PATTERNS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
-기본값은 `false`다. 이 플래그와 wildcard origin 설정은 운영 인증·구독 권한을 대신하지 않으므로 공유·운영 환경에서 활성화하지 않는다.
+dev/prod 배포에서는 `infra/nginx/malhaebom.conf`의 `/ws/`를 Backend로, `/rtc`를 LiveKit signaling으로 프록시한다. 변경한 Nginx 파일은 서버 설정에 반영한 뒤 `nginx -t`와 reload가 필요하다. prod media는 TCP 7881·UDP 7882, dev media는 TCP 7981·UDP 7982를 방화벽에서 허용해야 한다. `LIVEKIT_NODE_IP`는 브라우저가 도달할 수 있는 서버 공인 주소로 설정한다.
 
 ## Backend 실행
 
@@ -238,6 +240,8 @@ Windows:
 backend\gradlew.bat test
 backend\gradlew.bat bootRun
 ```
+
+Backend의 기본 인증 모드는 JWT이며 더미 인증·더미 데이터는 기본 비활성화다. 직접 `bootRun`할 때 JWT 모드를 사용하면 32바이트 이상의 `JWT_SECRET`이 필요하다. 로컬 더미 개발은 `DUMMY_AUTH_ENABLED=true`, `DUMMY_AUTH_SEED_DATA=true`를 명시한다.
 
 Linux/macOS:
 
@@ -265,24 +269,21 @@ Backend:
 backend\gradlew.bat test
 ```
 
-Backend 테스트는 H2를 사용하지 않고 PostgreSQL 개발 DB를 사용한다. 먼저 PostgreSQL을 실행하고 `data/schema.sql`이 적용된 상태인지 확인한다.
+Backend 테스트는 `src/test/resources/application.properties`의 H2 PostgreSQL 호환 모드와 테스트용 Redis Repository mock을 사용하므로 실행 중인 PostgreSQL·Redis가 필요하지 않다.
 
 호스트에서 실행:
 
 ```text
-docker compose up -d postgres
 backend\gradlew.bat test
 ```
 
-Docker 컨테이너에서 실행:
+배포 이미지와 같은 격리 환경에서 실행:
 
 ```text
-docker compose stop backend
-docker compose run --rm --no-deps backend sh ./gradlew test --no-daemon
-docker compose start backend
+docker build --target test -f backend/Dockerfile backend
 ```
 
-Compose의 실행 중인 `bootRun`과 일회성 테스트 컨테이너가 같은 Gradle cache를 사용하면 파일 lock이 충돌할 수 있으므로 Backend를 먼저 중지한다. 한글이 포함된 Windows 경로의 Gradle test worker argfile 인코딩은 `backend/gradle.properties`에서 지정한다.
+H2 테스트는 애플리케이션 로직을 빠르게 검증하는 용도다. PostgreSQL 전용 DDL과 Hibernate schema validation은 별도로 실제 PostgreSQL에 `data/schema.sql`을 적용한 뒤 Compose 기동 smoke test로 확인한다. 한글이 포함된 Windows 경로의 Gradle test worker argfile 인코딩은 로컬 전용 `backend/gradle.properties`에서 지정하며, Linux 배포 이미지에는 복사하지 않는다.
 
 그룹 API는 BE-003 OAuth 연동 전 `X-Dummy-User-Id` 헤더로 사용자를 식별한다. 일반 `/api/**` 요청은 온보딩 완료 후 사용할 수 있다. Swagger UI에서는 `dummyUser` API Key 입력값으로 이 헤더를 자동 전송한다.
 
@@ -406,7 +407,7 @@ docker compose logs -f ai
 
 - AI 실행: Python과 `AI/requirements.txt` 의존성
 - AI 테스트: `AI/requirements-dev.txt` 의존성
-- Backend 테스트: Java 17과 Gradle Wrapper, 실행 중인 PostgreSQL 개발 DB, Maven Central 접근 또는 캐시된 의존성
+- Backend 테스트: Java 17과 Gradle Wrapper, Maven Central 접근 또는 캐시된 의존성. PostgreSQL·Redis 실행은 필요하지 않음
 - FE 실행: Node.js와 `frontend` 디렉터리에서 `npm install`로 받은 의존성
 - Docker 실행: Docker CLI와 실행 가능한 Docker daemon
 - GMS smoke test: GMS key, 외부 네트워크, 비식별 오디오 샘플
@@ -418,7 +419,7 @@ docker compose logs -f ai
 
 ## Docker Compose 개발 환경
 
-저장소 루트에서 다음 명령으로 FE, Backend, AI, PostgreSQL을 함께 실행한다.
+저장소 루트에서 다음 명령으로 FE, Backend, AI, PostgreSQL, Redis, LiveKit을 함께 실행한다.
 
 비전문가용 실행·접속·문제 해결 안내는 [`DOCKER_COMPOSE_GUIDE.md`](../DOCKER_COMPOSE_GUIDE.md)를 참고한다.
 
@@ -502,8 +503,7 @@ GET  /api/onboarding/status
 POST /api/onboarding
 ```
 
-더미 사용자 식별과 데이터 생성을 끄려면 각각 `DUMMY_AUTH_ENABLED=false`,
-`DUMMY_AUTH_SEED_DATA=false`를 설정한다. BE-003 적용 후에는 더미 설정을 사용하지 않는다.
+더미 사용자 식별과 데이터 생성은 기본적으로 비활성화된다. 로컬 개발에서만 각각 `DUMMY_AUTH_ENABLED=true`, `DUMMY_AUTH_SEED_DATA=true`를 명시하며, prod Compose는 두 값을 `false`로 고정한다.
 
 ## 카카오 OAuth 인증
 
@@ -536,7 +536,7 @@ DUMMY_AUTH_SEED_DATA=true
 KAKAO_CLIENT_ID=local-integration-test
 KAKAO_TOKEN_URI=http://host.docker.internal:18081/oauth/token
 KAKAO_USER_INFO_URI=http://host.docker.internal:18081/v2/user/me
-PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED=true
+WEBSOCKET_ALLOWED_ORIGIN_PATTERNS=http://localhost:5173
 ```
 
 stub의 authorization code `teacher`, `student`는 개발 seed 사용자에 대응한다. 이 stub은 로컬 테스트 전용이며 실제 토큰·사용자 정보를 대신하거나 운영 환경에서 사용하지 않는다.

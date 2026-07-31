@@ -47,10 +47,12 @@ class LiveKitControlServiceTests {
     when(trackRegistryService.mergeVisibleTracks(10L, 3L, user3))
         .thenReturn(registry(3L, "audio-3", "video-3"));
 
-    Set<Long> failed = service.apply(session(List.of(1L, 3L), DebateRoomSession.STATUS_IN_PROGRESS),
+    LiveKitControlPort.Result result =
+        service.apply(session(List.of(1L, 3L), DebateRoomSession.STATUS_IN_PROGRESS),
         Set.of(1L, 2L, 3L));
 
-    assertThat(failed).isEmpty();
+    assertThat(result.failedUserIds()).isEmpty();
+    assertThat(result.disconnectedUserIds()).isEmpty();
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", false);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", false);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-2", "audio-2", true);
@@ -66,9 +68,12 @@ class LiveKitControlServiceTests {
     when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
         .thenReturn(registry(1L, "audio-1", null));
 
-    Set<Long> failed = service.apply(session(List.of(1L), DebateRoomSession.STATUS_IN_PROGRESS), Set.of(1L));
+    LiveKitControlPort.Result result =
+        service.apply(
+            session(List.of(1L), DebateRoomSession.STATUS_IN_PROGRESS), Set.of(1L));
 
-    assertThat(failed).containsExactly(1L);
+    assertThat(result.failedUserIds()).containsExactly(1L);
+    assertThat(result.disconnectedUserIds()).isEmpty();
     verify(roomAdminClient, never()).mutePublishedTrack(any(), any(), any(), any(Boolean.class));
   }
 
@@ -79,19 +84,87 @@ class LiveKitControlServiceTests {
     when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
         .thenReturn(registry(1L, "audio-1", "video-1"));
 
-    Set<Long> failed = service.apply(session(List.of(), DebateRoomSession.STATUS_FINISHED), Set.of(1L));
+    LiveKitControlPort.Result result =
+        service.apply(
+            session(List.of(), DebateRoomSession.STATUS_FINISHED), Set.of(1L));
 
-    assertThat(failed).isEmpty();
+    assertThat(result.failedUserIds()).isEmpty();
+    assertThat(result.disconnectedUserIds()).isEmpty();
     verify(trackRegistryService).delete(10L, 1L);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", true);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", true);
   }
 
+  @Test
+  void keepsWaitingRoomParticipantTracksUnmuted() {
+    LivekitModels.ParticipantInfo user1 = participant("user-1");
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of(user1));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, "audio-1", "video-1"));
+
+    LiveKitControlPort.Result result =
+        service.apply(session(List.of(), DebateRoomSession.STATUS_WAITING), Set.of(1L));
+
+    assertThat(result.failedUserIds()).isEmpty();
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", false);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", false);
+  }
+
+  @Test
+  void classifiesMissingParticipantAsDisconnectedAndCleansFinishedRegistry() {
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of());
+
+    LiveKitControlPort.Result result =
+        service.apply(
+            session(List.of(), DebateRoomSession.STATUS_FINISHED), Set.of(1L));
+
+    assertThat(result.failedUserIds()).isEmpty();
+    assertThat(result.disconnectedUserIds()).containsExactly(1L);
+    verify(trackRegistryService).delete(10L, 1L);
+  }
+
+  @Test
+  void enforcesEveryVisibleMediaTrackAndSkipsTracksAlreadyInTheTargetState() {
+    LivekitModels.TrackInfo audio = track("audio-1", LivekitModels.TrackType.AUDIO, false);
+    LivekitModels.TrackInfo video = track("video-1", LivekitModels.TrackType.VIDEO, true);
+    LivekitModels.TrackInfo screen = track("screen-1", LivekitModels.TrackType.VIDEO, false);
+    LivekitModels.ParticipantInfo user1 =
+        participant("user-1", List.of(audio, video, screen));
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of(user1));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, "audio-1", "video-1"));
+
+    LiveKitControlPort.Result result =
+        service.apply(
+            session(List.of(), DebateRoomSession.STATUS_IN_PROGRESS), Set.of(1L));
+
+    assertThat(result.failedUserIds()).isEmpty();
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", true);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "screen-1", true);
+    verify(roomAdminClient, never())
+        .mutePublishedTrack("room-10", "user-1", "video-1", true);
+  }
+
   private LivekitModels.ParticipantInfo participant(String identity) {
+    return participant(identity, List.of());
+  }
+
+  private LivekitModels.ParticipantInfo participant(
+      String identity, List<LivekitModels.TrackInfo> tracks) {
     LivekitModels.ParticipantInfo participant = Mockito.mock(LivekitModels.ParticipantInfo.class);
     when(participant.getIdentity()).thenReturn(identity);
     when(participant.getSid()).thenReturn("sid-" + identity);
+    when(participant.getTracksList()).thenReturn(tracks);
     return participant;
+  }
+
+  private LivekitModels.TrackInfo track(
+      String sid, LivekitModels.TrackType type, boolean muted) {
+    LivekitModels.TrackInfo track = Mockito.mock(LivekitModels.TrackInfo.class);
+    when(track.getSid()).thenReturn(sid);
+    when(track.getType()).thenReturn(type);
+    when(track.getMuted()).thenReturn(muted);
+    return track;
   }
 
   private LiveKitTrackRegistry registry(Long userId, String audioSid, String videoSid) {

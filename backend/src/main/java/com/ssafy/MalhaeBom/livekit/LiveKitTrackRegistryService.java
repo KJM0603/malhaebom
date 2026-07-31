@@ -37,6 +37,11 @@ public class LiveKitTrackRegistryService {
                 ? previous.getVideoTrackSid()
                 : visibleVideoSid,
             System.currentTimeMillis());
+    if (sameParticipant
+        && Objects.equals(previous.getAudioTrackSid(), merged.getAudioTrackSid())
+        && Objects.equals(previous.getVideoTrackSid(), merged.getVideoTrackSid())) {
+      return previous;
+    }
     return repository.save(merged);
   }
 

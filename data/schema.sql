@@ -67,7 +67,7 @@ CREATE TABLE debate_role_definition (
     team_side VARCHAR(10) NOT NULL,
     role_name VARCHAR(50) NOT NULL,
     stage_order INTEGER NOT NULL,
-    speech_seconds INTEGER,
+    speech_seconds INTEGER NOT NULL,
     CONSTRAINT pk_debate_role_definition PRIMARY KEY (debate_role_definition_id)
 );
 

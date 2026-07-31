@@ -325,6 +325,9 @@
 
         state.client = new StompJs.Client({
           webSocketFactory: () => new SockJS(`${current.backendUrl}/ws`),
+          connectHeaders: {
+            'X-Dummy-User-Id': String(current.userId),
+          },
           reconnectDelay: 3000,
           debug: (message) => {
             showStompFrame('DEBUG', message);

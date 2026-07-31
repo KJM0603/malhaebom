@@ -8,7 +8,6 @@ import {
   spectateWaitingRoom,
   startWaitingRoom,
   toggleWaitingRoomSpectator,
-  type WaitingRoomState,
 } from '../api/waitingRoom';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -917,27 +916,6 @@ export function DiscussionLobbyPage() {
     () => new Map(participants.map((participant) => [participant.id, participant])),
     [participants],
   );
-  const applyWaitingState = useCallback(
-    (nextState: WaitingRoomState) => {
-      applyState(nextState);
-      const participant = nextState.participants.find(
-        (item) => String(item.userId) === currentUserId,
-      );
-      const spectator = nextState.spectators.some((item) => String(item.userId) === currentUserId);
-      setLobbyMode(spectator ? 'spectator' : 'participant');
-      setReady(participant?.ready ?? false);
-      setSelectedRoleIds(
-        participant?.team === 'pro' || participant?.team === 'con'
-          ? participant.slotOrders.map((stepOrder) =>
-              roleSlotId(participant.team as TeamSide, stepOrder),
-            )
-          : [],
-      );
-      setReleasedRoleIds([]);
-    },
-    [applyState, currentUserId],
-  );
-
   useEffect(() => {
     if (stateError) {
       setWaitingError(stateError);
@@ -998,7 +976,7 @@ export function DiscussionLobbyPage() {
     setIsWaitingActionPending(true);
     setWaitingError('');
     try {
-      applyWaitingState(await selectWaitingRoomRole(debateRoomId, slot.order, slot.side));
+      applyState(await selectWaitingRoomRole(debateRoomId, slot.order, slot.side));
     } catch (error) {
       setWaitingError(error instanceof Error ? error.message : '역할을 선택하지 못했어요.');
     } finally {
@@ -1010,7 +988,7 @@ export function DiscussionLobbyPage() {
     setIsWaitingActionPending(true);
     setWaitingError('');
     try {
-      applyWaitingState(await resetWaitingRoomRoles(debateRoomId));
+      applyState(await resetWaitingRoomRoles(debateRoomId));
     } catch (error) {
       setWaitingError(error instanceof Error ? error.message : '역할을 초기화하지 못했어요.');
     } finally {
@@ -1030,7 +1008,7 @@ export function DiscussionLobbyPage() {
         lobbyMode === 'participant'
           ? await spectateWaitingRoom(debateRoomId)
           : await toggleWaitingRoomSpectator(debateRoomId);
-      applyWaitingState(nextState);
+      applyState(nextState);
     } catch (error) {
       setWaitingError(error instanceof Error ? error.message : '참여 상태를 바꾸지 못했어요.');
     } finally {
@@ -1070,7 +1048,7 @@ export function DiscussionLobbyPage() {
     setIsWaitingActionPending(true);
     setWaitingError('');
     try {
-      applyWaitingState(await setWaitingRoomReady(debateRoomId, !ready));
+      applyState(await setWaitingRoomReady(debateRoomId, !ready));
     } catch (error) {
       setWaitingError(error instanceof Error ? error.message : '준비 상태를 바꾸지 못했어요.');
     } finally {
@@ -1086,7 +1064,7 @@ export function DiscussionLobbyPage() {
     setIsWaitingActionPending(true);
     setWaitingError('');
     try {
-      applyWaitingState(await startWaitingRoom(debateRoomId));
+      applyState(await startWaitingRoom(debateRoomId));
     } catch (error) {
       setWaitingError(error instanceof Error ? error.message : '토론을 시작하지 못했어요.');
     } finally {
@@ -1425,7 +1403,6 @@ export function DiscussionLobbyPage() {
               </LobbyActionButton>
             )}
           </ActionGroup>
-          {selectedRoleIds.length === 0}
         </FooterInner>
       </FooterBar>
     </Page>

@@ -1,7 +1,10 @@
 package com.ssafy.MalhaeBom.debate.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ssafy.MalhaeBom.common.exception.BusinessException;
+import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -13,6 +16,7 @@ class DebateRoomSessionTests {
         DebateRoomSession session =
             DebateRoomSession.builder()
                 .debateRoomId(10L)
+                .participantCount(2)
                 .status(DebateRoomSession.STATUS_WAITING)
                 .build();
 
@@ -27,6 +31,7 @@ class DebateRoomSessionTests {
         DebateRoomSession session =
             DebateRoomSession.builder()
                 .debateRoomId(10L)
+                .participantCount(2)
                 .status(DebateRoomSession.STATUS_WAITING)
                 .roleAssignments(List.of(
                     DebateRoomSession.RoleAssignment.builder()
@@ -52,10 +57,63 @@ class DebateRoomSessionTests {
     }
 
     @Test
+    void enforcesParticipantCapacityAndFreezesMembershipAfterStart() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+
+        session.enter(1L, "첫 번째 사용자");
+
+        assertThatThrownBy(() -> session.enter(2L, "두 번째 사용자"))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ROOM_FULL));
+
+        session.beginPreparing(1, List.of(1L), 5, 0L);
+
+        assertThatThrownBy(() -> session.toggleSpectator(1L))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    @Test
+    void allowsANewSpectatorDuringDebateButDoesNotConvertAnExistingParticipant() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+        session.enter(1L, "참가자");
+        session.beginPreparing(1, List.of(1L), 5, 0L);
+
+        session.becomeSpectator(2L, "관전자");
+
+        assertThat(session.getMembers())
+            .extracting(
+                DebateRoomSession.Member::getUserId,
+                DebateRoomSession.Member::getRole)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(1L, DebateRoomSession.ROLE_PARTICIPANT),
+                org.assertj.core.groups.Tuple.tuple(2L, DebateRoomSession.ROLE_SPECTATOR));
+        assertThatThrownBy(() -> session.becomeSpectator(1L, "참가자"))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    @Test
     void assignsTheRequestedSideWhenAStageHasTwoSlots() {
         DebateRoomSession session =
             DebateRoomSession.builder()
                 .debateRoomId(10L)
+                .participantCount(1)
                 .status(DebateRoomSession.STATUS_WAITING)
                 .roleAssignments(List.of(
                     DebateRoomSession.RoleAssignment.builder()

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Client, type IMessage, type StompSubscription } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
-import { enterWaitingRoom, fetchWaitingRoomState, type WaitingRoomState } from '../api/waitingRoom';
+import {
+  enterWaitingRoom,
+  fetchWaitingRoomState,
+  spectateWaitingRoom,
+  type WaitingRoomState,
+} from '../api/waitingRoom';
+import { loadAuthTokens } from '../utils/authStorage';
 
 interface DebateRoomStateEvent {
   type?: 'CONTROL_RETRYING' | 'CONTROL_FAILED' | string;
@@ -48,6 +54,10 @@ export function useDebateRoomState(
     let subscription: StompSubscription | undefined;
     const client = new Client({
       webSocketFactory: () => new SockJS('/ws') as unknown as WebSocket,
+      beforeConnect: () => {
+        const tokens = loadAuthTokens();
+        client.connectHeaders = tokens ? { Authorization: `Bearer ${tokens.accessToken}` } : {};
+      },
       reconnectDelay: 1000,
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
@@ -90,7 +100,11 @@ export function useDebateRoomState(
           !nextState.participants.some((item) => String(item.userId) === currentUserId) &&
           !nextState.spectators.some((item) => String(item.userId) === currentUserId)
         ) {
-          nextState = await enterWaitingRoom(debateRoomId);
+          if (nextState.status === 'WAITING') {
+            nextState = await enterWaitingRoom(debateRoomId);
+          } else if (nextState.status === 'PREPARING' || nextState.status === 'IN_PROGRESS') {
+            nextState = await spectateWaitingRoom(debateRoomId);
+          }
         }
         if (!cancelled) {
           applyState(nextState);

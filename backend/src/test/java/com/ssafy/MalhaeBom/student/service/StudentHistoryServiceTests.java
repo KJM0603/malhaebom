@@ -76,11 +76,12 @@ class StudentHistoryServiceTests {
   void studentProfileContainsLatestOverallEvaluationAndRecentDebates() {
     User student = user(20L, UserRole.ROLE_STUDENT);
     DebateRoomRole role = role(30L, 40L, 1L);
+    DebateRoomRole secondRoleInSameRoom = role(31L, 40L, 1L);
     UserAiReport overall = mock(UserAiReport.class);
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
     when(debateRoomRoleRepository.findAllByUserIdOrderByDebateRoomCreatedAtDesc(20L))
-        .thenReturn(List.of(role));
+        .thenReturn(List.of(role, secondRoleInSameRoom));
     when(userAiReportRepository.findFirstByUserIdOrderByCreatedAtDesc(20L))
         .thenReturn(Optional.of(overall));
     when(overall.getId()).thenReturn(50L);
@@ -114,29 +115,41 @@ class StudentHistoryServiceTests {
   void debateDetailContainsTranscriptAiReports() {
     User student = user(20L, UserRole.ROLE_STUDENT);
     DebateRoomRole role = role(30L, 40L, 1L);
+    DebateRoomRole secondRole = role(31L, 40L, 1L);
     DebateTranscript transcript = mock(DebateTranscript.class);
+    DebateTranscript earlierTranscript = mock(DebateTranscript.class);
     TranscriptAiReport report = mock(TranscriptAiReport.class);
     AiReportCriterion criterion = mock(AiReportCriterion.class);
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
-    when(debateRoomRoleRepository.findByUserIdAndDebateRoomId(20L, 40L))
-        .thenReturn(Optional.of(role));
+    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdOrderByIdAsc(20L, 40L))
+        .thenReturn(List.of(role, secondRole));
     when(debateTranscriptRepository.findAllByDebateRoomRoleIdOrderBySpokenAtAsc(30L))
         .thenReturn(List.of(transcript));
+    when(debateTranscriptRepository.findAllByDebateRoomRoleIdOrderBySpokenAtAsc(31L))
+        .thenReturn(List.of(earlierTranscript));
     when(transcript.getId()).thenReturn(60L);
     when(transcript.getTranscriptContent()).thenReturn("합성 발언 기록");
+    when(transcript.getSpokenAt()).thenReturn(LocalDateTime.of(2026, 7, 29, 12, 1));
+    when(earlierTranscript.getId()).thenReturn(61L);
+    when(earlierTranscript.getTranscriptContent()).thenReturn("먼저 한 발언");
+    when(earlierTranscript.getSpokenAt()).thenReturn(LocalDateTime.of(2026, 7, 29, 12, 0));
     when(transcriptAiReportRepository.findAllByTranscriptIdOrderByCreatedAtAsc(60L))
         .thenReturn(List.of(report));
+    when(transcriptAiReportRepository.findAllByTranscriptIdOrderByCreatedAtAsc(61L))
+        .thenReturn(List.of());
     when(report.getId()).thenReturn(70L);
     when(report.getReportCriterion()).thenReturn(criterion);
     when(criterion.getCriterionCode()).thenReturn("P1");
 
     StudentDebateDetailResponse response = service.getMyDebate(40L);
 
-    assertThat(response.transcripts()).hasSize(1);
-    assertThat(response.transcripts().get(0).content()).isEqualTo("합성 발언 기록");
-    assertThat(response.transcripts().get(0).aiReports().get(0).criterionCode()).isEqualTo("P1");
+    assertThat(response.transcripts())
+        .extracting(StudentDebateDetailResponse.TranscriptResponse::content)
+        .containsExactly("먼저 한 발언", "합성 발언 기록");
+    assertThat(response.transcripts().get(1).aiReports().get(0).criterionCode()).isEqualTo("P1");
     verify(transcriptAiReportRepository).findAllByTranscriptIdOrderByCreatedAtAsc(60L);
+    verify(transcriptAiReportRepository).findAllByTranscriptIdOrderByCreatedAtAsc(61L);
   }
 
   private User user(Long id, UserRole role) {
@@ -151,17 +164,17 @@ class StudentHistoryServiceTests {
     DebateRoleDefinition definition = mock(DebateRoleDefinition.class);
     LearningGroup group = mock(LearningGroup.class);
     lenient().when(role.getId()).thenReturn(roleId);
-    when(role.getDebateRoomId()).thenReturn(roomId);
-    when(role.getDebateRoom()).thenReturn(room);
-    when(role.getDebateRoleDefinition()).thenReturn(definition);
+    lenient().when(role.getDebateRoomId()).thenReturn(roomId);
+    lenient().when(role.getDebateRoom()).thenReturn(room);
+    lenient().when(role.getDebateRoleDefinition()).thenReturn(definition);
     lenient().when(room.getGroupId()).thenReturn(groupId);
     lenient().when(room.getGroup()).thenReturn(group);
     lenient().when(group.getGroupName()).thenReturn("우리 반");
-    when(room.getRoomName()).thenReturn("토론방");
-    when(room.getDebateTopic()).thenReturn("토론 주제");
-    when(room.getDebateType()).thenReturn("CEDA");
-    when(definition.getTeamSide()).thenReturn("찬성");
-    when(definition.getRoleName()).thenReturn("입론");
+    lenient().when(room.getRoomName()).thenReturn("토론방");
+    lenient().when(room.getDebateTopic()).thenReturn("토론 주제");
+    lenient().when(room.getDebateType()).thenReturn("CEDA");
+    lenient().when(definition.getTeamSide()).thenReturn("찬성");
+    lenient().when(definition.getRoleName()).thenReturn("입론");
     return role;
   }
 }

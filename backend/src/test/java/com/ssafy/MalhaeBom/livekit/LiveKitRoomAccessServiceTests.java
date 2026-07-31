@@ -11,8 +11,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
-import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
-import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
+import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -21,16 +20,16 @@ import org.mockito.Mockito;
 class LiveKitRoomAccessServiceTests {
 
   @Test
-  void derivesParticipantPermissionFromRedisState() {
+  void issuesNonPublishingBootstrapTokenForParticipant() {
     CurrentUserIdProvider currentUser = Mockito.mock(CurrentUserIdProvider.class);
     DebateRoomRepository roomRepository = Mockito.mock(DebateRoomRepository.class);
     DebateRoomSessionRepository sessionRepository = Mockito.mock(DebateRoomSessionRepository.class);
-    GroupMemberRepository groupMembers = Mockito.mock(GroupMemberRepository.class);
+    DebateRoomAccessService roomAccess = Mockito.mock(DebateRoomAccessService.class);
     LiveKitTokenService tokenService = Mockito.mock(LiveKitTokenService.class);
     LiveKitProperties properties = new LiveKitProperties("key", "secret", 3600, "ws://localhost:7880");
     LiveKitRoomAccessService service =
         new LiveKitRoomAccessService(
-            currentUser, roomRepository, sessionRepository, groupMembers, tokenService, properties);
+            currentUser, roomRepository, sessionRepository, roomAccess, tokenService, properties);
 
     DebateRoom room = DebateRoom.builder().id(10L).groupId(3L).build();
     DebateRoomSession session = DebateRoomSession.builder()
@@ -47,13 +46,14 @@ class LiveKitRoomAccessServiceTests {
     when(currentUser.currentUserId()).thenReturn(2L);
     when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
     when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
-    when(tokenService.createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, true))
+    when(roomAccess.canAccess(10L, 2L)).thenReturn(true);
+    when(tokenService.createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, false))
         .thenReturn("participant-token");
     when(tokenService.roomName(10L)).thenReturn("malhaebom-debate-10");
     when(tokenService.identity(2L)).thenReturn("user-2");
 
     assertThat(service.issueToken(10L).token()).isEqualTo("participant-token");
-    verify(tokenService).createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, true);
+    verify(tokenService).createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, false);
   }
 
   @Test
@@ -61,12 +61,12 @@ class LiveKitRoomAccessServiceTests {
     CurrentUserIdProvider currentUser = Mockito.mock(CurrentUserIdProvider.class);
     DebateRoomRepository roomRepository = Mockito.mock(DebateRoomRepository.class);
     DebateRoomSessionRepository sessionRepository = Mockito.mock(DebateRoomSessionRepository.class);
-    GroupMemberRepository groupMembers = Mockito.mock(GroupMemberRepository.class);
+    DebateRoomAccessService roomAccess = Mockito.mock(DebateRoomAccessService.class);
     LiveKitTokenService tokenService = Mockito.mock(LiveKitTokenService.class);
     LiveKitProperties properties = new LiveKitProperties("key", "secret", 3600, "ws://localhost:7880");
     LiveKitRoomAccessService service =
         new LiveKitRoomAccessService(
-            currentUser, roomRepository, sessionRepository, groupMembers, tokenService, properties);
+            currentUser, roomRepository, sessionRepository, roomAccess, tokenService, properties);
 
     DebateRoom room = DebateRoom.builder().id(10L).groupId(3L).build();
     DebateRoomSession session = DebateRoomSession.builder()
@@ -77,7 +77,7 @@ class LiveKitRoomAccessServiceTests {
     when(currentUser.currentUserId()).thenReturn(7L);
     when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
     when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
-    when(groupMembers.existsById(new GroupMemberId(7L, 3L))).thenReturn(true);
+    when(roomAccess.canAccess(10L, 7L)).thenReturn(true);
     when(tokenService.createJoinToken(10L, 7L, ParticipantType.SPECTATOR, false))
         .thenReturn("spectator-token");
     when(tokenService.roomName(10L)).thenReturn("malhaebom-debate-10");
@@ -87,18 +87,18 @@ class LiveKitRoomAccessServiceTests {
   }
 
   @Test
-  void keepsParticipantPublishPermissionDuringPreparationBeforeTheirTurn() {
+  void keepsParticipantBootstrapTokenNonPublishingDuringPreparation() {
     CurrentUserIdProvider currentUser = Mockito.mock(CurrentUserIdProvider.class);
     DebateRoomRepository roomRepository = Mockito.mock(DebateRoomRepository.class);
     DebateRoomSessionRepository sessionRepository = Mockito.mock(DebateRoomSessionRepository.class);
-    GroupMemberRepository groupMembers = Mockito.mock(GroupMemberRepository.class);
+    DebateRoomAccessService roomAccess = Mockito.mock(DebateRoomAccessService.class);
     LiveKitTokenService tokenService = Mockito.mock(LiveKitTokenService.class);
     LiveKitRoomAccessService service =
         new LiveKitRoomAccessService(
             currentUser,
             roomRepository,
             sessionRepository,
-            groupMembers,
+            roomAccess,
             tokenService,
             new LiveKitProperties("key", "secret", 3600, "ws://localhost:7880"));
 
@@ -118,13 +118,14 @@ class LiveKitRoomAccessServiceTests {
     when(currentUser.currentUserId()).thenReturn(2L);
     when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
     when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
-    when(tokenService.createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, true))
+    when(roomAccess.canAccess(10L, 2L)).thenReturn(true);
+    when(tokenService.createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, false))
         .thenReturn("participant-token");
     when(tokenService.roomName(10L)).thenReturn("malhaebom-debate-10");
     when(tokenService.identity(2L)).thenReturn("user-2");
 
     assertThat(service.issueToken(10L).token()).isEqualTo("participant-token");
-    verify(tokenService).createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, true);
+    verify(tokenService).createJoinToken(10L, 2L, ParticipantType.PARTICIPANT, false);
   }
 
   @Test
@@ -132,14 +133,14 @@ class LiveKitRoomAccessServiceTests {
     CurrentUserIdProvider currentUser = Mockito.mock(CurrentUserIdProvider.class);
     DebateRoomRepository roomRepository = Mockito.mock(DebateRoomRepository.class);
     DebateRoomSessionRepository sessionRepository = Mockito.mock(DebateRoomSessionRepository.class);
-    GroupMemberRepository groupMembers = Mockito.mock(GroupMemberRepository.class);
+    DebateRoomAccessService roomAccess = Mockito.mock(DebateRoomAccessService.class);
     LiveKitTokenService tokenService = Mockito.mock(LiveKitTokenService.class);
     LiveKitRoomAccessService service =
         new LiveKitRoomAccessService(
             currentUser,
             roomRepository,
             sessionRepository,
-            groupMembers,
+            roomAccess,
             tokenService,
             new LiveKitProperties("key", "secret", 3600));
 
@@ -148,10 +149,10 @@ class LiveKitRoomAccessServiceTests {
         .thenReturn(Optional.of(DebateRoom.builder().id(10L).groupId(3L).build()));
     when(sessionRepository.findById(10L))
         .thenReturn(Optional.of(DebateRoomSession.builder().debateRoomId(10L).build()));
-    when(groupMembers.existsById(new GroupMemberId(7L, 3L))).thenReturn(false);
+    when(roomAccess.canAccess(10L, 7L)).thenReturn(false);
 
     assertThatThrownBy(() -> service.issueToken(10L))
         .isInstanceOf(BusinessException.class)
-        .hasMessageContaining("대기방에 입장하지 않았습니다");
+        .hasMessageContaining("접근 권한이 없습니다");
   }
 }

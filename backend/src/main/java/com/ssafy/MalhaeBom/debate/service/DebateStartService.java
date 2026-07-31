@@ -26,11 +26,14 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class DebateStartService {
 
     private static final int INITIAL_PREPARATION_SECONDS = 5;
@@ -45,12 +48,22 @@ public class DebateStartService {
     private final DebateStateMachine debateStateMachine;
     private final DebateRoomStatePublisher statePublisher;
     private final DebateControlExecutor controlExecutor;
+    private final DebateRoomLockRegistry roomLockRegistry;
+    private final DebateRoomAccessService roomAccessService;
+    private final PlatformTransactionManager transactionManager;
 
-    @Transactional
     public WaitingRoomStateRes start(Long debateRoomId) {
+        return roomLockRegistry.withLock(debateRoomId, () -> startLocked(debateRoomId));
+    }
+
+    private WaitingRoomStateRes startLocked(Long debateRoomId) {
         User currentUser = getCurrentUser();
         DebateRoom room = findRoom(debateRoomId);
         DebateRoomSession session = findSession(debateRoomId);
+        if (!roomAccessService.canAccess(debateRoomId, currentUser.getId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        DebateRoomSession previous = sessionBeforeStart(session);
 
         session.start(currentUser.getId());
         String debateType = session.getDebateType() == null
@@ -74,34 +87,6 @@ public class DebateStartService {
         LocalDateTime transcriptBaseTime = LocalDateTime.now();
         Map<Integer, LocalDateTime> stageStartTimes = stageStartTimes(steps, transcriptBaseTime, session);
 
-        for (DebateRoomSession.RoleAssignment assignment : session.getRoleAssignments()) {
-            DebateRoomSession.Step step = firstStepByOrder.get(assignment.getStepOrder());
-            if (step == null) {
-                throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND);
-            }
-
-            DebateRoleDefinition definition = debateRoleDefinitionRepository.save(
-                DebateRoleDefinition.create(
-                    debateType,
-                    assignment.getSide(),
-                    assignment.getRoleLabel(),
-                    assignment.getStepOrder(),
-                    Math.toIntExact(step.getSeconds())));
-
-            DebateRoomRole roomRole = debateRoomRoleRepository.save(
-                DebateRoomRole.create(
-                    debateRoomId,
-                    assignment.getUserId(),
-                    definition.getId()));
-
-            if (assignment.getUserId() != null) {
-                LocalDateTime spokenAt = stageStartTimes.get(assignment.getStepOrder());
-                LocalDateTime endedAt = spokenAt.plusSeconds(stageSeconds(steps, assignment.getStepOrder()));
-                debateTranscriptRepository.save(
-                    DebateTranscript.create(roomRole.getId(), spokenAt, endedAt));
-            }
-        }
-
         int firstStageOrder = steps.get(0).getOrder();
         session.beginPreparing(
             firstStageOrder,
@@ -109,16 +94,85 @@ public class DebateStartService {
             INITIAL_PREPARATION_SECONDS,
             now.toEpochMilli());
         try {
-            controlExecutor.applyOrThrow(session, sessionBeforeStart(session));
+            controlExecutor.applyOrThrow(session, previous);
+            new TransactionTemplate(transactionManager)
+                .executeWithoutResult(
+                    transactionStatus ->
+                        createStartRecords(
+                            debateRoomId,
+                            debateType,
+                            session,
+                            steps,
+                            firstStepByOrder,
+                            stageStartTimes));
+            session.advanceStateVersion();
+            persistSession(session);
         } catch (LiveKitControlException exception) {
+            compensateMedia(previous, session);
             throw new BusinessException(ErrorCode.DEBATE_MEDIA_CONTROL_FAILED);
+        } catch (RuntimeException exception) {
+            compensateMedia(previous, session);
+            throw exception;
         }
-        session.advanceStateVersion();
-        persistSession(session);
 
         WaitingRoomStateRes state = WaitingRoomStateRes.of(session);
         statePublisher.publish(DebateRoomStateEventType.DEBATE_PREPARING, state);
         return state;
+    }
+
+    private void createStartRecords(
+        Long debateRoomId,
+        String debateType,
+        DebateRoomSession session,
+        List<DebateRoomSession.Step> steps,
+        Map<Integer, DebateRoomSession.Step> firstStepByOrder,
+        Map<Integer, LocalDateTime> stageStartTimes) {
+        if (debateRoomRoleRepository.existsByDebateRoomId(debateRoomId)) {
+            return;
+        }
+        for (DebateRoomSession.RoleAssignment assignment : session.getRoleAssignments()) {
+            DebateRoomSession.Step step = firstStepByOrder.get(assignment.getStepOrder());
+            if (step == null) {
+                throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND);
+            }
+
+            DebateRoleDefinition definition =
+                debateRoleDefinitionRepository.save(
+                    DebateRoleDefinition.create(
+                        debateType,
+                        assignment.getSide(),
+                        assignment.getRoleLabel(),
+                        assignment.getStepOrder(),
+                        Math.toIntExact(step.getSeconds())));
+
+            DebateRoomRole roomRole =
+                debateRoomRoleRepository.save(
+                    DebateRoomRole.create(
+                        debateRoomId, assignment.getUserId(), definition.getId()));
+
+            if (assignment.getUserId() != null) {
+                LocalDateTime spokenAt = stageStartTimes.get(assignment.getStepOrder());
+                LocalDateTime endedAt =
+                    spokenAt.plusSeconds(stageSeconds(steps, assignment.getStepOrder()));
+                debateTranscriptRepository.save(
+                    DebateTranscript.create(roomRole.getId(), spokenAt, endedAt));
+            }
+        }
+    }
+
+    private void compensateMedia(DebateRoomSession previous, DebateRoomSession attempted) {
+        try {
+            if (!controlExecutor.compensate(previous, attempted)) {
+                log.error(
+                    "토론 시작 실패 후 LiveKit 상태 원복에 실패했습니다. roomId={}",
+                    previous.getDebateRoomId());
+            }
+        } catch (RuntimeException compensationFailure) {
+            log.error(
+                "토론 시작 실패 후 LiveKit 상태 원복 중 예외가 발생했습니다. roomId={}",
+                previous.getDebateRoomId(),
+                compensationFailure);
+        }
     }
 
     static Map<Integer, LocalDateTime> stageStartTimes(
@@ -165,7 +219,6 @@ public class DebateStartService {
     }
 
     private void persistSession(DebateRoomSession session) {
-        debateRoomSessionRepository.deleteById(session.getDebateRoomId());
         debateRoomSessionRepository.save(session);
     }
 

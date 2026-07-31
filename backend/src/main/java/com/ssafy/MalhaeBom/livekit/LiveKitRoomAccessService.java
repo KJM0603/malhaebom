@@ -7,8 +7,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
-import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
-import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
+import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import com.ssafy.MalhaeBom.livekit.dto.LiveKitTokenResponse;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +21,7 @@ public class LiveKitRoomAccessService {
   private final CurrentUserIdProvider currentUserIdProvider;
   private final DebateRoomRepository debateRoomRepository;
   private final DebateRoomSessionRepository sessionRepository;
-  private final GroupMemberRepository groupMemberRepository;
+  private final DebateRoomAccessService debateRoomAccessService;
   private final LiveKitTokenService tokenService;
   private final LiveKitProperties properties;
 
@@ -32,9 +31,11 @@ public class LiveKitRoomAccessService {
     DebateRoomSession session = sessionRepository.findById(debateRoomId)
         .orElseThrow(() -> new BusinessException(ErrorCode.DEBATE_ROOM_SESSION_NOT_FOUND));
     Long userId = currentUserIdProvider.currentUserId();
-    ParticipantType participantType = resolveParticipantType(room, session, userId);
-    boolean canPublish = canPublish(session, participantType);
-    String token = tokenService.createJoinToken(debateRoomId, userId, participantType, canPublish);
+    if (!debateRoomAccessService.canAccess(debateRoomId, userId)) {
+      throw new BusinessException(ErrorCode.FORBIDDEN);
+    }
+    ParticipantType participantType = resolveParticipantType(session, userId);
+    String token = tokenService.createJoinToken(debateRoomId, userId, participantType, false);
 
     return new LiveKitTokenResponse(
         properties.serverUrl(),
@@ -44,8 +45,7 @@ public class LiveKitRoomAccessService {
         properties.tokenTtlSeconds());
   }
 
-  private ParticipantType resolveParticipantType(
-      DebateRoom room, DebateRoomSession session, Long userId) {
+  private ParticipantType resolveParticipantType(DebateRoomSession session, Long userId) {
     Optional<DebateRoomSession.Member> member = session.getMembers().stream()
         .filter(candidate -> userId.equals(candidate.getUserId()))
         .findFirst();
@@ -55,17 +55,7 @@ public class LiveKitRoomAccessService {
           : ParticipantType.SPECTATOR;
     }
 
-    boolean groupMember = groupMemberRepository.existsById(new GroupMemberId(userId, room.getGroupId()));
-    if (!groupMember) {
-      throw new BusinessException(ErrorCode.DEBATE_NOT_IN_ROOM);
-    }
     return ParticipantType.SPECTATOR;
   }
 
-  private boolean canPublish(DebateRoomSession session, ParticipantType participantType) {
-    return participantType == ParticipantType.PARTICIPANT
-        && (DebateRoomSession.STATUS_WAITING.equals(session.getStatus())
-            || DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
-            || DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus()));
-  }
 }

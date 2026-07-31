@@ -1,6 +1,8 @@
 package com.ssafy.MalhaeBom.livekit;
 
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -21,21 +23,25 @@ public class LiveKitControlService implements LiveKitControlPort {
   private final LiveKitTrackRegistryService trackRegistryService;
 
   @Override
-  public Set<Long> apply(DebateRoomSession session, Set<Long> userIds) {
+  public Result apply(DebateRoomSession session, Set<Long> userIds) {
     if (userIds.isEmpty()) {
-      return Set.of();
+      return Result.success();
     }
 
     String roomName = tokenService.roomName(session.getDebateRoomId());
     Map<String, LivekitModels.ParticipantInfo> connectedParticipants =
         connectedParticipants(roomAdminClient.listParticipants(roomName));
     Set<Long> failedUserIds = new HashSet<>();
+    Set<Long> disconnectedUserIds = new HashSet<>();
 
     for (Long userId : userIds) {
       String identity = tokenService.identity(userId);
       LivekitModels.ParticipantInfo participant = connectedParticipants.get(identity);
       if (participant == null) {
-        failedUserIds.add(userId);
+        disconnectedUserIds.add(userId);
+        if (DebateRoomSession.STATUS_FINISHED.equals(session.getStatus())) {
+          trackRegistryService.delete(session.getDebateRoomId(), userId);
+        }
         continue;
       }
 
@@ -48,20 +54,15 @@ public class LiveKitControlService implements LiveKitControlPort {
 
       boolean shouldUnmute = shouldUnmute(session, userId);
       boolean success =
-          mutePublishedTrack(
-              roomName, identity, registry.getAudioTrackSid(), !shouldUnmute);
-      success &=
-          mutePublishedTrack(
-              roomName, identity, registry.getVideoTrackSid(), !shouldUnmute);
+          applyTrackPolicy(roomName, identity, participant, registry, !shouldUnmute);
       if (!success) {
         failedUserIds.add(userId);
+      } else if (DebateRoomSession.STATUS_FINISHED.equals(session.getStatus())) {
+        trackRegistryService.delete(session.getDebateRoomId(), userId);
       }
     }
 
-    if (failedUserIds.isEmpty() && DebateRoomSession.STATUS_FINISHED.equals(session.getStatus())) {
-      userIds.forEach(userId -> trackRegistryService.delete(session.getDebateRoomId(), userId));
-    }
-    return failedUserIds;
+    return new Result(failedUserIds, disconnectedUserIds);
   }
 
   private Map<String, LivekitModels.ParticipantInfo> connectedParticipants(
@@ -79,8 +80,48 @@ public class LiveKitControlService implements LiveKitControlPort {
     return roomAdminClient.mutePublishedTrack(roomName, identity, trackSid, muted);
   }
 
+  private boolean applyTrackPolicy(
+      String roomName,
+      String identity,
+      LivekitModels.ParticipantInfo participant,
+      LiveKitTrackRegistry registry,
+      boolean muted) {
+    Map<String, LivekitModels.TrackInfo> visibleMediaTracks = new LinkedHashMap<>();
+    participant.getTracksList().stream()
+        .filter(this::isAudioOrVideo)
+        .filter(track -> hasText(track.getSid()))
+        .forEach(track -> visibleMediaTracks.put(track.getSid(), track));
+
+    Set<String> trackSids = new LinkedHashSet<>(visibleMediaTracks.keySet());
+    trackSids.add(registry.getAudioTrackSid());
+    trackSids.add(registry.getVideoTrackSid());
+
+    boolean success = true;
+    for (String trackSid : trackSids) {
+      if (!hasText(trackSid)) {
+        continue;
+      }
+      LivekitModels.TrackInfo visibleTrack = visibleMediaTracks.get(trackSid);
+      if (visibleTrack != null && visibleTrack.getMuted() == muted) {
+        continue;
+      }
+      success &= mutePublishedTrack(roomName, identity, trackSid, muted);
+    }
+    return success;
+  }
+
+  private boolean isAudioOrVideo(LivekitModels.TrackInfo track) {
+    return track.getType() == LivekitModels.TrackType.AUDIO
+        || track.getType() == LivekitModels.TrackType.VIDEO;
+  }
+
+  private boolean hasText(String value) {
+    return value != null && !value.isBlank();
+  }
+
   private boolean shouldUnmute(DebateRoomSession session, Long userId) {
-    return DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())
-        && session.getCurrentSpeakerIds().contains(userId);
+    return DebateRoomSession.STATUS_WAITING.equals(session.getStatus())
+        || (DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())
+            && session.getCurrentSpeakerIds().contains(userId));
   }
 }

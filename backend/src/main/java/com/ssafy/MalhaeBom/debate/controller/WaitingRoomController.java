@@ -81,11 +81,7 @@ public class WaitingRoomController implements WaitingRoomApiSpec {
     }
 
     private WaitingRoomStateRes publish(WaitingRoomStateRes state) {
-        DebateRoomStateEventType type =
-            "IN_PROGRESS".equals(state.getStatus())
-                ? DebateRoomStateEventType.DEBATE_STARTED
-                : DebateRoomStateEventType.WAITING_ROOM_UPDATED;
-        statePublisher.publish(type, state);
+        statePublisher.publish(DebateRoomStateEventType.WAITING_ROOM_UPDATED, state);
         return state;
     }
 }

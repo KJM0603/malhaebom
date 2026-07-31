@@ -41,6 +41,8 @@ public class DebateRoomService {
         User user = getCurrentUser();
 
         validateGroupExistence(request.getGroupId());
+        requireTeacher(user);
+        requireManagedGroup(user.getId(), request.getGroupId());
 
         DebateRoom debateRoom = DebateRoom.create(
             request.getRoomName(),
@@ -78,6 +80,7 @@ public class DebateRoomService {
         requireTeacher(user);
 
         DebateRoom debateRoom = findDebateRoom(debateRoomId);
+        requireManagedGroup(user.getId(), debateRoom.getGroupId());
 
         debateRoom.softDelete();
         debateRoomSessionRepository.deleteById(debateRoomId);
@@ -89,6 +92,12 @@ public class DebateRoomService {
 
         if (user.getRole() != UserRole.ROLE_TEACHER) {
 
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    private void requireManagedGroup(Long userId, Long groupId) {
+        if (!learningGroupRepository.existsByGroupIdAndOwnerUserId(groupId, userId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
     }

@@ -2,6 +2,8 @@ package com.ssafy.MalhaeBom.livekit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -30,6 +32,7 @@ class LiveKitTrackRegistryServiceTests {
     assertThat(merged.getAudioTrackSid()).isEqualTo("audio-1");
     assertThat(merged.getVideoTrackSid()).isEqualTo("video-1");
     assertThat(merged.hasRequiredMediaTracks()).isTrue();
+    verify(repository, never()).save(any());
   }
 
   @Test

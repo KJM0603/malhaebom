@@ -17,6 +17,7 @@ public enum ErrorCode {
   GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "그룹을 찾을 수 없습니다."),
   DEBATE_ROOM_NOT_FOUND(HttpStatus.NOT_FOUND, "토론방을 찾을 수 없습니다."),
   DEBATE_ROOM_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "토론방 세션을 찾을 수 없습니다."),
+  DEBATE_ROOM_FULL(HttpStatus.CONFLICT, "토론 참여 인원이 모두 찼습니다."),
   DEBATE_NOT_IN_ROOM(HttpStatus.BAD_REQUEST, "대기방에 입장하지 않았습니다."),
   DEBATE_NOT_PARTICIPANT(HttpStatus.BAD_REQUEST, "참여자만 역할을 선택할 수 있습니다."),
   DEBATE_SLOT_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 발언 슬롯을 찾을 수 없습니다."),

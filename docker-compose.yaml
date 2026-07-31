@@ -84,7 +84,14 @@ services:
       context: ./backend
       dockerfile: Dockerfile.local
     working_dir: /app
-    command: ["sh", "./gradlew", "bootRun", "--no-daemon"]
+    command:
+      [
+        "sh",
+        "./gradlew",
+        "-Dorg.gradle.jvmargs=-Dfile.encoding=UTF-8",
+        "bootRun",
+        "--no-daemon",
+      ]
     environment:
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-malhaebom}
@@ -95,7 +102,6 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-true}
       DUMMY_AUTH_SEED_DATA: ${DUMMY_AUTH_SEED_DATA:-true}
-      PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED: ${PUBLIC_WEBSOCKET_HANDSHAKE_ENABLED:-false}
       KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:5173/oauth/kakao/callback}
