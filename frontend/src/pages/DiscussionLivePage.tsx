@@ -95,6 +95,9 @@ const DEFAULT_STAGE_SECONDS_BY_ORDER = new Map([
   [8, 60],
 ]);
 
+const PASS_ENABLE_DELAY_SECONDS = 20;
+const PASS_TRANSITION_DELAY_MS = 400;
+
 const MOCK_BACKEND_STATE_SEQUENCE: DebateRoomState[] = [
   {
     debateRoomId: 10,
@@ -681,7 +684,28 @@ const PassButton = styled(Button)`
   }
 `;
 
-function useMockDebateRoomState(): DebateRoomState {
+interface MockDebateRoomStateController {
+  roomState: DebateRoomState;
+  passToNextSpeaker: () => void;
+}
+
+function findNextSpeakingStateIndex(currentIndex: number) {
+  const nextSpeakingIndex = MOCK_BACKEND_STATE_SEQUENCE.findIndex(
+    (state, index) => index > currentIndex && state.currentSpeakerIds.length > 0,
+  );
+
+  if (nextSpeakingIndex >= 0) {
+    return nextSpeakingIndex;
+  }
+
+  const endedIndex = MOCK_BACKEND_STATE_SEQUENCE.findIndex(
+    (state, index) => index > currentIndex && state.status === 'ENDED',
+  );
+
+  return endedIndex >= 0 ? endedIndex : currentIndex;
+}
+
+function useMockDebateRoomState(): MockDebateRoomStateController {
   const [sequenceIndex, setSequenceIndex] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(
     MOCK_BACKEND_STATE_SEQUENCE[0].remainingStageTimeSeconds ?? 0,
@@ -710,6 +734,14 @@ function useMockDebateRoomState(): DebateRoomState {
     return () => window.clearInterval(timerId);
   }, []);
 
+  const passToNextSpeaker = () => {
+    setSequenceIndex((currentIndex) => {
+      const nextIndex = findNextSpeakingStateIndex(currentIndex);
+      setRemainingSeconds(MOCK_BACKEND_STATE_SEQUENCE[nextIndex].remainingStageTimeSeconds ?? 0);
+      return nextIndex;
+    });
+  };
+
   const stateWithStableRoomData = {
     ...baseState,
     ...currentState,
@@ -720,13 +752,27 @@ function useMockDebateRoomState(): DebateRoomState {
   };
 
   return {
-    ...stateWithStableRoomData,
-    remainingStageTimeSeconds: remainingSeconds,
-    stageElapsedSeconds:
-      currentState.currentSpeakerIds.length > 0
-        ? (currentState.remainingStageTimeSeconds ?? 0) - remainingSeconds
-        : 0,
+    roomState: {
+      ...stateWithStableRoomData,
+      remainingStageTimeSeconds: remainingSeconds,
+      stageElapsedSeconds:
+        currentState.currentSpeakerIds.length > 0
+          ? (currentState.remainingStageTimeSeconds ?? 0) - remainingSeconds
+          : 0,
+    },
+    passToNextSpeaker,
   };
+}
+
+function toSpeakerUserKey(userId: string) {
+  if (!userId) return null;
+  return userId.startsWith('u') ? userId : (toUserKey(userId) ?? null);
+}
+
+function createTransitionDelay() {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(resolve, PASS_TRANSITION_DELAY_MS);
+  });
 }
 
 function getAvatarSrc(avatarId: string) {
@@ -872,24 +918,31 @@ export function DiscussionLivePage() {
   const { roomId } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
   const [isRequestingHelp, setIsRequestingHelp] = useState(false);
+  const [isPassingSpeaker, setIsPassingSpeaker] = useState(false);
   const [helpNotice, setHelpNotice] = useState('');
   const [helpError, setHelpError] = useState(false);
 
-  const roomState = useMockDebateRoomState();
+  const { roomState, passToNextSpeaker } = useMockDebateRoomState();
   const speakers = useMemo(() => getSpeakerOrderItems(roomState), [roomState]);
   const progress = useMemo(() => toDebateProgressState(roomState), [roomState]);
   const currentSpeaker = getCurrentSpeaker(progress, speakers);
   const nextSpeaker = getSpeakerByUserId(speakers, progress.nextSpeakerUserId);
   const speakerRows = useMemo(() => getSpeakerRows(progress, speakers), [progress, speakers]);
-  const isMyTurn = progress.currentSpeakerUserId === user.id;
-  const canPass = progress.phase === 'speaking' && progress.personalElapsedSeconds >= 10;
+  const currentUserKey = toSpeakerUserKey(user.id);
+  const isMyTurn = progress.currentSpeakerUserId === currentUserKey;
+  const canPass =
+    isMyTurn &&
+    progress.phase === 'speaking' &&
+    progress.personalElapsedSeconds >= PASS_ENABLE_DELAY_SECONDS &&
+    !isPassingSpeaker &&
+    nextSpeaker !== undefined;
   const completedCount = speakerRows.filter((speaker) => speaker.status === 'completed').length;
   const stageSide = progress.phase === 'ended' ? 'both' : currentSpeaker.side;
   const displayTiles =
     progress.phase === 'ended'
       ? speakers
       : speakers.filter((speaker) => speaker.userId !== currentSpeaker.userId);
-  const myTeam = getParticipantTeam(roomState, user.id);
+  const myTeam = getParticipantTeam(roomState, currentUserKey ?? user.id);
   const activeTeamRemaining = getTeamRemainingSeconds(speakers, progress, myTeam);
   const activeTeamTotal = getTeamTotalSeconds(speakers, myTeam);
   const teamTimePercent =
@@ -916,6 +969,18 @@ export function DiscussionLivePage() {
       setHelpNotice(error instanceof Error ? error.message : '호출 요청을 보내지 못했어요.');
     } finally {
       setIsRequestingHelp(false);
+    }
+  };
+
+  const passSpeakerTurn = async () => {
+    if (!canPass) return;
+
+    setIsPassingSpeaker(true);
+    try {
+      await createTransitionDelay();
+      passToNextSpeaker();
+    } finally {
+      setIsPassingSpeaker(false);
     }
   };
 
@@ -1022,12 +1087,19 @@ export function DiscussionLivePage() {
               다음 발언자 ·{' '}
               {nextSpeaker ? `${getSideLabel(nextSpeaker.side)} ${nextSpeaker.name}` : '없음'}
             </NextSpeakerChip>
-            <PassButton variant="primary" size="lg" disabled={!canPass} onClick={() => undefined}>
+            <PassButton
+              variant="primary"
+              size="lg"
+              disabled={!canPass}
+              onClick={() => void passSpeakerTurn()}
+            >
               {progress.phase === 'preparing'
                 ? '준비시간 (스킵할 수 없어요)'
-                : canPass
-                  ? '발언권 넘기기'
-                  : '발언권 넘기기 (10초 후 활성화)'}
+                : isPassingSpeaker
+                  ? '발언자 전환 중...'
+                  : canPass
+                    ? '발언권 넘기기'
+                    : `발언권 넘기기 (${PASS_ENABLE_DELAY_SECONDS}초 후 활성화)`}
             </PassButton>
           </FooterBar>
         </DebateShell>
