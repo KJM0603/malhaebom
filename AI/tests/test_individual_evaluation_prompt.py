@@ -71,3 +71,5 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
     )
     assert "다른 참여자의 행동" in prompts.system_prompt
     assert "P1, P2, P3, P4를 정확히 한 번씩" in prompts.system_prompt
+    assert "필수 transcript_id 목록: [11]" in prompts.user_prompt
+    assert "필수 항목 수: 1" in prompts.user_prompt

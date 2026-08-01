@@ -103,6 +103,10 @@ def _team_result() -> TeamEvaluationBatchResult:
 
 
 def _individual_result() -> IndividualEvaluationBatchResult:
+    transcript_by_user = {
+        101: (11, "사회적 비용을 줄여야 합니다."),
+        201: (21, "벌점보다 교육이 먼저입니다."),
+    }
     return IndividualEvaluationBatchResult.model_validate(
         {
             "debate_room_id": 17,
@@ -112,6 +116,22 @@ def _individual_result() -> IndividualEvaluationBatchResult:
                     "priority_improvement": "근거 연결을 보완합니다.",
                     "criteria": [
                         _criterion(f"P{number}") for number in range(1, 5)
+                    ],
+                    "utterance_feedbacks": [
+                        {
+                            "transcript_id": transcript_by_user[user_id][0],
+                            "feedbacks": [
+                                {
+                                    "criterion_code": "P1",
+                                    "quoted_text": (
+                                        transcript_by_user[user_id][1]
+                                    ),
+                                    "observation": "주장이 확인됩니다.",
+                                    "improvement": "근거를 구체화해 보세요.",
+                                    "suggested_phrase": None,
+                                }
+                            ],
+                        }
                     ],
                 }
                 for user_id in (101, 201)
@@ -184,6 +204,10 @@ def test_evaluation_job_completes_only_after_all_results_succeed() -> None:
     assert job.result["debate_room_id"] == 17
     assert len(job.result["team_reports"]) == 2
     assert len(job.result["individual_reports"]) == 2
+    assert [
+        feedback["transcript_id"]
+        for feedback in job.result["transcript_feedbacks"]
+    ] == [11, 21]
 
 
 def test_evaluation_job_does_not_store_partial_team_result() -> None:

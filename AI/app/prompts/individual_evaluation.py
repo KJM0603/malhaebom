@@ -58,6 +58,15 @@ SYSTEM_PROMPT = f"""
 3. 다른 참여자의 행동, 주장 또는 표현을 대상 사용자의 수행으로 평가하지 않는다.
 4. 각 기준의 transcript_feedbacks는 대상 사용자 소유 발언만 참조한다.
 5. priority_improvement는 다음 토론에서 실행할 가장 중요한 행동 하나로 작성한다.
+6. criteria의 transcript_feedbacks는 P1~P4 판정을 뒷받침하는 대표 근거다.
+7. utterance_feedbacks는 대표 근거와 별개로 대상 사용자의 완료 발언 전체를
+   transcript_id별로 정확히 한 번씩 포함한다.
+8. 평가 가능한 발언에는 관련된 P1~P4 feedbacks를 하나 이상 작성한다.
+9. 내용이 너무 짧거나 STT 품질 때문에 평가할 수 없는 발언도 누락하지 말고
+   가장 관련 있는 criterion_code의 feedback을 하나 작성한다. quoted_text는
+   확인 가능한 원문을 그대로 사용하고, observation에 판단 불가 이유를,
+   improvement에 평가 자료 확보 후 안내 가능하다는 내용을 작성하며
+   suggested_phrase는 null로 반환한다.
 
 출력 규칙:
 1. 대상 사용자 한 명의 IndividualEvaluationResult JSON 객체만 반환한다.
@@ -65,6 +74,9 @@ SYSTEM_PROMPT = f"""
 3. user_id는 입력의 대상 사용자 ID를 그대로 사용한다.
 4. criteria는 P1, P2, P3, P4를 정확히 한 번씩 포함한다.
 5. criterion_code와 rating은 정의된 영문 enum 값을 사용한다.
+6. utterance_feedbacks의 quoted_text는 해당 transcript 원문 일부를 그대로
+   인용하며, 다른 사용자의 발언을 포함하지 않는다.
+7. 판단 불가 이유를 위한 별도 필드를 만들지 말고 observation을 사용한다.
 """.strip()
 
 
@@ -110,6 +122,11 @@ def build_individual_evaluation_prompts(
         raise ValueError("target_user_id must exist in evaluation request")
 
     transcript_rows.sort(key=lambda row: (row[0], row[1], row[2]))
+    target_transcript_ids = sorted(
+        transcript.transcript_id
+        for _, _, _, _, _, user_id, transcript in transcript_rows
+        if user_id == target_user_id
+    )
     rendered_transcripts: list[str] = []
     for _, _, _, side, team_name, user_id, transcript in transcript_rows:
         relation = "평가 대상" if user_id == target_user_id else "맥락 참고"
@@ -136,12 +153,16 @@ def build_individual_evaluation_prompts(
 - user_id: {target_user_id}
 - side: {target_side.value}
 - team_name: {target_team_name}
+- utterance_feedbacks 필수 transcript_id 목록: {target_transcript_ids}
+- utterance_feedbacks 필수 항목 수: {len(target_transcript_ids)}
 
 전체 전사문:
 {transcript_text}
 
 전체 전사문은 맥락으로만 참고하고 대상 사용자의 발언만 근거로
 priority_improvement와 P1~P4 평가를 지정된 JSON 구조로 반환하라.
+utterance_feedbacks에는 위 필수 transcript_id만 각각 정확히 한 번씩 넣고
+누락하거나 다른 사용자의 transcript_id를 추가하지 마라.
 """.strip()
     return IndividualEvaluationPrompts(
         system_prompt=SYSTEM_PROMPT,

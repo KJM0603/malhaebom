@@ -65,6 +65,7 @@ def _insufficient_individual_report(
             "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어렵습니다."
         ),
         criteria=criteria,
+        utterance_feedbacks=[],
     )
 
 
@@ -109,6 +110,27 @@ def validate_individual_evaluation_result(
             ):
                 raise IndividualEvaluationResponseError(
                     "quoted_text must appear in the referenced transcript"
+                )
+
+    expected_transcript_ids = set(transcripts)
+    actual_transcript_ids = {
+        feedback.transcript_id for feedback in result.utterance_feedbacks
+    }
+    if actual_transcript_ids != expected_transcript_ids:
+        raise IndividualEvaluationResponseError(
+            "utterance feedbacks must contain every transcript owned by the "
+            "evaluated user exactly once"
+        )
+
+    for utterance_feedback in result.utterance_feedbacks:
+        transcript = transcripts[utterance_feedback.transcript_id]
+        for feedback in utterance_feedback.feedbacks:
+            if _normalize_text(feedback.quoted_text) not in _normalize_text(
+                transcript.content
+            ):
+                raise IndividualEvaluationResponseError(
+                    "utterance feedback quoted_text must appear in the "
+                    "referenced transcript"
                 )
 
 
