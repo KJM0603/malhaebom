@@ -153,7 +153,7 @@ services:
       AI_EVALUATION_RETRY_BASE_DELAY_SECONDS: ${AI_EVALUATION_RETRY_BASE_DELAY_SECONDS:-0.2}
       GMS_KEY: ${GMS_KEY:-}
       GMS_EVALUATION_URL: ${GMS_EVALUATION_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions}
-      GMS_EVALUATION_MODEL: ${GMS_EVALUATION_MODEL:-gpt-5.4}
+      GMS_EVALUATION_MODEL: ${GMS_EVALUATION_MODEL:-gpt-5.4-nano}
       GMS_EVALUATION_MAX_COMPLETION_TOKENS: ${GMS_EVALUATION_MAX_COMPLETION_TOKENS:-8192}
       GMS_TRANSCRIPTION_URL: ${GMS_TRANSCRIPTION_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions}
       GMS_MODEL: ${GMS_MODEL:-whisper-1}

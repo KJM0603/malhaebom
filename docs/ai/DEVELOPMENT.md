@@ -16,7 +16,7 @@ AI 전사 기능은 다음 환경변수를 사용한다. 공통 예시는 `.env.
 ```text
 GMS_KEY=<로컬 전용 GMS key>
 GMS_EVALUATION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions
-GMS_EVALUATION_MODEL=gpt-5.4
+GMS_EVALUATION_MODEL=gpt-5.4-nano
 GMS_EVALUATION_MAX_COMPLETION_TOKENS=8192
 GMS_TRANSCRIPTION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 GMS_MODEL=whisper-1

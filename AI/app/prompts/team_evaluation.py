@@ -61,11 +61,13 @@ SYSTEM_PROMPT = f"""
 
 출력 규칙:
 1. JSON 객체 하나만 반환하고 Markdown 코드 블록이나 설명을 덧붙이지 않는다.
-2. debate_room_id는 입력 값을 그대로 사용한다.
-3. team_reports는 AFF와 NEG를 정확히 한 번씩 포함한다.
-4. team_name과 side는 입력 값을 그대로 사용한다.
-5. 각 팀 criteria는 T1, T2, T3, T4를 정확히 한 번씩 포함한다.
-6. criterion_code와 rating은 정의된 영문 enum 값을 사용한다.
+2. 최상위 aff에는 찬성팀, neg에는 반대팀 평가 내용만 작성한다.
+3. 각 팀의 t1, t2, t3, t4에 해당 기준의 평가 내용을 작성한다.
+4. debate_room_id, team_name, side, criterion_code, transcript_id,
+   quoted_text는 반환하지 않는다. 이 값들은 코드가 입력에서 결합한다.
+5. evidence_feedbacks의 transcript_index는 해당 팀 발언에 표시된
+   근거순번만 사용한다.
+6. rating은 정의된 영문 enum 값을 사용한다.
 """.strip()
 
 
@@ -100,6 +102,26 @@ def build_team_evaluation_prompts(
                     )
                 )
     transcript_rows.sort(key=lambda row: (row[0], row[1], row[2]))
+    side_transcripts = {
+        team.side: sorted(
+            (
+                transcript
+                for user in team.users
+                for transcript in user.transcripts
+            ),
+            key=lambda transcript: (
+                transcript.stage_order,
+                transcript.spoken_at,
+                transcript.transcript_id,
+            ),
+        )
+        for team in request.teams
+    }
+    evidence_indexes = {
+        (side, transcript.transcript_id): index
+        for side, transcripts in side_transcripts.items()
+        for index, transcript in enumerate(transcripts)
+    }
 
     rendered_transcripts: list[str] = []
     for _, _, _, side, team_name, user_id, transcript in transcript_rows:
@@ -109,14 +131,21 @@ def build_team_evaluation_prompts(
                 f"[진영={side.value}]"
                 f"[팀={team_name}]"
                 f"[역할={transcript.role}]"
-                f"[user_id={user_id}]"
-                f"[transcript_id={transcript.transcript_id}]\n"
+                f"[근거순번={evidence_indexes[(side, transcript.transcript_id)]}]"
+                f"[화자순번={user_id}]\n"
                 f"{transcript.content}"
             )
         )
 
     teams = "\n".join(
         f"- {team.side.value}: {team.team_name}" for team in request.teams
+    )
+    allowed_transcript_ids = "\n".join(
+        (
+            f"- {team.side.value} 근거순번: "
+            f"{list(range(len(side_transcripts[team.side])))}"
+        )
+        for team in request.teams
     )
     transcript_text = "\n\n".join(rendered_transcripts) or "(완료된 발언 없음)"
     user_prompt = f"""
@@ -127,11 +156,15 @@ def build_team_evaluation_prompts(
 팀:
 {teams}
 
+팀별 대표 근거에 사용할 수 있는 근거순번:
+{allowed_transcript_ids}
+
 전체 전사문:
 {transcript_text}
 
 위 전사문만 근거로 양 팀의 strategy_summary, priority_improvement,
-T1~T4 criteria를 지정된 JSON 구조로 반환하라.
+고정 필드 t1~t4를 지정된 JSON 구조로 반환하라.
+evidence_feedbacks에는 위에서 허용한 해당 팀 근거순번만 사용하라.
 """.strip()
     return TeamEvaluationPrompts(
         system_prompt=SYSTEM_PROMPT,

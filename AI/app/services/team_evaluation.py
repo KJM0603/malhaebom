@@ -17,6 +17,11 @@ from app.schemas.evaluation import (
     TeamEvaluationBatchResult,
     TeamEvaluationResult,
     TeamSide,
+    TranscriptFeedback,
+)
+from app.schemas.evaluation_generation import (
+    GeneratedTeamReport,
+    TeamEvaluationGenerationResult,
 )
 from app.services.structured_llm import StructuredLlmExecutor
 
@@ -82,6 +87,92 @@ def _transcripts_by_side(
         }
         for team in request.teams
     }
+
+
+def _ordered_transcripts_by_side(
+    request: EvaluationRequest,
+) -> dict[TeamSide, list[EvaluationTranscript]]:
+    return {
+        team.side: sorted(
+            (
+                transcript
+                for user in team.users
+                for transcript in user.transcripts
+            ),
+            key=lambda transcript: (
+                transcript.stage_order,
+                transcript.spoken_at,
+                transcript.transcript_id,
+            ),
+        )
+        for team in request.teams
+    }
+
+
+def _validate_generated_team_result(
+    generated: TeamEvaluationGenerationResult,
+    transcripts_by_side: dict[TeamSide, list[EvaluationTranscript]],
+    ignored_sides: set[TeamSide],
+) -> None:
+    generated_by_side = {
+        TeamSide.AFF: generated.aff,
+        TeamSide.NEG: generated.neg,
+    }
+    for side, report in generated_by_side.items():
+        if side in ignored_sides:
+            continue
+        transcript_count = len(transcripts_by_side[side])
+        for field_name in ("t1", "t2", "t3", "t4"):
+            criterion = getattr(report, field_name)
+            if any(
+                evidence.transcript_index >= transcript_count
+                for evidence in criterion.evidence_feedbacks
+            ):
+                raise TeamEvaluationResponseError(
+                    "team evidence index is outside the input transcript list"
+                )
+
+
+def _assemble_generated_team_report(
+    *,
+    team: EvaluationTeam,
+    generated: GeneratedTeamReport,
+    transcripts: list[EvaluationTranscript],
+) -> TeamEvaluationResult:
+    criteria = []
+    for criterion_code, field_name in (
+        (TeamCriterionCode.T1, "t1"),
+        (TeamCriterionCode.T2, "t2"),
+        (TeamCriterionCode.T3, "t3"),
+        (TeamCriterionCode.T4, "t4"),
+    ):
+        generated_criterion = getattr(generated, field_name)
+        feedbacks = [
+            TranscriptFeedback(
+                transcript_id=transcripts[item.transcript_index].transcript_id,
+                quoted_text=transcripts[item.transcript_index].content,
+                observation=item.observation,
+                improvement=item.improvement,
+                suggested_phrase=item.suggested_phrase,
+            )
+            for item in generated_criterion.evidence_feedbacks
+        ]
+        criteria.append(
+            TeamCriterionResult(
+                criterion_code=criterion_code,
+                rating=generated_criterion.rating,
+                observation=generated_criterion.observation,
+                improvement=generated_criterion.improvement,
+                transcript_feedbacks=feedbacks,
+            )
+        )
+    return TeamEvaluationResult(
+        team_name=team.team_name,
+        side=team.side,
+        strategy_summary=generated.strategy_summary,
+        priority_improvement=generated.priority_improvement,
+        criteria=criteria,
+    )
 
 
 def validate_team_evaluation_result(
@@ -163,35 +254,40 @@ class TeamEvaluationService:
             return result
 
         prompts = build_team_evaluation_prompts(request)
-        result = await self._executor.execute(
+        transcripts_by_side = _ordered_transcripts_by_side(request)
+        generated = await self._executor.execute(
             operation=lambda: self._client.generate_team_evaluation(
                 system_prompt=prompts.system_prompt,
                 user_prompt=prompts.user_prompt,
             ),
-            result_schema=TeamEvaluationBatchResult,
-            semantic_validator=lambda generated: validate_team_evaluation_result(
-                request,
-                generated,
-                ignored_sides=sides_without_transcripts,
+            result_schema=TeamEvaluationGenerationResult,
+            semantic_validator=lambda value: _validate_generated_team_result(
+                value,
+                transcripts_by_side,
+                sides_without_transcripts,
             ),
             operation_name="team_evaluation",
         )
 
-        if sides_without_transcripts:
-            generated_reports = {
-                report.side: report for report in result.team_reports
-            }
-            result = TeamEvaluationBatchResult(
-                debate_room_id=result.debate_room_id,
-                team_reports=[
-                    (
-                        _insufficient_team_report(teams_by_side[side])
-                        if side in sides_without_transcripts
-                        else generated_reports[side]
+        generated_by_side = {
+            TeamSide.AFF: generated.aff,
+            TeamSide.NEG: generated.neg,
+        }
+        result = TeamEvaluationBatchResult(
+            debate_room_id=request.debate_room_id,
+            team_reports=[
+                (
+                    _insufficient_team_report(teams_by_side[side])
+                    if side in sides_without_transcripts
+                    else _assemble_generated_team_report(
+                        team=teams_by_side[side],
+                        generated=generated_by_side[side],
+                        transcripts=transcripts_by_side[side],
                     )
-                    for side in TeamSide
-                ],
-            )
+                )
+                for side in TeamSide
+            ],
+        )
 
         validate_team_evaluation_result(request, result)
         return result

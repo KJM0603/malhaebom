@@ -42,7 +42,7 @@ class Settings(BaseSettings):
         ),
     )
     gms_evaluation_model: str = Field(
-        default="gpt-5.4",
+        default="gpt-5.4-nano",
         validation_alias=AliasChoices(
             "GMS_EVALUATION_MODEL",
             "AI_GMS_EVALUATION_MODEL",

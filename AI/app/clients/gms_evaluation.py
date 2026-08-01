@@ -17,10 +17,11 @@ from app.errors import (
     EvaluationRefusalError,
     EvaluationTimeoutError,
 )
-from app.schemas.evaluation import (
-    IndividualEvaluationResult,
-    TeamEvaluationBatchResult,
+from app.schemas.evaluation_generation import (
+    IndividualEvaluationGenerationResult,
+    TeamEvaluationGenerationResult,
 )
+from app.schemas.growth import GrowthNarrativeResult
 
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ class GmsEvaluationLlmClient:
         return await self._generate(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            result_schema=TeamEvaluationBatchResult,
+            result_schema=TeamEvaluationGenerationResult,
             schema_name="team_evaluation",
         )
 
@@ -65,8 +66,23 @@ class GmsEvaluationLlmClient:
         return await self._generate(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            result_schema=IndividualEvaluationResult,
+            result_schema=IndividualEvaluationGenerationResult,
             schema_name="individual_evaluation",
+        )
+
+    async def generate_growth_feedback(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> str:
+        """결정적 누적 판정에 대한 학생용 표현 JSON을 생성한다."""
+
+        return await self._generate(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            result_schema=GrowthNarrativeResult,
+            schema_name="individual_growth_feedback",
         )
 
     async def _generate(
