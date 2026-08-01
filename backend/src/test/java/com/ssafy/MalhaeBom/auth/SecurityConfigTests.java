@@ -1,7 +1,10 @@
 package com.ssafy.MalhaeBom.auth;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
+import com.ssafy.MalhaeBom.recording.AiCallbackTokenFilter;
 import org.junit.jupiter.api.Test;
 
 class SecurityConfigTests {
@@ -18,5 +21,16 @@ class SecurityConfigTests {
     assertThatThrownBy(() -> config.jwtDecoder(properties))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("JWT_SECRET");
+  }
+
+  @Test
+  void callbackFilterIsOwnedOnlyByTheSecurityFilterChain() {
+    SecurityConfig config = new SecurityConfig();
+    AiCallbackTokenFilter filter = mock(AiCallbackTokenFilter.class);
+
+    var registration = config.aiCallbackFilterRegistration(filter);
+
+    assertThat(registration.isEnabled()).isFalse();
+    assertThat(registration.getFilter()).isSameAs(filter);
   }
 }

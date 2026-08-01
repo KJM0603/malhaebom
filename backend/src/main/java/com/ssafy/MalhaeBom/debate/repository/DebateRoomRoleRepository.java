@@ -24,4 +24,6 @@ public interface DebateRoomRoleRepository extends JpaRepository<DebateRoomRole, 
   boolean existsByUserIdAndDebateRoomId(Long userId, Long debateRoomId);
 
   boolean existsByDebateRoomId(Long debateRoomId);
+
+  List<DebateRoomRole> findAllByDebateRoomId(Long debateRoomId);
 }

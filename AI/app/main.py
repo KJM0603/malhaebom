@@ -1,6 +1,7 @@
 """FastAPI application factory and common error contract."""
 
 from uuid import uuid4
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -9,8 +10,12 @@ from fastapi.responses import JSONResponse
 from app.api.health import router as health_router
 from app.api.debate_contexts import router as debate_contexts_router
 from app.api.jobs import router as jobs_router
+from app.api.recorder import router as recorder_router
 from app.core.config import get_settings
 from app.errors import DebateContextError, TranscriptionError
+from app.services.recorder import LiveKitRoomAdapter, RecorderManager
+from app.services.recording_jobs import RecordingJobCoordinator
+from app.stores.debate_context import debate_context_store
 
 
 def error_response(
@@ -42,6 +47,24 @@ def create_app() -> FastAPI:
     """Create the AI service application."""
 
     settings = get_settings()
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.recording_jobs = RecordingJobCoordinator(
+            settings, context_store=debate_context_store
+        )
+        app.state.recorder_manager = RecorderManager(
+            settings,
+            room_factory=lambda on_audio, on_track_lost: LiveKitRoomAdapter(
+                on_audio,
+                on_track_lost,
+                url=settings.livekit_recorder_url,
+            ),
+            recording_jobs=app.state.recording_jobs,
+            context_store=debate_context_store,
+        )
+        yield
+        await app.state.recorder_manager.close()
+
     application = FastAPI(
         title="MalhaeBom AI Internal API",
         description=(
@@ -49,6 +72,7 @@ def create_app() -> FastAPI:
             "and structured team/individual evaluation."
         ),
         version=settings.version,
+        lifespan=lifespan,
     )
 
     @application.middleware("http")
@@ -124,6 +148,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(debate_contexts_router, prefix=settings.api_prefix)
     application.include_router(jobs_router, prefix=settings.api_prefix)
+    application.include_router(recorder_router, prefix=settings.api_prefix)
     return application
 
 

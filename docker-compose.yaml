@@ -57,25 +57,6 @@ services:
         keys:
           ${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-dev-secret-please-change-1234567890}
 
-  minio:
-    image: minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
-    container_name: malhaebom-minio
-    command: ["server", "/data", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin-local}
-    ports:
-      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
-      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 5s
-
   backend:
     build:
       context: ./backend
@@ -113,6 +94,18 @@ services:
       LIVEKIT_TOKEN_TTL_SECONDS: ${LIVEKIT_TOKEN_TTL_SECONDS:-3600}
       LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
       LIVEKIT_MANAGEMENT_URL: ${LIVEKIT_MANAGEMENT_URL:-http://livekit:7880}
+      RECORDER_AI_BASE_URL: ${RECORDER_AI_BASE_URL:-http://ai:8000}
+      RECORDER_BE_TO_AI_TOKEN: ${RECORDER_BE_TO_AI_TOKEN:-change-this-recorder-backend-to-ai-token}
+      RECORDER_AI_TO_BE_TOKEN: ${RECORDER_AI_TO_BE_TOKEN:-change-this-recorder-ai-to-backend-token}
+      RECORDER_CONNECT_TIMEOUT_MS: ${RECORDER_CONNECT_TIMEOUT_MS:-2000}
+      RECORDER_READ_TIMEOUT_MS: ${RECORDER_READ_TIMEOUT_MS:-35000}
+      RECORDER_MAX_RETRIES: ${RECORDER_MAX_RETRIES:-2}
+      RECORDER_TRANSITION_CONNECT_TIMEOUT_MS: ${RECORDER_TRANSITION_CONNECT_TIMEOUT_MS:-500}
+      RECORDER_TRANSITION_READ_TIMEOUT_MS: ${RECORDER_TRANSITION_READ_TIMEOUT_MS:-1000}
+      RECORDER_TRANSITION_MAX_RETRIES: ${RECORDER_TRANSITION_MAX_RETRIES:-1}
+      RECORDER_RESULT_TIMEOUT_SECONDS: ${RECORDER_RESULT_TIMEOUT_SECONDS:-300}
+      RECORDER_WATCHDOG_DELAY_MS: ${RECORDER_WATCHDOG_DELAY_MS:-5000}
+      RECORDER_MAX_CLOCK_SKEW_MS: ${RECORDER_MAX_CLOCK_SKEW_MS:-250}
     depends_on:
       postgres:
         condition: service_healthy
@@ -138,7 +131,6 @@ services:
         "0.0.0.0",
         "--port",
         "8000",
-        "--reload",
       ]
     environment:
       AI_APP_NAME: ${AI_APP_NAME:-malhaebom-ai}
@@ -147,6 +139,19 @@ services:
       AI_API_PREFIX: ${AI_API_PREFIX:-/internal/ai/v1}
       AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-30}
       AI_BACKEND_BASE_URL: ${AI_BACKEND_BASE_URL:-http://backend:8080}
+      RECORDER_BE_TO_AI_TOKEN: ${RECORDER_BE_TO_AI_TOKEN:-change-this-recorder-backend-to-ai-token}
+      RECORDER_AI_TO_BE_TOKEN: ${RECORDER_AI_TO_BE_TOKEN:-change-this-recorder-ai-to-backend-token}
+      LIVEKIT_RECORDER_URL: ${LIVEKIT_RECORDER_URL:-ws://livekit:7880}
+      RECORDER_TEMP_DIR: ${RECORDER_TEMP_DIR:-/tmp/malhaebom-recorder}
+      RECORDER_QUEUE_CAPACITY: ${RECORDER_QUEUE_CAPACITY:-256}
+      RECORDER_BOUNDARY_BUFFER_MS: ${RECORDER_BOUNDARY_BUFFER_MS:-250}
+      RECORDER_MAX_CLOCK_SKEW_MS: ${RECORDER_MAX_CLOCK_SKEW_MS:-250}
+      RECORDER_MAX_CONCURRENT_STT: ${RECORDER_MAX_CONCURRENT_STT:-4}
+      RECORDER_CALLBACK_TIMEOUT_SECONDS: ${RECORDER_CALLBACK_TIMEOUT_SECONDS:-10}
+      RECORDER_CALLBACK_MAX_ATTEMPTS: ${RECORDER_CALLBACK_MAX_ATTEMPTS:-3}
+      RECORDER_CALLBACK_RETRY_BASE_DELAY_SECONDS: ${RECORDER_CALLBACK_RETRY_BASE_DELAY_SECONDS:-0.05}
+      RECORDER_FAILED_ARTIFACT_TTL_SECONDS: ${RECORDER_FAILED_ARTIFACT_TTL_SECONDS:-3600}
+      RECORDER_IDEMPOTENCY_TTL_SECONDS: ${RECORDER_IDEMPOTENCY_TTL_SECONDS:-3600}
       AI_EVALUATION_ATTEMPT_TIMEOUT_SECONDS: ${AI_EVALUATION_ATTEMPT_TIMEOUT_SECONDS:-60}
       AI_EVALUATION_TOTAL_TIMEOUT_SECONDS: ${AI_EVALUATION_TOTAL_TIMEOUT_SECONDS:-300}
       AI_EVALUATION_MAX_ATTEMPTS: ${AI_EVALUATION_MAX_ATTEMPTS:-3}
@@ -159,11 +164,6 @@ services:
       GMS_MODEL: ${GMS_MODEL:-whisper-1}
       GMS_TIMEOUT_SECONDS: ${GMS_TIMEOUT_SECONDS:-60}
       MAX_AUDIO_BYTES: ${MAX_AUDIO_BYTES:-26214400}
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin-local}
-      MINIO_BUCKET: ${MINIO_BUCKET:-stt-audio}
-      MINIO_SECURE: ${MINIO_SECURE:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER:-malhaebom}:${POSTGRES_PASSWORD:-malhaebom-local}@postgres:5432/${POSTGRES_DB:-malhaebom}
       REDIS_URL: redis://redis:6379/0
     depends_on:
@@ -171,30 +171,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
-        condition: service_healthy
     ports:
       - "127.0.0.1:${AI_PORT:-8000}:8000"
     volumes:
       - ./AI:/app
-
-  minio-seed:
-    build:
-      context: ./AI
-      dockerfile: Dockerfile
-    working_dir: /app
-    command: ["python", "scripts/seed_minio.py"]
-    environment:
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin-local}
-      MINIO_BUCKET: ${MINIO_BUCKET:-stt-audio}
-      MINIO_SECURE: ${MINIO_SECURE:-false}
-    depends_on:
-      minio:
-        condition: service_healthy
-    volumes:
-      - ./AI:/app:ro
 
   frontend:
     build:
@@ -218,4 +198,3 @@ volumes:
   backend_gradle_cache:
   frontend_node_modules:
   redis_data:
-  minio_data:

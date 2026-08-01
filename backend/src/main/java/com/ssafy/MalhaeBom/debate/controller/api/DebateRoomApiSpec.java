@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 @SecurityRequirement(name = "bearerAuth")
 public interface DebateRoomApiSpec {
 
-    @Operation(summary = "토론방 생성 API", description = "토론방을 생성한다.")
+    @Operation(summary = "토론방 생성 API", description = "그룹 소유자(교사) 또는 그룹 구성원(학생)이 토론방을 생성한다.")
     @ApiResponse(useReturnTypeSchema = true)
     @PostMapping("/api/debate-rooms")
     ResponseEntity<DebateRoomCommonRes> createDebateRoom(

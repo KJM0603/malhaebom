@@ -10,6 +10,8 @@ import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomCommonRes;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomListRes;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
+import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
+import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
@@ -32,6 +34,7 @@ public class DebateRoomService {
     private final CurrentUserIdProvider currentUserIdProvider;
     private final UserRepository userRepository;
     private final LearningGroupRepository learningGroupRepository;
+    private final GroupMemberRepository groupMemberRepository;
     private final DebateRoomRepository debateRoomRepository;
     private final DebateRoomSessionRepository debateRoomSessionRepository;
 
@@ -41,8 +44,7 @@ public class DebateRoomService {
         User user = getCurrentUser();
 
         validateGroupExistence(request.getGroupId());
-        requireTeacher(user);
-        requireManagedGroup(user.getId(), request.getGroupId());
+        requireGroupOwnerOrMember(user.getId(), request.getGroupId());
 
         DebateRoom debateRoom = DebateRoom.create(
             request.getRoomName(),
@@ -98,6 +100,15 @@ public class DebateRoomService {
 
     private void requireManagedGroup(Long userId, Long groupId) {
         if (!learningGroupRepository.existsByGroupIdAndOwnerUserId(groupId, userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+    }
+
+    /** 그룹 소유자(교사)뿐 아니라 그룹 구성원(학생)도 토론방을 만들 수 있다. */
+    private void requireGroupOwnerOrMember(Long userId, Long groupId) {
+        boolean owner = learningGroupRepository.existsByGroupIdAndOwnerUserId(groupId, userId);
+        boolean member = groupMemberRepository.existsById(new GroupMemberId(userId, groupId));
+        if (!owner && !member) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
     }

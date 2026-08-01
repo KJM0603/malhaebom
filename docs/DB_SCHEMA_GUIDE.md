@@ -31,6 +31,29 @@ spring.jpa.hibernate.ddl-auto=${SPRING_JPA_HIBERNATE_DDL_AUTO:none}
 - Backend는 PostgreSQL 관리자 계정이 아닌 애플리케이션 전용 계정 `malhaebom`으로 접속한다.
 - DB 사용자와 DB 생성은 PostgreSQL 관리자 권한으로 수행하고, 애플리케이션에는 관리자 비밀번호를 제공하지 않는다.
 
+## STT recorder 컬럼 rollout
+
+`S15P11A605-212`는 `debate_transcript`에 녹음·전사 상태 컬럼을 추가한다. 새 DB와 로컬 Compose는 Entity 및 `ddl-auto=update`로 반영되지만, 기존 DB를 `ddl-auto=none` 또는 `validate`로 실행하는 환경은 Backend 배포 전에 스키마 변경이 필요하다.
+
+현재 저장소에는 migration 도구가 없으므로 운영 담당자는 배포 창에서 아래 변경을 적용하거나, 검증된 백업을 만든 뒤 `DDL_AUTO_OVERRIDE=update`로 Backend를 한 번 기동한다.
+
+```sql
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS transcription_status VARCHAR(32);
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS recording_id VARCHAR(128);
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS recording_failure_code VARCHAR(64);
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS recording_deadline TIMESTAMP;
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS transcription_attempt INTEGER;
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS transcription_job_id VARCHAR(128);
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS transcription_language VARCHAR(16);
+ALTER TABLE debate_transcript ADD COLUMN IF NOT EXISTS transcription_model VARCHAR(64);
+
+UPDATE debate_transcript
+SET transcription_status = 'PENDING'
+WHERE transcription_status IS NULL;
+```
+
+애플리케이션은 rollout 중 기존 `NULL` 상태를 `PENDING`으로 취급한다. 컬럼 반영 후에는 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`로 Entity와 DB가 일치하는지 확인하고 운영 값을 다시 `none`으로 둔다.
+
 ## 최초 실행 순서
 
 공유·서버 환경에서는 다음 순서를 따른다.

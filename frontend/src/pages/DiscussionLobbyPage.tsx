@@ -476,6 +476,17 @@ const RoleButton = styled.button<{
     `}
 `;
 
+const RoleSlotPlaceholder = styled.div`
+  min-height: 78px;
+  border: 2px dashed ${({ theme }) => theme.colors.borderMuted};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  opacity: 0.45;
+
+  @media (max-width: 760px) {
+    display: none;
+  }
+`;
+
 const OrderBadge = styled.span<{ $side: TeamSide; $selected: boolean }>`
   display: inline-flex;
   align-items: center;
@@ -948,7 +959,15 @@ export function DiscussionLobbyPage() {
     if (waitingState?.status === 'PREPARING' || waitingState?.status === 'IN_PROGRESS') {
       navigate(`/rooms/${roomId}/debate`);
     }
-  }, [navigate, roomId, waitingState?.status]);
+    if (waitingState?.status === 'FINISHED') {
+      navigate(
+        user.role === 'teacher'
+          ? `/teacher/rooms/${roomId}/result`
+          : `/rooms/${roomId}/result`,
+        { replace: true },
+      );
+    }
+  }, [navigate, roomId, user.role, waitingState?.status]);
 
   useEffect(() => {
     const list = chatListRef.current;
@@ -1071,9 +1090,16 @@ export function DiscussionLobbyPage() {
     }
   };
 
-  const roleRows = [];
-  for (let i = 0; i < roleSlots.length; i += 2) {
-    roleRows.push(roleSlots.slice(i, i + 2));
+  // 상단 팀 헤더(왼쪽 찬성, 오른쪽 반대)와 열이 일치하도록 side별로 나눠 발언 순서대로 짝을 맞춘다.
+  const proRoleSlots = roleSlots
+    .filter((slot) => slot.side === 'pro')
+    .sort((left, right) => left.order - right.order);
+  const conRoleSlots = roleSlots
+    .filter((slot) => slot.side === 'con')
+    .sort((left, right) => left.order - right.order);
+  const roleRows: (DebateRoleSlot | undefined)[][] = [];
+  for (let i = 0; i < Math.max(proRoleSlots.length, conRoleSlots.length); i += 1) {
+    roleRows.push([proRoleSlots[i], conRoleSlots[i]]);
   }
 
   const getParticipantRoleTag = (participant: LobbyParticipant, roles: DebateRoleSlot[]) => {
@@ -1246,9 +1272,18 @@ export function DiscussionLobbyPage() {
           </TeamHeaderGrid>
 
           <RoleRows>
-            {roleRows.map((row) => (
-              <RolePair key={row.map((slot) => slot.id).join('-')}>
-                {row.map((slot) => {
+            {roleRows.map((row, rowIndex) => (
+              <RolePair key={row.map((slot) => slot?.id ?? `empty-${rowIndex}`).join('-')}>
+                {row.map((slot, cellIndex) => {
+                  if (!slot) {
+                    return (
+                      <RoleSlotPlaceholder
+                        key={`placeholder-${rowIndex}-${cellIndex}`}
+                        aria-hidden="true"
+                      />
+                    );
+                  }
+
                   const assignedToMe = slot.assignedUserId === currentUserId;
                   const releasedByMe = releasedRoleIds.includes(slot.id);
                   const selected =

@@ -1,0 +1,61 @@
+package com.ssafy.MalhaeBom.recording;
+
+import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
+import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import com.ssafy.MalhaeBom.common.exception.RecordingCallbackConflictException;
+import com.ssafy.MalhaeBom.common.exception.RecordingTerminalImmutableException;
+import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import java.time.LocalDateTime;
+
+@Service
+@RequiredArgsConstructor
+public class RecordingResultService {
+  private final DebateTranscriptRepository transcriptRepository;
+  private final RecorderProperties properties;
+
+  @Transactional
+  public Result apply(Result result) {
+    if (result.transcriptId() == null || result.recordingId() == null
+        || result.recordingId().isBlank() || result.attempt() < 1
+        || result.jobId() == null || result.jobId().isBlank()
+        || result.status() == null || result.status().isBlank()) {
+      throw new IllegalArgumentException("invalid recorder callback");
+    }
+    DebateTranscript transcript = transcriptRepository.findByIdForUpdate(result.transcriptId())
+        .orElseThrow(() -> new IllegalArgumentException("unknown transcriptId"));
+    if (transcript.getRecordingId() == null || !transcript.getRecordingId().equals(result.recordingId())) {
+      throw new RecordingCallbackConflictException();
+    }
+    String currentStatus = transcript.getStatus() == null ? "PENDING" : transcript.getStatus().name();
+    if (currentStatus.equals(result.status())) {
+      if (transcript.hasSameResult(result.attempt(), result.jobId(), result.status(), result.text(),
+          result.failureCode(), result.language(), result.model())) return result;
+      throw new RecordingCallbackConflictException();
+    }
+    if (currentStatus.equals("COMPLETED") || currentStatus.equals("FAILED")) {
+      throw new RecordingTerminalImmutableException();
+    }
+    if (transcript.getTranscriptionAttempt() != null
+        && (result.attempt() < transcript.getTranscriptionAttempt()
+        || (result.attempt() == transcript.getTranscriptionAttempt()
+        && !java.util.Objects.equals(result.jobId(), transcript.getTranscriptionJobId())))) {
+      throw new RecordingCallbackConflictException();
+    }
+    if (!result.status().equals("TRANSCRIBING") && !result.status().equals("COMPLETED")
+        && !result.status().equals("FAILED")) {
+      throw new IllegalArgumentException("unsupported recorder callback status");
+    }
+    if (result.status().equals("TRANSCRIBING")) {
+      transcript.extendRecordingDeadline(
+          LocalDateTime.now().plusSeconds(properties.resultTimeoutSeconds()));
+    }
+    transcript.recordResult(result.attempt(), result.jobId(), result.status(), result.text(),
+        result.failureCode(), result.language(), result.model());
+    return result;
+  }
+
+  public record Result(Long transcriptId, String recordingId, int attempt, String jobId,
+      String status, String text, String failureCode, String language, String model) {}
+}

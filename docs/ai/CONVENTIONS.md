@@ -63,7 +63,7 @@ Issue 템플릿을 새로 도입할 때는 문제 상황, 작업 내용, 참고 
 - 함수에는 타입 힌트를 사용한다.
 - 비동기 FastAPI endpoint는 `async def`로 작성되어 있다.
 - 함수와 모듈에 설명용 docstring이 사용되어 있다.
-- AI는 Pydantic schema 기반의 AI-001 공통 success/error envelope를 사용하며, GMS 전사 결과도 `TranscriptionResponse` schema로 제한한다. 오디오 입력은 MinIO `audio_key`를 사용하고, 외부 저장소·GMS mock을 이용해 외부 네트워크 없이 검증한다.
+- AI는 Pydantic schema 기반의 AI-001 공통 success/error envelope를 사용하며, GMS 전사 결과도 `TranscriptionResponse` schema로 제한한다. 오디오 입력은 recorder가 만든 private WAV artifact를 사용하고, GMS mock을 이용해 외부 네트워크 없이 검증한다.
 
 ### Java
 
@@ -119,3 +119,6 @@ Issue 템플릿을 새로 도입할 때는 문제 상황, 작업 내용, 참고 
 - API 오류 응답 및 로깅 표준
 - FE 컴포넌트·페이지 폴더 구조, 라우팅, 상태 관리, 테스트 전략
 - WebRTC·STT의 모듈 경계와 테스트 전략
+# STT recorder conventions (S15P11A605-212)
+
+현재 recorder 입력은 Backend가 지정한 `recordingId`와 private WAV artifact이며 MinIO/`audio_key` 계약을 사용하지 않는다. 발언 순서는 Backend `stateVersion`과 `effectiveAt`으로 판단하고, token·raw audio·transcript 원문·GMS key는 로그에 남기지 않는다.

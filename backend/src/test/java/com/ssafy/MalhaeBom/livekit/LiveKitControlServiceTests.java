@@ -56,7 +56,7 @@ class LiveKitControlServiceTests {
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", false);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", false);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-2", "audio-2", true);
-    verify(roomAdminClient).mutePublishedTrack("room-10", "user-2", "video-2", true);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-2", "video-2", false);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-3", "audio-3", false);
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-3", "video-3", false);
   }
@@ -140,9 +140,28 @@ class LiveKitControlServiceTests {
 
     assertThat(result.failedUserIds()).isEmpty();
     verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", true);
-    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "screen-1", true);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", false);
     verify(roomAdminClient, never())
-        .mutePublishedTrack("room-10", "user-1", "video-1", true);
+        .mutePublishedTrack(any(), any(), Mockito.eq("screen-1"), any(Boolean.class));
+  }
+
+  @Test
+  void keepsCameraOnAndMutesMicrophoneWhilePreparing() {
+    LivekitModels.TrackInfo audio = track("audio-1", LivekitModels.TrackType.AUDIO, false);
+    LivekitModels.TrackInfo video = track("video-1", LivekitModels.TrackType.VIDEO, false);
+    LivekitModels.ParticipantInfo user1 = participant("user-1", List.of(audio, video));
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of(user1));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, "audio-1", "video-1"));
+
+    LiveKitControlPort.Result result =
+        service.apply(
+            session(List.of(1L), DebateRoomSession.STATUS_PREPARING), Set.of(1L));
+
+    assertThat(result.failedUserIds()).isEmpty();
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", true);
+    verify(roomAdminClient, never())
+        .mutePublishedTrack(any(), any(), Mockito.eq("video-1"), any(Boolean.class));
   }
 
   private LivekitModels.ParticipantInfo participant(String identity) {

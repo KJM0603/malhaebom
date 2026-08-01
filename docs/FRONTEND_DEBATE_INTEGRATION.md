@@ -12,6 +12,7 @@
 |---|---|---|
 | GET | `/api/debate-rooms/{id}/participants` | 현재 대기방·토론 상태 조회. broadcast하지 않음 |
 | POST | `/api/debate-rooms/{id}/enter` | 참여자로 입장 |
+| DELETE | `/api/debate-rooms/{id}/leave` | 대기 중인 참여자/관전자 또는 진행 중인 관전자 퇴장 |
 | POST | `/api/debate-rooms/{id}/spectate` | 관전자로 입장 |
 | PATCH | `/api/debate-rooms/{id}/spectate/toggle` | 참여자와 관전자 전환 |
 | POST | `/api/debate-rooms/{id}/role` | 발언 슬롯 선택. body `{ "stepOrder": number, "side": "pro" \| "con" }` |
@@ -114,10 +115,12 @@ WAITING
 - 관전자는 `/livekit/activate`를 호출하지 않으며 계속 subscribe만 가능하다. 참가자 시절 발급받은 토큰을 다시 사용해도 토큰 자체에는 publish 권한이 없다.
 - 단계 전환 때 publish 권한을 회수하거나 참가자를 재연결하지 않는다.
 - 서버가 LiveKit Room Service의 audio/video track mute·unmute만 변경한다.
-- `WAITING`에서는 대기실 미디어 확인을 위해 참여자 track을 unmute한다.
-- `PREPARING`에서는 모든 참여자 track을 mute한다.
-- `IN_PROGRESS`에서는 현재 `currentSpeakerIds`의 모든 참여자를 unmute하고, 나머지 참여자는 mute한다.
-- 프론트는 local audio/video track을 먼저 muted 상태로 publish한다. 서버 reconcile이 성공한 뒤 `WAITING` 또는 현재 발언자 정책에 해당할 때만 원격 unmute된다.
+- video track은 참여자 화면이 항상 보이도록 토론 내내(`WAITING`·`PREPARING`·`IN_PROGRESS`) unmute를 유지하고, `FINISHED`에서만 mute한다.
+- audio track은 발언자 정책을 따른다.
+  - `WAITING`에서는 대기실 미디어 확인을 위해 참여자 전원 unmute한다.
+  - `PREPARING`에서는 모든 참여자를 mute한다.
+  - `IN_PROGRESS`에서는 현재 `currentSpeakerIds`의 참여자만 unmute하고, 나머지 참여자는 mute한다.
+- 프론트는 local audio/video track을 먼저 muted 상태로 publish한다. 서버 reconcile이 성공하면 video는 즉시 원격 unmute되고, audio는 `WAITING` 또는 현재 발언자 정책에 해당할 때만 원격 unmute된다.
 - 필요한 트랙 제어에 실패하면 최대 3회 재시도한다. 실제 track 제어 실패는 `CONTROL_FAILED`를 보내고 이전 Redis 상태를 유지한다.
 - 토론 시작 전 미접속 참가자는 시작 실패로 처리한다. 진행 중 브라우저 종료 등으로 LiveKit 방에서 이탈한 참가자는 3회 확인 후 제어 대상에서 제외하고 단계 전환을 계속한다.
 - 프론트는 최초 연결과 LiveKit 재연결 때 `/livekit/activate`로 publish 권한을 다시 받은 뒤 muted audio/video track을 준비하고 `/livekit/reconcile`을 호출한다. 서버는 해당 참가자의 새 track SID를 확인하고 현재 Redis 상태의 mute 정책을 즉시 다시 적용하며, 실패하면 연결을 종료해 비발언자 track이 그대로 송출되지 않게 한다.
@@ -147,5 +150,6 @@ WAITING
 5. 수신 이벤트의 `stateVersion`을 비교해 최신 snapshot만 반영한다.
 6. STOMP가 재연결되면 `GET /participants`를 다시 호출한다.
 7. LiveKit이 재연결되면 참가자는 `/livekit/activate` → 누락 track publish → `/livekit/reconcile` 순서를 다시 수행한다.
+8. 대기방을 나가거나 진행 중 관전자가 화면을 떠날 때 `DELETE /leave`를 호출한다. 진행 중인 참여자는 녹음·전사 보존을 위해 세션에서 제거하지 않는다.
 
 Backend 재시작 중 토론 상태 복구는 현재 범위에 포함하지 않는다.

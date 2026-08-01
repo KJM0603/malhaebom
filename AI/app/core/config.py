@@ -77,26 +77,46 @@ class Settings(BaseSettings):
         gt=0,
         validation_alias=AliasChoices("MAX_AUDIO_BYTES", "AI_MAX_AUDIO_BYTES"),
     )
-    # MinIO는 AI 컨테이너 내부에서 접근하므로 Compose 서비스 이름을 기본값으로 사용한다.
-    minio_endpoint: str = Field(
-        default="minio:9000",
-        validation_alias=AliasChoices("MINIO_ENDPOINT", "AI_MINIO_ENDPOINT"),
+    # Recorder service-to-service credentials are intentionally independent.
+    recorder_be_to_ai_token: str = Field(default="", validation_alias=AliasChoices("RECORDER_BE_TO_AI_TOKEN", "RECORDER_TOKEN"))
+    recorder_ai_to_be_token: str = Field(default="", validation_alias=AliasChoices("RECORDER_AI_TO_BE_TOKEN", "CALLBACK_TOKEN"))
+    # Backward-compatible field names for existing local test/config callers.
+    recorder_token: str = ""
+    callback_token: str = ""
+    livekit_recorder_url: str = Field(default="ws://livekit:7880", validation_alias=AliasChoices("LIVEKIT_RECORDER_URL"))
+    recorder_temp_dir: str = Field(default="/tmp/malhaebom-recorder", validation_alias=AliasChoices("RECORDER_TEMP_DIR"))
+    recorder_queue_capacity: int = Field(default=256, ge=1, le=100000, validation_alias=AliasChoices("RECORDER_QUEUE_CAPACITY"))
+    recorder_boundary_buffer_ms: int = Field(default=250, ge=0, le=5000, validation_alias=AliasChoices("RECORDER_BOUNDARY_BUFFER_MS"))
+    recorder_max_clock_skew_ms: int = Field(default=250, ge=0, le=10000, validation_alias=AliasChoices("RECORDER_MAX_CLOCK_SKEW_MS"))
+    recorder_max_concurrent_stt: int = Field(default=4, ge=1, le=32, validation_alias=AliasChoices("AI_STT_MAX_CONCURRENCY", "RECORDER_MAX_CONCURRENT_STT"))
+    recorder_callback_timeout_seconds: float = Field(
+        default=10.0,
+        gt=0,
+        validation_alias=AliasChoices("RECORDER_CALLBACK_TIMEOUT_SECONDS"),
     )
-    minio_access_key: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("MINIO_ACCESS_KEY", "AI_MINIO_ACCESS_KEY"),
+    recorder_callback_max_attempts: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        validation_alias=AliasChoices("RECORDER_CALLBACK_MAX_ATTEMPTS"),
     )
-    minio_secret_key: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("MINIO_SECRET_KEY", "AI_MINIO_SECRET_KEY"),
+    recorder_callback_retry_base_delay_seconds: float = Field(
+        default=0.05,
+        ge=0,
+        le=60,
+        validation_alias=AliasChoices(
+            "RECORDER_CALLBACK_RETRY_BASE_DELAY_SECONDS"
+        ),
     )
-    minio_bucket: str = Field(
-        default="stt-audio",
-        validation_alias=AliasChoices("MINIO_BUCKET", "AI_MINIO_BUCKET"),
+    recorder_failed_artifact_ttl_seconds: float = Field(
+        default=3600.0,
+        gt=0,
+        validation_alias=AliasChoices("RECORDER_FAILED_ARTIFACT_TTL_SECONDS"),
     )
-    minio_secure: bool = Field(
-        default=False,
-        validation_alias=AliasChoices("MINIO_SECURE", "AI_MINIO_SECURE"),
+    recorder_idempotency_ttl_seconds: float = Field(
+        default=3600.0,
+        gt=0,
+        validation_alias=AliasChoices("RECORDER_IDEMPOTENCY_TTL_SECONDS"),
     )
 
 

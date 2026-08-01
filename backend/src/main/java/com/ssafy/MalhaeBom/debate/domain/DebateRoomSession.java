@@ -63,6 +63,9 @@ public class DebateRoomSession {
     /** 방 상태 변경마다 증가하는 버전. WebSocket 수신자가 오래된 상태를 무시할 때 사용한다. */
     private long stateVersion;
 
+    /** Recorder worker session identity; remains stable for every transition in this room. */
+    private String recorderSessionId;
+
     /** 현재 발언 단계. 대기실에서는 null이다. */
     private Integer currentStageOrder;
 
@@ -132,6 +135,31 @@ public class DebateRoomSession {
             return;
         }
         makeSpectator(member);
+    }
+
+    /** 방을 나갈 수 있는지 검증한다. 진행 중인 토론의 참여자는 기록 보존을 위해 고정한다. */
+    public void validateLeave(Long userId) {
+        Member member = findMember(userId);
+        if (member == null || STATUS_WAITING.equals(status)) {
+            return;
+        }
+        if ((STATUS_PREPARING.equals(status) || STATUS_IN_PROGRESS.equals(status))
+            && ROLE_SPECTATOR.equals(member.getRole())) {
+            return;
+        }
+        throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+    }
+
+    /** 대기 중인 참여자/관전자 또는 진행 중인 관전자를 세션에서 제거한다. */
+    public boolean leave(Long userId) {
+        Member member = findMember(userId);
+        if (member == null) {
+            return false;
+        }
+        validateLeave(userId);
+        releaseSlots(userId);
+        members = new ArrayList<>(members);
+        return members.remove(member);
     }
 
     public void validateBecomeSpectator(Long userId) {
@@ -222,6 +250,12 @@ public class DebateRoomSession {
 
     /** 방장만 시작 가능하며, 모든 참여자가 역할을 선택했어야 한다. */
     public void start(Long requesterUserId) {
+        validateStart(requesterUserId);
+        this.status = STATUS_IN_PROGRESS;
+    }
+
+    /** Validates the start preconditions without changing session state. */
+    public void validateStart(Long requesterUserId) {
         if (!requesterUserId.equals(hostUserId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
@@ -231,7 +265,6 @@ public class DebateRoomSession {
         if (!canStart()) {
             throw new BusinessException(ErrorCode.DEBATE_START_NOT_READY);
         }
-        this.status = STATUS_IN_PROGRESS;
     }
 
     public void beginPreparing(
@@ -262,6 +295,16 @@ public class DebateRoomSession {
 
     public long advanceStateVersion() {
         return ++stateVersion;
+    }
+
+    public void armRecorderSession(String recorderSessionId) {
+        if (recorderSessionId == null || recorderSessionId.isBlank()) {
+            throw new IllegalArgumentException("recorderSessionId is required");
+        }
+        if (this.recorderSessionId != null && !this.recorderSessionId.equals(recorderSessionId)) {
+            throw new IllegalStateException("recorderSessionId is immutable");
+        }
+        this.recorderSessionId = recorderSessionId;
     }
 
     /** Returns the configured speech time for a slot. */

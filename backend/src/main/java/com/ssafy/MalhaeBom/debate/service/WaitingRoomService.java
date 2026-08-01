@@ -44,6 +44,29 @@ public class WaitingRoomService {
             session -> session.enter(user.getId(), user.getRealName()));
     }
 
+    public WaitingRoomStateRes leave(Long debateRoomId) {
+        User user = getCurrentUser();
+        return roomLockRegistry.withLock(
+            debateRoomId,
+            () -> {
+                requireRoomAccess(debateRoomId, user.getId());
+                DebateRoomSession session = findSession(debateRoomId);
+                session.validateLeave(user.getId());
+                boolean connectionRevoked = revokeConnectionIfParticipant(session, user.getId());
+                try {
+                    if (!session.leave(user.getId())) {
+                        return WaitingRoomStateRes.of(session);
+                    }
+                    return persist(session);
+                } catch (RuntimeException exception) {
+                    if (connectionRevoked) {
+                        restoreParticipantConnection(session, user.getId());
+                    }
+                    throw exception;
+                }
+            });
+    }
+
     public WaitingRoomStateRes toggleSpectator(Long debateRoomId) {
         User user = getCurrentUser();
         return updateRole(

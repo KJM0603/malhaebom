@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,6 +29,11 @@ public interface WaitingRoomApiSpec {
     @ApiResponse(useReturnTypeSchema = true)
     @PostMapping("/api/debate-rooms/{debateRoomId}/enter")
     ResponseEntity<WaitingRoomStateRes> enter(@PathVariable Long debateRoomId);
+
+    @Operation(summary = "토론방 퇴장 API", description = "현재 사용자를 대기방 또는 관전자 목록에서 제거한다.")
+    @ApiResponse(useReturnTypeSchema = true)
+    @DeleteMapping("/api/debate-rooms/{debateRoomId}/leave")
+    ResponseEntity<WaitingRoomStateRes> leave(@PathVariable Long debateRoomId);
 
     @Operation(
         summary = "역할 선택 API",
