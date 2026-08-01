@@ -154,13 +154,12 @@ def test_transcription_rejects_unregistered_utterance() -> None:
             "stage": "opening",
             "role": "입론자",
             "sequence": 1,
-            "audio_key": "samples/U999.wav",
+            "audio_path": "/tmp/malhaebom-recorder/U999.wav",
             "language": "ko",
         },
     )
 
     assert response.status_code == 404
-    assert response.json()["error"]["code"] == "UTTERANCE_NOT_FOUND"
 
 
 def test_transcription_job_contract() -> None:
@@ -179,24 +178,12 @@ def test_transcription_job_contract() -> None:
             "sequence": 1,
             "target_speaker_id": None,
             "time_limit_seconds": 120,
-            "audio_key": "samples/sample.wav",
+            "audio_path": "/tmp/malhaebom-recorder/sample.wav",
             "language": "ko",
         },
     )
 
-    assert response.status_code == 202
-    body = response.json()
-    assert body["success"] is True
-    assert body["data"]["jobType"] == "TRANSCRIPTION"
-    assert body["data"]["status"] == "PENDING"
-    assert body["data"]["debate_id"] == "D-001"
-    assert body["data"]["utterance_id"] == "U001"
-
-    job_response = client.get(
-        f"/internal/ai/v1/jobs/{body['data']['jobId']}",
-    )
-    assert job_response.status_code == 200
-    assert job_response.json()["data"]["status"] == "PENDING"
+    assert response.status_code == 404
 
 
 def test_evaluation_job_contract() -> None:
@@ -336,7 +323,7 @@ def test_validation_error_contract() -> None:
     """Invalid requests use the common error envelope."""
 
     response = client.post(
-        "/internal/ai/v1/transcriptions",
+        "/internal/ai/v1/evaluations",
         json={"debate_id": ""},
         headers={"X-Request-ID": "sample-request-id"},
     )
@@ -398,7 +385,7 @@ def test_transcription_retry_contract() -> None:
         stage="opening",
         role="입론자",
         sequence=1,
-        audio_key="samples/sample.wav",
+        audio_path="/tmp/malhaebom-recorder/sample.wav",
         language="ko",
     )
     job = job_store.create(

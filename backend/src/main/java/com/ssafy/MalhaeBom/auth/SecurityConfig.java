@@ -20,23 +20,37 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import com.ssafy.MalhaeBom.recording.AiCallbackTokenFilter;
 
 @Configuration
 @EnableMethodSecurity
 @EnableConfigurationProperties(AuthProperties.class)
 public class SecurityConfig {
 
+  /** The callback filter is owned by Spring Security, not the servlet container. */
+  @Bean
+  FilterRegistrationBean<AiCallbackTokenFilter> aiCallbackFilterRegistration(
+      AiCallbackTokenFilter callbackFilter) {
+    FilterRegistrationBean<AiCallbackTokenFilter> registration =
+        new FilterRegistrationBean<>(callbackFilter);
+    registration.setEnabled(false);
+    return registration;
+  }
+
   @Bean
   @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "true")
-  SecurityFilterChain dummySecurityFilterChain(HttpSecurity http) throws Exception {
+  SecurityFilterChain dummySecurityFilterChain(HttpSecurity http, AiCallbackTokenFilter callbackFilter) throws Exception {
     return http.csrf(csrf -> csrf.disable())
+        .addFilterBefore(callbackFilter, UsernamePasswordAuthenticationFilter.class)
         .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
         .build();
   }
 
   @Bean
   @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "false")
-  SecurityFilterChain jwtSecurityFilterChain(HttpSecurity http) throws Exception {
+  SecurityFilterChain jwtSecurityFilterChain(HttpSecurity http, AiCallbackTokenFilter callbackFilter) throws Exception {
     return http.csrf(csrf -> csrf.disable())
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
@@ -48,12 +62,14 @@ public class SecurityConfig {
                       "/api-docs/**",
                       "/swagger-ui/**",
                       "/swagger-ui.html",
-                      "/ws/**")
+                      "/ws/**",
+                      "/internal/backend/v1/debate-transcripts/**")
                   .permitAll()
                   .requestMatchers(HttpMethod.POST, "/api/auth/kakao/login", "/api/auth/refresh")
                   .permitAll();
               authorize.anyRequest().authenticated();
             })
+        .addFilterBefore(callbackFilter, UsernamePasswordAuthenticationFilter.class)
         .oauth2ResourceServer(oauth2 -> oauth2.jwt(withDefaults()))
         .build();
   }

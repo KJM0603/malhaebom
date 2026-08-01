@@ -109,6 +109,52 @@ class DebateRoomSessionTests {
     }
 
     @Test
+    void removesWaitingMemberAndReleasesSelectedSlotsWhenLeaving() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(2)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(
+                    new java.util.ArrayList<>(List.of(
+                        DebateRoomSession.RoleAssignment.builder()
+                            .stepOrder(1)
+                            .side(DebateRoomSession.SIDE_PRO)
+                            .userId(1L)
+                            .build())))
+                .build();
+
+        session.enter(1L, "participant");
+
+        assertThat(session.leave(1L)).isTrue();
+        assertThat(session.getMembers()).isEmpty();
+        assertThat(session.getRoleAssignments().get(0).getUserId()).isNull();
+    }
+
+    @Test
+    void allowsSpectatorToLeaveDuringDebateButKeepsParticipant() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+        session.enter(1L, "participant");
+        session.beginPreparing(1, List.of(1L), 5, 0L);
+        session.becomeSpectator(2L, "spectator");
+
+        assertThat(session.leave(2L)).isTrue();
+        assertThat(session.getMembers())
+            .extracting(DebateRoomSession.Member::getUserId)
+            .containsExactly(1L);
+        assertThatThrownBy(() -> session.leave(1L))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    @Test
     void assignsTheRequestedSideWhenAStageHasTwoSlots() {
         DebateRoomSession session =
             DebateRoomSession.builder()

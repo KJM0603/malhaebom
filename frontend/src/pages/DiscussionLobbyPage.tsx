@@ -959,7 +959,15 @@ export function DiscussionLobbyPage() {
     if (waitingState?.status === 'PREPARING' || waitingState?.status === 'IN_PROGRESS') {
       navigate(`/rooms/${roomId}/debate`);
     }
-  }, [navigate, roomId, waitingState?.status]);
+    if (waitingState?.status === 'FINISHED') {
+      navigate(
+        user.role === 'teacher'
+          ? `/teacher/rooms/${roomId}/result`
+          : `/rooms/${roomId}/result`,
+        { replace: true },
+      );
+    }
+  }, [navigate, roomId, user.role, waitingState?.status]);
 
   useEffect(() => {
     const list = chatListRef.current;

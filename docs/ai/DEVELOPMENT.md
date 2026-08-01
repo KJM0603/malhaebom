@@ -23,12 +23,6 @@ GMS_MODEL=whisper-1
 GMS_TIMEOUT_SECONDS=60
 MAX_AUDIO_BYTES=26214400
 
-MINIO_ENDPOINT=minio:9000
-MINIO_ACCESS_KEY=minioadmin
-MINIO_SECRET_KEY=minioadmin-local
-MINIO_BUCKET=stt-audio
-MINIO_SECURE=false
-
 AI_APP_NAME=malhaebom-ai
 AI_ENVIRONMENT=local
 AI_VERSION=0.1.0
@@ -80,9 +74,9 @@ GET http://localhost:8000/
 GET http://localhost:8000/health
 ```
 
-AI는 로컬 Whisper 모델을 실행하지 않고 `audio_key`로 MinIO object를 읽어 SSAFY GMS Whisper API로 전달한다. Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에서 들어오므로, 생성된 컨텍스트는 `IN_PROGRESS` 상태로 바로 시작한다. 이후 전사 요청은 `202`로 접수되고 job polling으로 결과를 확인한다.
+AI는 로컬 Whisper 모델을 실행하지 않고 recorder가 만든 private WAV를 SSAFY GMS Whisper API로 전달한다. 실제 recorder 경로에서는 Backend가 activate 요청에 `debateRoomId`, `topic`, `format`과 각 발언의 `transcriptId`, `recordingId`, `userId`, `stageOrder`, `team`, `role`을 담는다. AI는 세션을 `ARMED`로 전환하기 전에 이 manifest로 `debate_context_store`를 멱등 생성한다.
 
-토론 컨텍스트 생성:
+다음 컨텍스트 생성 API는 AI-001 수동·테스트 호환 경로다. recorder가 관리하는 같은 토론 ID를 이 API로 먼저 생성하지 않는다.
 
 ```text
 POST http://localhost:8000/internal/ai/v1/debate-contexts
@@ -109,57 +103,30 @@ Content-Type: application/json
 }
 ```
 
-전사 작업 접수:
-
-```text
-curl.exe -X POST http://localhost:8000/internal/ai/v1/transcriptions `
-  -H "Content-Type: application/json" `
-  -d '{
-    "debate_id":"D-001",
-    "utterance_id":"U001",
-    "speaker_id":"AFF1",
-    "user_id":"AFF1",
-    "team_id":"AFF",
-    "format":"modified_karl_popper_3v3",
-    "stage":"opening",
-    "role":"입론자",
-    "sequence":1,
-    "audio_key":"samples/U001.wav",
-    "language":"ko"
-  }'
-```
-
-응답의 `data.jobId`를 사용해 상태를 조회한다.
+전사는 별도 audio upload API를 사용하지 않는다. Backend가 recorder 세션의 prepare/activate/transition/cancel 요청을 보내고, worker가 발언 종료 시 WAV 생성과 GMS Whisper 요청을 자동 수행한 뒤 Backend callback으로 결과를 전달한다. callback은 Backend가 권위 있는 `DebateTranscript` 상태를 수락한 뒤 AI context에 투영한다. LiveKit track이 일시적으로 끊기면 현재 turn과 writer를 닫지 않으며, 같은 participant identity가 재접속해 보낸 오디오를 동일 `recording_id`에 이어 쓴다. 단계 경계까지 프레임이 전혀 없는 turn만 `TRACK_NO_AUDIO`로 실패 callback하고, 일부 프레임이 있는 turn은 부분 WAV라도 GMS로 전사한다.
 
 ```text
 curl.exe http://localhost:8000/internal/ai/v1/jobs/{jobId}
 curl.exe -X POST http://localhost:8000/internal/ai/v1/jobs/{jobId}/retry
 ```
 
-토론 종료:
+저장된 recorder context 확인:
 
 ```text
-PATCH http://localhost:8000/internal/ai/v1/debate-contexts/D-001/status
-Content-Type: application/json
-
-{"status":"ENDED"}
+GET http://localhost:8000/internal/ai/v1/debate-contexts/{debateRoomId}
 ```
 
 GMS key가 없거나 GMS·오디오 원본 요청이 실패하면 job이 `FAILED`가 된다. GMS key와 오디오 원문은 로그나 job 결과에 저장하지 않는다.
 
-전사가 성공하면 사전에 생성한 피드백용 전역 map의 해당 발언 `content`가 갱신된다. map은 `debate_id`를 최상위 key로 사용하고, `teams[team_id].users[user_id].utterances[utterance_id]`에서 발언을 조회한다. 기존 요청처럼 `user_id`가 없으면 `speaker_id`가 호환용 사용자 key로 사용된다.
+context map은 `debate_id`를 최상위 key로 사용하고, `teams[team_id].users[user_id].utterances[utterance_id]`에서 발언을 조회한다. `pro`는 `AFF`, `con`은 `NEG`로 저장한다. transition은 `start_time`, `end_time`과 토론 `ENDED` 상태를 기록한다. STT callback은 `transcription_status`, `content`, `language`, `model` 또는 `failure_code`를 기록하며 토론 종료 뒤 늦게 도착한 terminal 결과도 반영한다. 평가 요청이나 피드백 생성은 자동 실행하지 않는다.
 
-## MinIO 샘플 업로드
+이 context는 단일 FastAPI 프로세스의 메모리에만 있으므로 AI 재시작 시 복구되지 않는다. `ENDED`이고 모든 발언 전사가 terminal인 context는 기본 1시간의 lazy TTL 후 조회·투영 시 정리되며, `START_FAILED`로 시작되지 않은 PENDING context는 즉시 폐기된다. 재시작 복구·다중 replica 공유·피드백 실행 준비 판정은 후속 범위다.
 
-MinIO는 Compose의 `minio` 서비스로 실행되며, 예시 음성은 `AI/testdata/audio/samples/`에 둔다. `minio-seed` 서비스는 Compose 시작 시 샘플을 `stt-audio/samples/` 아래에 업로드한다.
+## Recorder 실행
 
-수동 업로드:
+Compose의 AI 서비스가 LiveKit audio-only recorder worker와 FastAPI를 함께 실행한다. Backend→AI 호출은 `RECORDER_BE_TO_AI_TOKEN`, AI→Backend callback은 `RECORDER_AI_TO_BE_TOKEN`으로 분리한다. recorder는 transcript별 private WAV를 만들고 callback ACK 이후 삭제한다.
 
-```powershell
-docker compose run --rm ai python scripts/seed_minio.py
-```
-
-MinIO API는 `http://localhost:9000`, Console은 `http://localhost:9001`에서 확인한다. 기본 개발 계정은 `.env`의 `MINIO_ACCESS_KEY`와 `MINIO_SECRET_KEY`로 설정하며 실제 비밀번호는 커밋하지 않는다.
+Python RTC는 `livekit==1.1.13` 기준이다. Backend prepare read timeout(`RECORDER_READ_TIMEOUT_MS`, 기본 35초)은 AI track 준비 timeout(`AI_REQUEST_TIMEOUT_SECONDS`, 기본 30초)보다 길게 둔다. 단계 전환과 전환 실패 후 취소 요청은 별도 connect/read timeout(`RECORDER_TRANSITION_CONNECT_TIMEOUT_MS` 기본 500ms, `RECORDER_TRANSITION_READ_TIMEOUT_MS` 기본 1000ms)과 1회 재시도를 사용해 scheduler와 room lock의 최대 점유 시간을 제한한다. STT job은 concurrency slot을 얻은 뒤 `TRANSCRIBING`을 callback하며 Backend는 그 시점에 watchdog deadline을 갱신한다. 실제 발언 종료 또는 진행 중인 GMS와 callback을 기다리는 timeout은 `RECORDER_RESULT_TIMEOUT_SECONDS`(기본 300초), callback retry는 `RECORDER_CALLBACK_MAX_ATTEMPTS`와 `RECORDER_CALLBACK_RETRY_BASE_DELAY_SECONDS`, terminal event/job replay 보존은 `RECORDER_IDEMPOTENCY_TTL_SECONDS`(기본 3600초)로 설정한다.
 
 ## AI Docker 실행
 
@@ -290,7 +257,7 @@ backend\gradlew.bat test
 docker build --target test -f backend/Dockerfile backend
 ```
 
-H2 테스트는 애플리케이션 로직을 빠르게 검증하는 용도다. PostgreSQL 전용 DDL과 Hibernate schema validation은 별도로 실제 PostgreSQL에 `data/schema.sql`을 적용한 뒤 Compose 기동 smoke test로 확인한다. 한글이 포함된 Windows 경로의 Gradle test worker argfile 인코딩은 로컬 전용 `backend/gradle.properties`에서 지정하며, Linux 배포 이미지에는 복사하지 않는다.
+H2 테스트는 애플리케이션 로직을 빠르게 검증하는 용도다. PostgreSQL 스키마 기준은 Backend JPA Entity와 `docs/DB_SCHEMA_GUIDE.md`이며 Compose 기동 smoke test로 확인한다. 한글이 포함된 Windows 경로의 Gradle test worker argfile 인코딩은 로컬 전용 `backend/gradle.properties`에서 지정하며, Linux 배포 이미지에는 복사하지 않는다.
 
 그룹 API는 BE-003 OAuth 연동 전 `X-Dummy-User-Id` 헤더로 사용자를 식별한다. 일반 `/api/**` 요청은 온보딩 완료 후 사용할 수 있다. Swagger UI에서는 `dummyUser` API Key 입력값으로 이 헤더를 자동 전송한다.
 
@@ -493,7 +460,7 @@ FE와 AI는 소스 디렉터리를 bind mount하므로 개발 중 변경 사항�
 
 Compose의 Backend 컨테이너는 `postgres:5432`로 PostgreSQL에 연결한다. 호스트의 `localhost`를 컨테이너 간 연결 주소로 사용하지 않는다.
 
-PostgreSQL 이미지는 `data/Dockerfile`에서 빌드하며 `data/schema.sql`을 초기화 스크립트로 포함한다. `learning_group.group_id`는 Identity 방식으로 생성된다. PostgreSQL 공식 이미지의 초기화 스크립트는 빈 데이터 volume을 처음 만들 때만 실행되므로, 기존 volume에는 전체 스크립트를 다시 실행하지 않는다. 기존 테이블에 Identity를 추가할 때는 다음 명령을 사용한다.
+PostgreSQL은 Compose의 공식 이미지를 사용하며 스키마 기준은 Backend JPA Entity다. `learning_group.group_id`는 Identity 방식으로 생성된다. PostgreSQL volume은 최초 생성 시에만 초기화되므로, 기존 volume에는 초기화가 다시 실행되지 않는다.
 
 ```text
 docker compose exec postgres psql -U malhaebom -d malhaebom -c "ALTER TABLE learning_group ALTER COLUMN group_id ADD GENERATED BY DEFAULT AS IDENTITY"
@@ -561,3 +528,6 @@ WEBSOCKET_ALLOWED_ORIGIN_PATTERNS=http://localhost:5173
 ```
 
 stub의 authorization code `teacher`, `student`는 개발 seed 사용자에 대응한다. 이 stub은 로컬 테스트 전용이며 실제 토큰·사용자 정보를 대신하거나 운영 환경에서 사용하지 않는다.
+# STT recorder boundary (S15P11A605-212)
+
+현재 구현 기준에서 LiveKit audio-only subscription과 transcript별 private WAV artifact를 사용한다. MinIO/seed service/`audio_key`는 실행 전제조건이 아니다. Compose AI는 recorder manager 보존을 위해 `uvicorn --reload` 없이 실행한다. Backend→AI는 `X-Recorder-Token`, AI→Backend는 `X-AI-Callback-Token`으로 인증한다.

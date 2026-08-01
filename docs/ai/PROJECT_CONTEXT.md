@@ -4,7 +4,7 @@
 
 현재 저장소의 공통 설명에 따르면 초등학생·중학생의 온라인 토론 수업을 지원하는 서비스를 목표로 한다. 교사는 그룹과 토론을 관리하고, 학생은 화상 토론에 참여하며, 토론 기록을 바탕으로 AI 피드백과 성장 분석을 제공하는 방향이다.
 
-현재 저장소에는 인증·그룹·토론방 상태 관리와 LiveKit 기반 화상 토론 흐름이 구현되어 있다. AI/STT·평가 생성과 운영 배포는 아직 별도 범위다.
+현재 저장소에는 인증·그룹·토론방 상태 관리, LiveKit 기반 화상 토론, Python recorder worker 기반 발언별 STT 흐름이 구현되어 있다. AI 평가·피드백 생성과 운영 배포는 아직 별도 범위다.
 
 ## 주요 사용자와 문제
 
@@ -33,8 +33,7 @@
 - `backend`: 카카오 Authorization Code 로그인, 신규 사용자 생성, 서비스 JWT·Refresh Token 발급·갱신·로그아웃 기반
 - `backend`: 인증된 토론방 LiveKit 토큰 API, 개발용 토큰 API, 단계별 mute/unmute 제어와 로컬 LiveKit Compose 설정
 - `AI/Dockerfile`: FastAPI 애플리케이션을 실행하기 위한 초기 컨테이너 정의
-- `data/schema.sql`: PostgreSQL 초기 테이블·키·관계 정의
-- `data/Dockerfile`: PostgreSQL 이미지에 초기 `schema.sql`을 포함하는 컨테이너 정의
+- `docs/DB_SCHEMA_GUIDE.md`: Backend JPA Entity 기반 PostgreSQL 스키마 기준
 - `backend/gradlew`, `backend/gradlew.bat`: Gradle Wrapper
 - `frontend`: React + TypeScript + Vite + styled-components 기반 앱, STOMP 대기실·실제 토론 화면과 `/dev/livekit` 개발용 직접 연결 테스트 페이지
 
@@ -47,11 +46,11 @@
 - 운영 환경에서는 카카오 로그인과 Bearer JWT를 사용하며, 개발·테스트 호환을 위해 `X-Dummy-User-Id`를 설정으로 유지한다.
 - AI 피드백과 성장 분석 로직
 
-현재 AI는 AI-001 JSON 작업 계약을 통해 Backend의 전사 요청을 받고, `audio_key`로 MinIO object를 읽어 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
+현재 AI는 Python recorder worker로 LiveKit microphone audio를 직접 구독하고, transcript별 private WAV를 SSAFY GMS의 `whisper-1` 모델로 background 전사한다. job 상태는 프로세스 메모리에 보관하며, durable queue·DB 저장·WebRTC 실시간 자막은 별도 범위다.
 
 Backend는 `debateRoomId`를 `malhaebom-debate-{debateRoomId}`로 매핑한다. 실제 화면은 인증된 `/livekit/token`·`/livekit/activate`·`/livekit/reconcile` 흐름을 사용하고, 현재 Redis 참가자만 연결 후 publish 권한을 얻으며 관전자는 subscribe만 허용된다. `DUMMY_AUTH_ENABLED=true`에서만 등록되는 `POST /api/dev/livekit/token`과 Frontend의 `/dev/livekit`은 독립 미디어 검증용으로 유지한다.
 
-Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> user -> utterance` 구조와 발언 메타데이터를 먼저 등록한다. STT 전사 성공 시 기존 발언의 `content`와 상태만 갱신하며, 이는 피드백 생성 전 단계의 process-local context다. 실제 평가·피드백 생성 로직과 영속 저장은 아직 구현 범위가 아니다.
+Backend가 recorder를 activate할 때 토론 주제·형식과 전체 transcript manifest를 함께 전달한다. AI는 recorder를 `ARMED`로 바꾸기 전에 `debate_context_store`에 `debate_id -> team -> user -> utterance` 구조를 멱등 생성하고, 발언 전환 시각과 STT 상태·본문·언어·모델 또는 실패 코드를 같은 발언에 누적한다. 이는 피드백 생성 전 단계의 process-local projection이며 Backend PostgreSQL이 전사 결과의 권위 있는 저장소다. 실제 평가·피드백 요청·생성 로직과 AI context 영속 저장은 아직 구현 범위가 아니다.
 
 ## 명시적으로 제외하거나 아직 확인할 수 없는 범위
 
@@ -66,7 +65,7 @@ Backend가 토론 생성 시 `debate_context_store`에 `debate_id -> team -> use
 
 ## 현재 개발 상태
 
-AI는 AI-001 작업 계약, in-memory job store, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, pydantic-settings, multipart parser가 있고, 로컬 Whisper·WebRTC 의존성은 없다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.5 기반 토론·리포트 Entity·Repository가 있다.
+AI는 AI-001 작업 계약, in-memory job/context store, LiveKit Python SDK recorder, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, LiveKit, pydantic-settings, multipart parser가 있고 로컬 Whisper 모델은 사용하지 않는다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.5 기반 토론·리포트 Entity·Repository가 있다.
 
 ## 주요 용어
 
@@ -107,7 +106,7 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 
 ## ERD 및 JPA 모델 상태 (2026-07-29)
 
-- `data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷의 18개 테이블 구조를 기준으로 한다.
+- Backend JPA 모델과 `docs/DB_SCHEMA_GUIDE.md`는 ERD v1.5 스냅샷의 18개 테이블 구조를 기준으로 한다.
 - v1.5에서 `individual_report`의 학생 참조는 `debate_room_role_id` 대신 필수 `user_id`를 사용한다.
 - `final_report.debate_room_id`는 `debate_room` FK이자 공유 PK로 사용해 토론방당 최종 리포트가 최대 1개만 존재하도록 한다.
 - `debate_room`에는 중간·최종 준비시간 활성화 여부와 초 단위 설정 컬럼이 추가되었다.
@@ -146,7 +145,7 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 토론방 목록 응답에는 참여자 수·정원·관전자 수·실시간 세션 상태가 없으므로 Frontend가 해당 값을 임의 생성하지 않는다. 종료 시각이 있으면 완료, 없으면 입장 가능한 대기 상태로 표시한다.
 - 교사 학생 관리 화면은 그룹 API가 제공하는 이름·프로필·참여 횟수·최신 개인 평가와 `P1`~`P4` 기준 점수를 사용한다. 누적 토론 이력은 그룹 API 계약에 포함되지 않아 이 화면에서 임의 생성하지 않는다.
 - 학생 마이페이지는 `/api/users/me/student-profile`로 누적 피드백과 참여 토론을 조회하고, 결과 화면은 `/api/users/me/debates/{debateRoomId}`로 개인 평가와 본인 발언·발언별 AI 피드백을 조회한다. 학생 토론 상세 계약에 없는 팀 평가는 임의 생성하지 않는다.
-- 토론 대기방은 최초 REST snapshot과 `/topic/debate-rooms/{id}/state` STOMP 구독으로 참여자·관전자·발언 슬롯·준비·시작 가능 상태를 표시한다. 더 큰 `stateVersion`만 적용하고 재연결 시 REST로 재동기화하며, 기존 3초 폴링은 사용하지 않는다. 채팅 계약이 없으므로 입력은 비활성화한다.
+- 토론 대기방은 최초 REST snapshot과 `/topic/debate-rooms/{id}/state` STOMP 구독으로 참여자·관전자·발언 슬롯·준비·시작 가능 상태를 표시한다. 더 큰 `stateVersion`만 적용하고 재연결 시 REST로 재동기화하며, 기존 3초 폴링은 사용하지 않는다. 방을 나갈 때 `DELETE /api/debate-rooms/{id}/leave`로 대기 중인 멤버 또는 진행 중인 관전자를 세션에서 제거하고, 채팅 계약이 없으므로 입력은 비활성화한다.
 - 학생 토론 화면은 `/api/debate-rooms/{debateRoomId}/help-requests`로 소속 그룹 교사에게 호출을 생성한다. 교사 대시보드는 관리 그룹별 `/api/groups/{groupId}/help-requests`를 전체 페이지 조회해 최신순으로 합쳐 전체 호출 기록에 표시한다.
 - 교사 화면의 공통 헤더는 알림 목록·미읽음 개수·읽음 처리 API를 사용하고, Bearer 인증 헤더를 포함한 `fetch` 스트림으로 `/api/notifications/stream`의 `help-request` SSE 이벤트를 구독한다. 실시간 이벤트 수신 시 목록과 미읽음 개수를 다시 조회한다.
 
@@ -201,3 +200,8 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 단일 현재 발언자의 `/advance`, 동시 발언 조기 전환 거부, 자동 단계 전환, `FINISHED` 결과 이동, 미디어 제어 실패 시 이전 상태 유지와 화면 경고를 구현했다.
 - 마지막 단계 전 준비시간은 `prepFinalEnabled=true`일 때 `prepFinalSeconds`를 사용한다. 마지막 단계 종료 후 준비시간은 없으며 transcript 예정 시각도 같은 규칙으로 계산한다.
 - Windows 호스트와 Docker에서 Backend 121개 테스트가 모두 통과해 test worker `ClassNotFoundException`이 제거됐다. Compose에서 교사·학생 입장부터 종료·DB 저장까지 실제 브라우저 흐름을 검증했고, Frontend lint·build도 통과했다.
+# STT recorder boundary (S15P11A605-212)
+
+현재 구현 기준에서 Python recorder worker가 LiveKit microphone audio를 직접 구독하고, Backend의 stateVersion/effectiveAt 발언 경계를 따라 transcript별 private WAV를 GMS Whisper로 전달한다. MinIO와 `audio_key`는 사용하지 않으며, PostgreSQL 스키마는 Backend JPA Entity와 `docs/DB_SCHEMA_GUIDE.md`를 기준으로 한다. 일시적인 LiveKit track 유실은 현재 turn과 writer를 유지해 재접속 오디오를 같은 `recording_id`에 이어 쓰고, 단계 종료까지 프레임이 없었던 turn만 `TRACK_NO_AUDIO`로 실패 처리한다.
+
+recorder activate manifest는 토론 주제·형식과 각 발언의 transcript/user/stage/team/role을 포함한다. AI는 이를 process-local `debate_context_store`에 먼저 반영한 뒤 세션을 `ARMED`로 전환한다. Backend가 STT callback을 수락한 결과만 context에 투영하고, 토론이 `ENDED`가 된 뒤 도착한 terminal callback도 해당 발언에 저장한다. 이 작업은 피드백 생성이나 평가 API 호출을 시작하지 않는다.

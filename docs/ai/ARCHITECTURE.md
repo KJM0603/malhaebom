@@ -24,16 +24,16 @@ flowchart LR
     LK[LiveKit SFU\nlocal Docker service]
     DB[(PostgreSQL 개발 스키마 + Docker init)]
     FE -->|Bearer REST + STOMP snapshot| BE
-    BE -->|전사 작업 접수·상태 조회| AI
+    BE -->|recorder lifecycle + transcript manifest| AI
     BE -->|그룹 저장·가입| DB
     BE -->|join JWT + Room Service mute/unmute| LK
     FE -->|Room.connect + media publish/subscribe| LK
     AI -->|multipart audio + whisper-1| GMS
 ```
 
-현재 AI의 전사 흐름은 `Backend JSON request -> 202 job -> MinIO audio_key read -> GMS Whisper -> job result`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다.
+현재 AI의 전사 흐름은 `Backend state event -> LiveKit Python recorder -> transcript별 private WAV -> GMS Whisper -> Backend callback`이다. Backend PostgreSQL이 전사 결과의 권위 있는 저장소이며 AI의 job과 피드백 입력용 context는 현재 프로세스 메모리에만 보관한다. 내구성 있는 작업 큐와 AI context DB 저장은 포함하지 않고 MinIO와 `audio_key`는 사용하지 않는다. LiveKit track이 일시적으로 끊겨도 현재 turn과 writer를 유지해 같은 participant identity의 재접속 오디오를 같은 `recording_id`에 이어 쓰며, 단계 종료 시 프레임이 전혀 없는 turn만 `TRACK_NO_AUDIO`로 실패 처리한다.
 
-Backend가 `POST /debate-contexts`로 토론·팀·사용자·발언 메타데이터를 먼저 등록하면 process-local `debate_context_store`가 이를 보관한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. STT 성공 시 기존 발언의 `content`와 `transcription_status`만 갱신하며, order·role·시간 정보는 사전 등록값을 유지한다. 팀 기준 T1~T4, 개인 기준 P1~P4는 컨텍스트 생성 시 기본 생성하고 평가 단계에서 채운다. 요청에 `user_id`가 있으면 이를 사용하고 없으면 AI-001 호환용 `speaker_id`를 사용한다.
+Backend의 recorder activate 요청은 토론 주제·형식과 각 발언의 transcript/user/stage/team/role을 포함한다. AI는 세션을 `ARMED`로 바꾸기 전에 이 manifest로 process-local `debate_context_store`를 멱등 생성한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. 발언 transition은 context를 먼저 검증하고 writer 경계 처리가 성공한 뒤 시작·종료 시각과 토론 `ENDED` 상태를 기록한다. Backend가 callback을 수락한 뒤에만 `PROCESSING`, `COMPLETED` 또는 `FAILED`와 text/language/model/failure code를 투영한다. 토론 종료보다 늦게 도착한 terminal callback도 저장할 수 있다. 같은 manifest의 재전송은 재사용하고 아직 처리하지 않은 발언의 새 recording ID만 갱신하며, 메타데이터나 terminal 결과 충돌은 fail-closed로 거부한다. Backend가 transition 전달 실패를 확정하고 `RECORDER_DELIVERY_FAILED`로 cancel하면 아직 STT를 시작하지 않은 발언도 같은 실패 상태로 투영한다. `POST /debate-contexts`는 AI-001 수동·테스트 호환 경로로 유지하며 실제 recorder 토론과 중복 사전 생성하지 않고, recorder 발언은 수동 STT 경로로 수정할 수 없다. 평가 요청과 피드백 생성은 이 흐름에서 시작하지 않는다.
 
 ## 주요 디렉터리
 
@@ -94,7 +94,7 @@ docs/ai/
 - AI `app/main.py`: canonical FastAPI app, 공통 응답·오류 처리와 router 등록을 담당한다.
 - AI `main.py`: Uvicorn·Docker Compose 호환 진입점으로 `app.main.app`을 노출한다.
 - AI `app/api/jobs.py`: AI-001 전사·평가 작업 접수와 job 조회·재시도를 담당한다.
-- AI `app/clients/audio_source.py`: MinIO의 `audio_key` object를 제한된 크기로 읽는다.
+- AI recorder 모듈: LiveKit audio-only subscription과 transcript별 WAV artifact를 관리한다.
 - AI `app/clients/gms.py`: GMS API 호출과 provider 응답을 내부 text 결과로 변환한다.
 - AI `app/services/transcription.py`: 오디오 검증과 GMS 전사 pipeline을 담당한다.
 - AI `app/services/jobs.py`: in-memory job 상태 전이와 background 전사 실행을 담당한다.
@@ -108,11 +108,11 @@ docs/ai/
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
 - 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
 - Backend WebSocket은 `/topic/debate-rooms/{debateRoomId}/state`에서 대기실·토론 진행 상태 snapshot을 STOMP 이벤트 envelope로 broadcast한다. SockJS HTTP handshake는 열어 두되 STOMP `CONNECT`에서 운영 Bearer JWT 또는 개발용 `X-Dummy-User-Id`를 검증하고, `SUBSCRIBE`·`SEND`에서는 활성 사용자이면서 해당 토론방 그룹의 소유자·구성원인 경우에만 방 destination에 접근하도록 제한한다. 허용 origin은 `WEBSOCKET_ALLOWED_ORIGIN_PATTERNS`로 관리한다.
-- `DebateStartService`는 방장 시작 요청 시 Redis 대기실의 역할 배정을 방별 불변 snapshot인 `debate_role_definition`, `debate_room_role`, `debate_transcript`로 사전 기록하고 Redis 상태를 5초 `PREPARING`으로 초기화한다. 대기실 변경·시작·단계 전환·미디어 재동기화는 같은 방 단위 striped lock을 공유해 단일 Backend 안에서 Redis read-modify-save를 직렬화한다. 시작·단계 전환은 LiveKit 정책을 선반영한 뒤 RDB transaction commit이 끝난 후 Redis 상태를 저장하고 이벤트를 발행한다. RDB commit 또는 Redis 저장이 실패하면 이전 LiveKit 정책으로 보상하며, 시작 snapshot 생성은 방별 기존 역할 레코드를 확인해 재시도 시 중복 생성하지 않는다. `DebateStateScheduler`는 500ms 주기로 만료된 준비·발언 단계를 `DebateStateMachine`으로 전환하고 동일 topic에 상태 이벤트를 broadcast한다. Redis session hash는 마지막 저장 후 6시간 TTL을 사용한다. 실행 중인 Backend는 keyspace expiration event로 repository 인덱스를 정리하며, 애플리케이션 중단 중 놓친 비내구성 이벤트로 인덱스에 만료 ID가 남더라도 scheduler는 `null` session을 건너뛴다. `DebateControlExecutor`는 참가자별 LiveKit audio/video mute 상태를 최대 3회 재시도한다. 시작 전 미접속은 시작 실패로 처리하고, 진행 중 이탈만 확인된 참가자는 3회 후 제어 대상에서 제외해 다음 단계로 진행한다. 실제 track 제어 실패는 이전 Redis 상태를 유지하며 자동 전환은 room별 backoff를 적용한다. 현재 scheduler와 striped lock은 단일 Backend 프로세스 기준이며 재시작 복구·다중 replica 분산 lock은 후속 범위다.
+- `DebateStartService`는 방장 시작 요청 시 Redis 대기실의 역할 배정을 방별 불변 snapshot인 `debate_role_definition`, `debate_room_role`, `debate_transcript`로 사전 기록하고 Redis 상태를 5초 `PREPARING`으로 초기화한다. 대기실 변경·시작·단계 전환·미디어 재동기화는 같은 방 단위 striped lock을 공유해 단일 Backend 안에서 Redis read-modify-save를 직렬화한다. 시작·단계 전환은 LiveKit 정책을 선반영한 뒤 RDB transaction commit이 끝난 후 Redis 상태를 저장하고 이벤트를 발행한다. RDB commit 또는 Redis 저장이 실패하면 이전 LiveKit 정책으로 보상하며, 시작 재시도에서는 기존 snapshot이 모두 `PENDING`인 경우에만 이전 역할·전사 행을 정리하고 현재 Redis 배정으로 다시 만든다. `DebateStateScheduler`는 500ms 주기로 만료된 준비·발언 단계를 `DebateStateMachine`으로 전환하고 동일 topic에 상태 이벤트를 broadcast한다. Redis session hash는 마지막 저장 후 6시간 TTL을 사용한다. 실행 중인 Backend는 keyspace expiration event로 repository 인덱스를 정리하며, 애플리케이션 중단 중 놓친 비내구성 이벤트로 인덱스에 만료 ID가 남더라도 scheduler는 `null` session을 건너뛴다. `DebateControlExecutor`는 참가자별 LiveKit audio/video mute 상태를 최대 3회 재시도한다. 시작 전 미접속은 시작 실패로 처리하고, 진행 중 이탈만 확인된 참가자는 3회 후 제어 대상에서 제외해 다음 단계로 진행한다. 실제 track 제어 실패는 이전 Redis 상태를 유지하며 자동 전환은 room별 backoff를 적용한다. 현재 scheduler와 striped lock은 단일 Backend 프로세스 기준이며 재시작 복구·다중 replica 분산 lock은 후속 범위다.
 
 ## 데이터베이스와 저장소
 
-Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. DB 스키마 기준 원본은 `data/schema.sql`이며, 공통 설정은 `ddl-auto=none`으로 DB 스키마에 관여하지 않는다. 개인 로컬 프로필은 반복 개발을 위해 `ddl-auto=create`로 Entity 기반 논리 스키마를 매번 재생성하고, Docker·공유·서버 환경은 환경변수로 `validate`를 명시해 기존 스키마와 Entity의 호환성을 검사한다. `data/Dockerfile`은 빈 PostgreSQL volume의 최초 초기화 스크립트로 `schema.sql`을 포함한다. 자세한 초기화·검증 절차는 `docs/DB_SCHEMA_GUIDE.md`를 따른다.
+Backend에 Spring Data JPA와 PostgreSQL JDBC 의존성이 선언되어 있다. 현재 DB 스키마 기준은 Backend JPA Entity이며, 자세한 초기화·검증 절차는 `docs/DB_SCHEMA_GUIDE.md`를 따른다.
 
 ## 인증과 권한
 
@@ -155,7 +155,10 @@ LiveKit은 로컬·dev·prod Compose 서비스로 실행된다. `LIVEKIT_URL`은
 
 AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 
-- `POST /internal/ai/v1/transcriptions`
+- `POST /internal/ai/v1/recording-sessions/prepare`
+- `POST /internal/ai/v1/recording-sessions/{session_id}/activate`
+- `POST /internal/ai/v1/recording-sessions/{session_id}/transition`
+- `POST /internal/ai/v1/recording-sessions/{session_id}/cancel`
 - `POST /internal/ai/v1/debate-contexts`
 - `GET /internal/ai/v1/debate-contexts/{debate_id}`
 - `PATCH /internal/ai/v1/debate-contexts/{debate_id}/status`
@@ -169,13 +172,13 @@ AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-전사 job은 MinIO bucket의 `audio_key` object를 읽어 다음 GMS endpoint로 전달한다.
+전사 job은 recorder가 생성한 private WAV artifact를 읽어 다음 GMS endpoint로 전달한다.
 
 ```text
 https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 ```
 
-GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·MinIO credential·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
+GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·오디오 원문·provider 응답 원문은 로그나 저장소에 기록하지 않는다.
 
 ## 변경 시 주의할 경계
 
@@ -210,11 +213,13 @@ flowchart LR
     BE -->|postgres:5432| DB
     BE -.->|token signing config| LK
     Browser -->|ws://localhost:7880| LK
-    AI -->|MinIO object read| ObjectStorage[MinIO]
-    AI -->|HTTPS multipart + whisper-1| GMS
+    AI -->|LiveKit audio-only subscription| LK
+    AI -->|private WAV multipart + whisper-1| GMS
+    BE -->|recorder HTTP + X-Recorder-Token| AI
+    AI -->|result callback + X-AI-Callback-Token| BE
 ```
 
-`postgres`는 Backend의 개발용 기동 환경을 제공하며 빈 volume을 처음 초기화할 때 `data/schema.sql`을 실행한다. 같은 volume에는 초기화 스크립트가 다시 실행되지 않으며, Backend는 `validate`로 스키마를 검사한다. 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 사용자 ID는 `1`과 `2`를 사용하고 역할은 온보딩 API에서 설정한다.
+`postgres`는 Backend의 개발용 기동 환경을 제공한다. 스키마 기준은 Backend JPA Entity와 `docs/DB_SCHEMA_GUIDE.md`이며, 별도 migration 도구는 아직 도입하지 않았다. `X-Dummy-User-Id` 기반 사용자 식별은 OAuth 연동 전 개발 검증용이며, User 팀의 최종 인증 구현으로 교체한다. 개발용 사용자 ID는 `1`과 `2`를 사용하고 역할은 온보딩 API에서 설정한다.
 
 컨테이너 간 통신에서는 Compose 서비스명인 `postgres`를 사용하고, 브라우저에서 접근하는 FE·Backend·AI 포트는 호스트의 `localhost`를 사용한다. AI의 job store는 프로세스 메모리 기반이므로 서버 재시작 후 작업 복구와 분산 worker는 제공하지 않는다.
 
@@ -232,7 +237,7 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 
 ## Backend ERD 도메인 구조 (2026-07-29)
 
-`data/schema.sql`과 Backend JPA 모델은 ERD v1.5 스냅샷을 기준으로 한다.
+Backend JPA 모델과 `docs/DB_SCHEMA_GUIDE.md`는 ERD v1.5 스냅샷을 기준으로 한다.
 
 - `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
 - `debate`: 토론방, 토론 역할 정의·배정, 발언 기록
@@ -241,4 +246,4 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 - `support`: 도움 요청 이력
 - `moderation`: 금칙어
 
-모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. 각 `@JoinColumn`은 `data/schema.sql`과 같은 이름의 FK를 선언한다. DB의 FK·기본값·CHECK 제약은 `data/schema.sql`이 기준이다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 유지한다. 자세한 근거는 `docs/ai/decisions/S15P11A605-194-jpa-foreign-key-mapping.md`와 `docs/ai/decisions/S15P11A605-189-v1.5-schema.md`를 참고한다.
+모듈 간 FK는 기존 서비스의 쓰기 경계를 유지하기 위해 `Long` 식별자 필드를 보존하고, 같은 컬럼에 `insertable=false`, `updatable=false`인 읽기 전용 연관관계를 함께 매핑한다. `final_report.debate_room_id`는 토론방과 최종 리포트의 1:1 관계를 보장하는 FK이자 공유 PK로 유지한다. 자세한 근거는 `docs/DB_SCHEMA_GUIDE.md`와 관련 결정 문서를 참고한다.

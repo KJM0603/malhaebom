@@ -1,11 +1,14 @@
 # MalhaeBom AI Internal API
 
-Backend가 호출하는 STT·토론 평가용 FastAPI 서비스다. 전사 요청은 비동기 job으로 접수되고, MinIO에서 `audio_key`에 해당하는 음성을 읽은 뒤 SSAFY GMS Whisper로 전달된다.
+Backend가 호출하는 STT·토론 평가용 FastAPI 서비스다. Python recorder worker가 LiveKit microphone track을 직접 구독해 발언별 private WAV를 만들고 SSAFY GMS Whisper로 전달한다. MinIO와 browser audio upload는 사용하지 않는다.
 
 ## API
 
-- `POST /internal/ai/v1/transcriptions`: 전사 job 접수
-- `POST /internal/ai/v1/debate-contexts`: 토론·팀·사용자·발언 슬롯 사전 생성
+- `POST /internal/ai/v1/recording-sessions/prepare`: LiveKit recorder 준비
+- `POST /internal/ai/v1/recording-sessions/{session_id}/activate`: 발언 manifest 활성화
+- `POST /internal/ai/v1/recording-sessions/{session_id}/transition`: stateVersion 전환 전달
+- `POST /internal/ai/v1/recording-sessions/{session_id}/cancel`: recorder 세션 취소
+- `POST /internal/ai/v1/debate-contexts`: AI-001 수동·테스트용 토론 컨텍스트 생성
 - `GET /internal/ai/v1/debate-contexts/{debate_id}`: 토론 컨텍스트 조회
 - `PATCH /internal/ai/v1/debate-contexts/{debate_id}/status`: 토론 상태 변경
 - `POST /internal/ai/v1/evaluations`: 팀·개인 평가 job 접수
@@ -13,13 +16,13 @@ Backend가 호출하는 STT·토론 평가용 FastAPI 서비스다. 전사 요�
 - `POST /internal/ai/v1/jobs/{jobId}/retry`: 실패 job 재시도
 - `GET /health`: 서비스 상태 확인
 
-전사 요청은 `202 Accepted`와 `jobId`를 즉시 반환한다. background task가 다음 순서로 작업한다.
+recorder 전사 요청은 별도 audio upload API가 없다. Backend가 prepare/activate/transition을 전달하면 worker가 발언 경계별 WAV를 만들고, 발언 종료 시 자동으로 GMS Whisper를 호출한 뒤 Backend callback으로 결과를 전달한다.
 
 ```text
-audio_key → MinIO object read → audio validation → GMS Whisper → job result
+Backend state event → LiveKit audio subscription → transcript별 private WAV → GMS Whisper → idempotent Backend callback
 ```
 
-Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에 대해서만 들어온다. 따라서 컨텍스트를 생성하는 순간 상태는 `IN_PROGRESS`로 시작한다. 전사 완료 후에는 미리 만들어 둔 발언의 `content`만 채워지며, 전사 상태는 `COMPLETED`가 된다.
+실제 recorder 경로에서는 Backend의 activate manifest가 토론 주제·형식과 전체 transcript/user/stage/team/role을 전달한다. AI는 recorder를 `ARMED`로 바꾸기 전에 process-local context를 멱등 생성하고, 발언 transition과 Backend가 수락한 STT callback으로 시간·상태·본문·언어·모델 또는 실패 코드를 채운다. 토론 종료 뒤 늦게 도착한 terminal STT 결과도 저장하며 평가 요청은 자동으로 시작하지 않는다.
 
 평가 요청도 `202 Accepted`와 `jobId`로 접수한다. background runner는 GMS의 OpenAI 호환 Chat Completions endpoint를 호출하고, 팀 평가와 모든 개인 평가가 끝난 뒤 발언별 피드백을 조립한다. 팀·개인 결과 중 하나라도 실패하면 부분 결과를 저장하지 않는다.
 
@@ -72,43 +75,13 @@ AI_EVALUATION_RETRY_BASE_DELAY_SECONDS=0.2
 }
 ```
 
-토론이 끝나면 `PATCH /internal/ai/v1/debate-contexts/D-001/status`에 `{"status":"ENDED"}`를 보내 종료 상태로 변경한다.
+위 수동 context만 사용하는 경우 토론이 끝나면 `PATCH /internal/ai/v1/debate-contexts/D-001/status`에 `{"status":"ENDED"}`를 보내 종료 상태로 변경한다. recorder 경로에서는 마지막 transition이 상태를 변경하므로 같은 토론 ID를 수동 API로 먼저 생성하지 않는다.
 
-### 전사 요청 예시
-
-```json
-{
-    "debate_id": "D-001",
-  "utterance_id": "U001",
-    "speaker_id": "AFF1",
-    "user_id": "AFF1",
-  "team_id": "AFF",
-  "format": "modified_karl_popper_3v3",
-  "stage": "opening",
-  "role": "입론자",
-  "sequence": 1,
-  "target_speaker_id": null,
-  "time_limit_seconds": 120,
-  "audio_key": "samples/U001.wav",
-  "language": "ko"
-}
-```
-
-작업이 완료되면 `GET /internal/ai/v1/jobs/{jobId}`의 `data.result`에서 다음 형식으로 확인한다.
-
-```json
-{
-  "text": "전사된 내용",
-  "language": "ko",
-  "model": "whisper-1"
-}
-```
-
-오디오 URL, 오디오 원문, GMS 응답 원문은 API 응답이나 로그에 저장하지 않는다. GPT 교정 단계는 사용하지 않는다.
+발언별 결과는 callback으로만 전달하며 오디오 URL, 오디오 원문, GMS 응답 원문은 API 응답이나 로그에 저장하지 않는다. GPT 교정 단계는 사용하지 않는다.
 
 ## 전역 토론 세션 map
 
-Backend의 컨텍스트 생성 요청은 process-local `debate_context_store`에 다음 계층으로 미리 생성된다.
+recorder activate manifest 또는 AI-001 수동 생성 요청은 process-local `debate_context_store`에 다음 계층을 만든다.
 
 ```text
 debate_id
@@ -117,21 +90,15 @@ debate_id
         └── utterances[utterance_id]
 ```
 
-팀 리포트와 사용자 개별 리포트는 각각 팀 기준 `T1~T4`, 개인 기준 `P1~P4`가 들어 있는 `criteria` 배열로 생성하고, 평가 단계에서 rating·observation·improvement를 채운다. 발언도 order·role·시간·criterion_ids를 먼저 만들며 `content`만 비워 둔다. 동일한 `utterance_id`가 다시 처리되면 기존 발언의 content와 STT 상태만 갱신한다. 전사 요청은 `user_id`를 우선 사용하고, 기존 AI-001 요청에는 `speaker_id`를 호환용으로 사용할 수 있다.
+팀 리포트와 사용자 개별 리포트는 각각 팀 기준 `T1~T4`, 개인 기준 `P1~P4`가 들어 있는 `criteria` 배열로 생성하고, 평가 단계에서 rating·observation·improvement를 채운다. recorder 발언은 `transcriptId`를 utterance key로 사용하고 `pro/con`을 `AFF/NEG`로 변환한다. 같은 manifest 재전송은 재사용하되 terminal 결과는 덮어쓰지 않으며, recorder가 관리하는 발언은 AI-001 수동 STT 경로로 변경할 수 없다. 기존 AI-001 수동 요청은 `user_id`를 우선 사용하고 없으면 `speaker_id`를 호환용으로 사용한다.
 
 이 map은 현재 프로세스 메모리에만 존재하며 서버 재시작·다중 AI 인스턴스 간 공유는 지원하지 않는다.
 
-## MinIO 예시 파일
+## Recorder artifact와 보안
 
-비식별 예시 음성파일은 `AI/testdata/audio/samples/`에 둔다. Compose의 `minio-seed`가 파일을 `stt-audio/samples/` 아래에 업로드한다.
+recorder는 private temporary directory에 transcript별 WAV를 만들고 Backend callback ACK 이후 파일을 삭제한다. Backend→AI 호출은 `X-Recorder-Token`, AI→Backend callback은 `X-AI-Callback-Token`으로 각각 인증한다. token, raw audio, transcript 원문, GMS key는 로그·응답에 남기지 않는다. 오디오 입력은 MinIO나 `audio_key`가 아니라 recorder가 생성한 `recording_id`와 private WAV artifact다.
 
-수동 업로드:
-
-```powershell
-docker compose run --rm ai python scripts/seed_minio.py
-```
-
-MinIO API는 `http://localhost:9000`, Console은 `http://localhost:9001`에서 확인한다. 접속정보는 `.env`의 `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`로 주입한다.
+RTC dependency는 `livekit==1.1.13`으로 고정한다. recorder는 expected participant별 rolling tail을 유지해 Backend `effectiveAt` 경계로 자른다. 일시적인 track continuity 단절은 현재 turn과 writer를 유지하고, 같은 participant identity가 재접속해 보낸 오디오를 동일 `recording_id`에 이어 쓴다. 단계 경계까지 오디오가 한 프레임도 없었던 turn만 `TRACK_NO_AUDIO`로 callback하며, 프레임이 일부라도 있으면 부분 발언 WAV를 GMS로 전사한다. STT concurrency slot을 획득한 뒤 `TRANSCRIBING` ACK를 받은 job만 GMS를 호출하며 callback 재시도 횟수와 지수 backoff는 환경 변수로 조정한다. cancel과 terminal transition replay 정보는 기본 1시간(`RECORDER_IDEMPOTENCY_TTL_SECONDS`) 보존한다.
 
 ## 로컬 실행
 

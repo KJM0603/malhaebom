@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.ssafy.MalhaeBom.recording.RecorderSessionService;
+import com.ssafy.MalhaeBom.recording.RecorderProperties;
+import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository.RecorderTranscriptProjection;
 
 @Service
 @RequiredArgsConstructor
@@ -51,6 +55,8 @@ public class DebateStartService {
     private final DebateRoomLockRegistry roomLockRegistry;
     private final DebateRoomAccessService roomAccessService;
     private final PlatformTransactionManager transactionManager;
+    private final RecorderSessionService recorderSessionService;
+    private final RecorderProperties recorderProperties;
 
     public WaitingRoomStateRes start(Long debateRoomId) {
         return roomLockRegistry.withLock(debateRoomId, () -> startLocked(debateRoomId));
@@ -63,9 +69,10 @@ public class DebateStartService {
         if (!roomAccessService.canAccess(debateRoomId, currentUser.getId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
+        // Validate all user/state preconditions before touching recorder or relational state.
+        session.validateStart(currentUser.getId());
         DebateRoomSession previous = sessionBeforeStart(session);
 
-        session.start(currentUser.getId());
         String debateType = session.getDebateType() == null
             ? room.getDebateType()
             : session.getDebateType();
@@ -76,6 +83,23 @@ public class DebateStartService {
         if (steps.isEmpty()) {
             throw new BusinessException(ErrorCode.DEBATE_START_NOT_READY);
         }
+
+        validateRecorderConfiguration(room, debateType, steps, session);
+        validateRetrySnapshot(debateRoomId);
+
+        String recorderSessionId = session.getRecorderSessionId() == null
+            ? "room-" + debateRoomId + "-" + UUID.randomUUID()
+            : session.getRecorderSessionId();
+        boolean recorderPrepared = false;
+        recorderSessionService.prepare(
+            debateRoomId,
+            recorderSessionId,
+            session.getRoleAssignments().stream()
+                .map(DebateRoomSession.RoleAssignment::getUserId)
+                .filter(java.util.Objects::nonNull)
+                .toList());
+        session.armRecorderSession(recorderSessionId);
+        recorderPrepared = true;
 
         Map<Integer, DebateRoomSession.Step> firstStepByOrder = steps.stream()
             .collect(Collectors.toMap(
@@ -88,47 +112,110 @@ public class DebateStartService {
         Map<Integer, LocalDateTime> stageStartTimes = stageStartTimes(steps, transcriptBaseTime, session);
 
         int firstStageOrder = steps.get(0).getOrder();
-        session.beginPreparing(
-            firstStageOrder,
-            debateStateMachine.speakerIds(session, firstStageOrder),
-            INITIAL_PREPARATION_SECONDS,
-            now.toEpochMilli());
         try {
-            controlExecutor.applyOrThrow(session, previous);
             new TransactionTemplate(transactionManager)
                 .executeWithoutResult(
-                    transactionStatus ->
-                        createStartRecords(
-                            debateRoomId,
-                            debateType,
-                            session,
-                            steps,
-                            firstStepByOrder,
-                            stageStartTimes));
+                    transactionStatus -> createStartRecords(
+                        debateRoomId, debateType, session, steps, firstStepByOrder, stageStartTimes,
+                        recorderSessionId));
+            List<com.ssafy.MalhaeBom.recording.RecorderClient.Turn> turns = recorderManifest(
+                debateRoomId, recorderSessionId);
+            recorderSessionService.activate(debateRoomId, recorderSessionId,
+                room.getDebateTopic(), debateType,
+                session.getStateVersion(), session.getStateVersion() + 1, turns);
+            session.start(currentUser.getId());
+            session.armRecorderSession(recorderSessionId);
+            session.beginPreparing(
+                firstStageOrder,
+                debateStateMachine.speakerIds(session, firstStageOrder),
+                INITIAL_PREPARATION_SECONDS,
+                now.toEpochMilli());
+            controlExecutor.applyOrThrow(session, previous);
             session.advanceStateVersion();
             persistSession(session);
         } catch (LiveKitControlException exception) {
             compensateMedia(previous, session);
+            cancelRecorder(debateRoomId, recorderSessionId, recorderPrepared, "START_FAILED");
             throw new BusinessException(ErrorCode.DEBATE_MEDIA_CONTROL_FAILED);
         } catch (RuntimeException exception) {
             compensateMedia(previous, session);
+            cancelRecorder(debateRoomId, recorderSessionId, recorderPrepared, "START_FAILED");
             throw exception;
         }
 
         WaitingRoomStateRes state = WaitingRoomStateRes.of(session);
-        statePublisher.publish(DebateRoomStateEventType.DEBATE_PREPARING, state);
-        return state;
+        try {
+            statePublisher.publish(DebateRoomStateEventType.DEBATE_PREPARING, state);
+            return state;
+        } catch (RuntimeException publishFailure) {
+            // Redis, media policy, and recorder activation are already committed.
+            // Keep the recorder alive so a transient STOMP failure cannot leave
+            // a running debate without audio capture.
+            log.error("Debate start state publish failed after commit. roomId={}", debateRoomId,
+                publishFailure);
+            throw publishFailure;
+        }
     }
 
-    private void createStartRecords(
+    private List<com.ssafy.MalhaeBom.recording.RecorderClient.Turn> recorderManifest(
+        Long debateRoomId, String recorderSessionId) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            List<RecorderTranscriptProjection> projections =
+                debateTranscriptRepository.findRecorderProjectionByDebateRoomId(debateRoomId);
+            for (RecorderTranscriptProjection projection : projections) {
+                if (projection.getTranscriptId() == null) continue;
+                String expectedRecordingId = RecorderSessionService.recordingId(
+                    recorderSessionId, projection.getTranscriptId());
+                boolean unused = projection.getStatus() == null
+                    || projection.getStatus()
+                        == com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus.PENDING;
+                if (unused && !expectedRecordingId.equals(projection.getRecordingId())) {
+                    debateTranscriptRepository.findById(projection.getTranscriptId()).ifPresent(t ->
+                        t.assignRecording(expectedRecordingId));
+                }
+            }
+            List<RecorderTranscriptProjection> refreshed =
+                debateTranscriptRepository.findRecorderProjectionByDebateRoomId(debateRoomId);
+            boolean invalid = refreshed.stream().anyMatch(p ->
+                p.getTranscriptId() == null || p.getTranscriptId() <= 0
+                    || p.getUserId() == null || p.getUserId() <= 0
+                    || p.getStageOrder() == null || p.getStageOrder() <= 0
+                    || p.getRecordingId() == null || p.getRecordingId().isBlank()
+                    || !("pro".equals(p.getTeam()) || "con".equals(p.getTeam()))
+                    || p.getRole() == null || p.getRole().isBlank()
+                    || p.getRole().length() > 50);
+            if (invalid) {
+                throw new BusinessException(ErrorCode.DEBATE_RECORDER_MANIFEST_INVALID);
+            }
+            return refreshed.stream()
+                .map(p -> new com.ssafy.MalhaeBom.recording.RecorderClient.Turn(
+                    p.getTranscriptId(), p.getUserId(), "user-" + p.getUserId(),
+                    p.getStageOrder(), p.getRecordingId(), p.getTeam(), p.getRole()))
+                .toList();
+        });
+    }
+
+    private void cancelRecorder(Long debateRoomId, String sessionId, boolean prepared, String reason) {
+        if (!prepared) return;
+        try {
+            recorderSessionService.cancel(debateRoomId, sessionId, reason);
+        } catch (RuntimeException cancelFailure) {
+            log.warn("Recorder cancellation failed. roomId={}, sessionId={}", debateRoomId, sessionId,
+                cancelFailure);
+        }
+    }
+
+    private List<DebateTranscript> createStartRecords(
         Long debateRoomId,
         String debateType,
         DebateRoomSession session,
         List<DebateRoomSession.Step> steps,
         Map<Integer, DebateRoomSession.Step> firstStepByOrder,
-        Map<Integer, LocalDateTime> stageStartTimes) {
+        Map<Integer, LocalDateTime> stageStartTimes,
+        String recorderSessionId) {
+        List<DebateTranscript> created = new java.util.ArrayList<>();
         if (debateRoomRoleRepository.existsByDebateRoomId(debateRoomId)) {
-            return;
+            resetPendingStartRecords(debateRoomId);
         }
         for (DebateRoomSession.RoleAssignment assignment : session.getRoleAssignments()) {
             DebateRoomSession.Step step = firstStepByOrder.get(assignment.getStepOrder());
@@ -154,9 +241,105 @@ public class DebateStartService {
                 LocalDateTime spokenAt = stageStartTimes.get(assignment.getStepOrder());
                 LocalDateTime endedAt =
                     spokenAt.plusSeconds(stageSeconds(steps, assignment.getStepOrder()));
-                debateTranscriptRepository.save(
+                DebateTranscript transcript = debateTranscriptRepository.save(
                     DebateTranscript.create(roomRole.getId(), spokenAt, endedAt));
+                if (transcript != null && transcript.getId() != null) {
+                    transcript.assignRecording(
+                        com.ssafy.MalhaeBom.recording.RecorderSessionService.recordingId(
+                            recorderSessionId, transcript.getId()),
+                        endedAt.plusSeconds(recorderProperties.resultTimeoutSeconds()));
+                }
+                if (transcript != null) created.add(transcript);
             }
+        }
+        return created;
+    }
+
+    private void resetPendingStartRecords(Long debateRoomId) {
+        List<DebateRoomRole> existingRoles =
+            debateRoomRoleRepository.findAllByDebateRoomId(debateRoomId);
+        if (existingRoles.isEmpty()) {
+            throw new BusinessException(ErrorCode.DEBATE_START_SNAPSHOT_CONFLICT);
+        }
+        List<Long> roleIds = existingRoles.stream()
+            .map(DebateRoomRole::getId)
+            .filter(java.util.Objects::nonNull)
+            .toList();
+        List<DebateTranscript> existingTranscripts = roleIds.isEmpty()
+            ? List.of()
+            : debateTranscriptRepository.findAllByDebateRoomRoleIdIn(roleIds);
+        boolean resettable = existingTranscripts.stream().allMatch(transcript ->
+            transcript.getStatus() == null
+                || transcript.getStatus() == com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus.PENDING);
+        if (!resettable) {
+            throw new BusinessException(ErrorCode.DEBATE_START_SNAPSHOT_CONFLICT);
+        }
+        debateTranscriptRepository.deleteAllInBatch(existingTranscripts);
+        debateRoomRoleRepository.deleteAllInBatch(existingRoles);
+        List<Long> definitionIds = existingRoles.stream()
+            .map(DebateRoomRole::getDebateRoleDefinitionId)
+            .filter(java.util.Objects::nonNull)
+            .toList();
+        if (!definitionIds.isEmpty()) {
+            debateRoleDefinitionRepository.deleteAllByIdInBatch(definitionIds);
+        }
+    }
+
+    private void validateRetrySnapshot(Long debateRoomId) {
+        if (!debateRoomRoleRepository.existsByDebateRoomId(debateRoomId)) {
+            return;
+        }
+        List<DebateRoomRole> existingRoles =
+            debateRoomRoleRepository.findAllByDebateRoomId(debateRoomId);
+        if (existingRoles.isEmpty()) {
+            throw new BusinessException(ErrorCode.DEBATE_START_SNAPSHOT_CONFLICT);
+        }
+        List<Long> roleIds = existingRoles.stream()
+            .map(DebateRoomRole::getId)
+            .filter(java.util.Objects::nonNull)
+            .toList();
+        List<DebateTranscript> transcripts = roleIds.isEmpty()
+            ? List.of()
+            : debateTranscriptRepository.findAllByDebateRoomRoleIdIn(roleIds);
+        if (transcripts.stream().anyMatch(transcript ->
+            transcript.getStatus() != null
+                && transcript.getStatus() != com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus.PENDING)) {
+            throw new BusinessException(ErrorCode.DEBATE_START_SNAPSHOT_CONFLICT);
+        }
+    }
+
+    private void validateRecorderConfiguration(
+        DebateRoom room,
+        String debateType,
+        List<DebateRoomSession.Step> steps,
+        DebateRoomSession session) {
+        if (room.getDebateTopic() == null || room.getDebateTopic().isBlank()
+            || room.getDebateTopic().length() > 500
+            || debateType == null || debateType.isBlank() || debateType.length() > 30) {
+            throw new BusinessException(ErrorCode.DEBATE_RECORDER_MANIFEST_INVALID);
+        }
+        boolean invalidStep = steps.stream().anyMatch(step ->
+            step.getOrder() <= 0
+                || step.getSeconds() <= 0
+                || step.getSeconds() > Integer.MAX_VALUE
+                || step.getSide() == null
+                || !("pro".equals(step.getSide()) || "con".equals(step.getSide()))
+                || step.getLabel() == null
+                || step.getLabel().isBlank()
+                || step.getLabel().length() > 50);
+        java.util.Set<Integer> stepOrders = steps.stream()
+            .map(DebateRoomSession.Step::getOrder)
+            .collect(Collectors.toSet());
+        boolean invalidAssignment = session.getRoleAssignments().stream().anyMatch(assignment ->
+            assignment.getStepOrder() <= 0
+                || !stepOrders.contains(assignment.getStepOrder())
+                || assignment.getSide() == null
+                || !("pro".equals(assignment.getSide()) || "con".equals(assignment.getSide()))
+                || assignment.getRoleLabel() == null
+                || assignment.getRoleLabel().isBlank()
+                || assignment.getRoleLabel().length() > 50);
+        if (invalidStep || invalidAssignment) {
+            throw new BusinessException(ErrorCode.DEBATE_RECORDER_MANIFEST_INVALID);
         }
     }
 
@@ -234,6 +417,7 @@ public class DebateStartService {
             .prepFinalSeconds(session.getPrepFinalSeconds())
             .status(DebateRoomSession.STATUS_WAITING)
             .stateVersion(session.getStateVersion())
+            .recorderSessionId(session.getRecorderSessionId())
             .currentStageOrder(null)
             .currentSpeakerIds(new java.util.ArrayList<>())
             .remainingStageTimeSeconds(null)
