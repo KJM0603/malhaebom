@@ -25,3 +25,13 @@ class EvaluationLlmClient(Protocol):
         """대상 사용자 한 명의 P1~P4 평가 JSON을 생성한다."""
 
         ...
+
+    async def generate_growth_feedback(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> str:
+        """계산이 끝난 P1~P4 누적 상태를 학생용 문장으로 표현한다."""
+
+        ...

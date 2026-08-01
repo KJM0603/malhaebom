@@ -1,0 +1,236 @@
+"""AI-017 누적 정책과 표현 계층의 합성 데이터 검증."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+import json
+
+import pytest
+
+from app.errors import EvaluationRetryExhaustedError
+from app.schemas.growth import (
+    GrowthEvaluationRequest,
+    GrowthMetricCode,
+    GrowthStatus,
+)
+from app.services.growth_feedback import GrowthFeedbackService
+from app.services.growth_policy import analyze_growth
+from app.services.structured_llm import StructuredLlmExecutor
+
+
+class MockGrowthClient:
+    def __init__(self, responses: list[str]) -> None:
+        self.responses = list(responses)
+        self.calls: list[tuple[str, str]] = []
+
+    async def generate_growth_feedback(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> str:
+        self.calls.append((system_prompt, user_prompt))
+        return self.responses.pop(0)
+
+
+def _executor(max_attempts: int = 1) -> StructuredLlmExecutor:
+    return StructuredLlmExecutor(
+        attempt_timeout_seconds=1,
+        total_timeout_seconds=5,
+        max_attempts=max_attempts,
+        retry_base_delay_seconds=0,
+    )
+
+
+def _request(
+    normalized_successes: list[int],
+    *,
+    reliability: float = 0.9,
+    rubric_versions: list[str] | None = None,
+) -> GrowthEvaluationRequest:
+    start = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    metric_codes = list(GrowthMetricCode)
+    sessions = []
+    versions = rubric_versions or ["rubric-v1"] * len(normalized_successes)
+    for session_index, normalized_success in enumerate(
+        normalized_successes,
+        start=1,
+    ):
+        metrics = []
+        for metric_index, metric_code in enumerate(metric_codes, start=1):
+            success_count = (
+                2 - normalized_success
+                if metric_code == GrowthMetricCode.TOPIC_SHIFT
+                else normalized_success
+            )
+            metrics.append(
+                {
+                    "metric_code": metric_code,
+                    "success_count": success_count,
+                    "opportunity_count": 2,
+                    "evidence_transcript_ids": [
+                        session_index * 100 + metric_index
+                    ],
+                }
+            )
+        sessions.append(
+            {
+                "individual_report_id": 1000 + session_index,
+                "debate_room_id": 2000 + session_index,
+                "completed_at": start + timedelta(days=session_index),
+                "observation": {
+                    "rubric_version": versions[session_index - 1],
+                    "observation_schema_version": "growth-observation-v1",
+                    "session_reliability": reliability,
+                    "preparation_type": "prepared",
+                    "topic_difficulty": "medium",
+                    "role_codes": ["opening"],
+                    "metrics": metrics,
+                },
+            }
+        )
+    return GrowthEvaluationRequest.model_validate(
+        {"user_id": 77, "sessions": sessions}
+    )
+
+
+def _narrative(
+    status: GrowthStatus = GrowthStatus.IMPROVING,
+) -> str:
+    return json.dumps(
+        {
+            "headline": "최근 토론에서 근거를 연결하는 행동이 늘었어요.",
+            "growth_summary": (
+                "최근 세 토론에서 여러 기준의 긍정적인 변화가 관찰됐어요."
+            ),
+            "criteria": [
+                {
+                    "criterion_code": f"P{number}",
+                    "growth_status": status,
+                    "observation": "최근 관찰에서 행동 성공 비율이 높아졌어요.",
+                    "student_message": "좋은 흐름을 다음 토론에도 이어가 보세요.",
+                    "next_action": "주장 뒤에 이유를 한 문장 덧붙이세요.",
+                    "suggested_phrase": "그 이유는 다음과 같습니다.",
+                }
+                for number in range(1, 5)
+            ],
+            "priority_next_action": (
+                "주장 뒤에 근거와의 연결을 한 문장으로 설명하세요."
+            ),
+            "limitations": [],
+        },
+        ensure_ascii=False,
+    )
+
+
+def test_less_than_three_sessions_does_not_call_llm() -> None:
+    client = MockGrowthClient([])
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(service.generate(_request([0, 1])))
+
+    assert result.status == "not_eligible"
+    assert result.current_session_count == 2
+    assert result.required_session_count == 3
+    assert result.public_report is None
+    assert result.input_fingerprint is None
+    assert client.calls == []
+
+
+def test_three_sessions_generate_growth_report_and_audit() -> None:
+    client = MockGrowthClient([_narrative()])
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(service.generate(_request([0, 1, 2])))
+
+    assert result.status == "ready"
+    assert result.public_report is not None
+    assert result.public_report.session_count == 3
+    assert len(result.public_report.criteria) == 4
+    assert all(
+        criterion.growth_status == "improving"
+        for criterion in result.public_report.criteria
+    )
+    assert result.input_fingerprint is not None
+    assert len(result.input_fingerprint) == 64
+    assert all(metric.sufficient for metric in result.audit.metrics)
+    assert len(client.calls) == 1
+
+
+def test_latest_five_completed_reports_are_selected() -> None:
+    analysis = analyze_growth(_request([0, 0, 0, 1, 1, 2, 2]))
+
+    assert analysis.session_count == 5
+    assert analysis.source_individual_report_ids == [
+        1003,
+        1004,
+        1005,
+        1006,
+        1007,
+    ]
+
+
+def test_low_reliability_is_insufficient_evidence() -> None:
+    analysis = analyze_growth(_request([0, 1, 2], reliability=0.69))
+
+    assert all(not metric.sufficient for metric in analysis.metrics)
+    assert all(
+        metric.growth_status == "insufficient_evidence"
+        for metric in analysis.metrics
+    )
+    assert all(metric.current_band is None for metric in analysis.metrics)
+
+
+def test_metric_needs_opportunities_in_three_sessions() -> None:
+    request = _request([0, 1, 2])
+    for metric in request.sessions[-1].observation.metrics:
+        metric.success_count = 0
+        metric.opportunity_count = 0
+
+    analysis = analyze_growth(request)
+
+    assert all(not metric.sufficient for metric in analysis.metrics)
+    assert all(
+        "3건 미만" in metric.limitations[0] for metric in analysis.metrics
+    )
+
+
+@pytest.mark.parametrize(
+    ("successes", "expected"),
+    [
+        ([2, 2, 2], GrowthStatus.CONSISTENTLY_STRONG),
+        ([1, 1, 1], GrowthStatus.STABLE),
+        ([0, 0, 0], GrowthStatus.NEEDS_FOCUS),
+        ([2, 1, 0], GrowthStatus.DECLINING),
+    ],
+)
+def test_growth_status_rules(
+    successes: list[int],
+    expected: GrowthStatus,
+) -> None:
+    analysis = analyze_growth(_request(successes))
+
+    assert all(
+        metric.growth_status == expected for metric in analysis.metrics
+    )
+
+
+def test_mixed_rubric_versions_are_not_compared() -> None:
+    analysis = analyze_growth(
+        _request(
+            [0, 1, 2],
+            rubric_versions=["rubric-v1", "rubric-v1", "rubric-v2"],
+        )
+    )
+
+    assert all(not metric.sufficient for metric in analysis.metrics)
+    assert "서로 다른 루브릭" in analysis.limitations[0]
+
+
+def test_llm_cannot_change_deterministic_status() -> None:
+    client = MockGrowthClient([_narrative(GrowthStatus.STABLE)])
+    service = GrowthFeedbackService(client, _executor())
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(service.generate(_request([0, 1, 2])))
