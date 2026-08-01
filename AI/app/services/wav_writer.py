@@ -50,6 +50,14 @@ class WavArtifactWriter:
         self.part_path.replace(self.final_path)
         return self.final_path
 
+    async def abort(self) -> None:
+        """Stop a failed writer and remove its incomplete artifact."""
+
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+        self.part_path.unlink(missing_ok=True)
+
     async def _run(self) -> None:
         try:
             with wave.open(str(self.part_path), "wb") as output:

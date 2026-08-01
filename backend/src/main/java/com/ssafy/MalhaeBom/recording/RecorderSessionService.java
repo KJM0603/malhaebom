@@ -43,11 +43,11 @@ public class RecorderSessionService {
     }
   }
 
-  public void activate(Long debateRoomId, String sessionId, long baselineVersion,
-      long armedVersion, List<RecorderClient.Turn> turns) {
+  public void activate(Long debateRoomId, String sessionId, String topic, String format,
+      long baselineVersion, long armedVersion, List<RecorderClient.Turn> turns) {
     String eventId = RecorderClient.eventId();
     RecorderClient.EventResponse response = client.activate(sessionId,
-        new RecorderClient.ActivateRequest(eventId, debateRoomId,
+        new RecorderClient.ActivateRequest(eventId, debateRoomId, topic, format,
             baselineVersion, armedVersion, Instant.now(), turns));
     if (response == null || !("ARMED".equalsIgnoreCase(response.status())
         || "ACCEPTED".equalsIgnoreCase(response.status()))
@@ -90,7 +90,9 @@ public class RecorderSessionService {
             turn.recordingId(),
             String.valueOf(turn.userId()),
             turn.participantIdentity(),
-            String.valueOf(turn.stageOrder())))
+            String.valueOf(turn.stageOrder()),
+            turn.team(),
+            turn.role()))
         .collect(Collectors.joining("\u001e"));
     try {
       return HexFormat.of().formatHex(

@@ -137,6 +137,31 @@ public class DebateRoomSession {
         makeSpectator(member);
     }
 
+    /** 방을 나갈 수 있는지 검증한다. 진행 중인 토론의 참여자는 기록 보존을 위해 고정한다. */
+    public void validateLeave(Long userId) {
+        Member member = findMember(userId);
+        if (member == null || STATUS_WAITING.equals(status)) {
+            return;
+        }
+        if ((STATUS_PREPARING.equals(status) || STATUS_IN_PROGRESS.equals(status))
+            && ROLE_SPECTATOR.equals(member.getRole())) {
+            return;
+        }
+        throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
+    }
+
+    /** 대기 중인 참여자/관전자 또는 진행 중인 관전자를 세션에서 제거한다. */
+    public boolean leave(Long userId) {
+        Member member = findMember(userId);
+        if (member == null) {
+            return false;
+        }
+        validateLeave(userId);
+        releaseSlots(userId);
+        members = new ArrayList<>(members);
+        return members.remove(member);
+    }
+
     public void validateBecomeSpectator(Long userId) {
         Member member = findMember(userId);
         if (STATUS_WAITING.equals(status)) {

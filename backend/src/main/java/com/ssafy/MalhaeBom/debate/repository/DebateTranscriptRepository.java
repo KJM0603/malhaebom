@@ -14,6 +14,8 @@ public interface DebateTranscriptRepository extends JpaRepository<DebateTranscri
 
   List<DebateTranscript> findAllByDebateRoomRoleIdOrderBySpokenAtAsc(Long debateRoomRoleId);
 
+  List<DebateTranscript> findAllByDebateRoomRoleIdIn(java.util.Collection<Long> debateRoomRoleIds);
+
   @Query(
       "select transcript from DebateTranscript transcript "
           + "join transcript.debateRoomRole roomRole "
@@ -48,7 +50,8 @@ public interface DebateTranscriptRepository extends JpaRepository<DebateTranscri
       java.util.Collection<DebateTranscriptStatus> statuses, LocalDateTime deadline);
 
   @Query("select t.id as transcriptId, role.userId as userId, definition.stageOrder as stageOrder, "
-      + "t.recordingId as recordingId, t.status as status "
+      + "t.recordingId as recordingId, t.status as status, "
+      + "definition.teamSide as team, definition.roleName as role "
       + "from DebateTranscript t join DebateRoomRole role on role.id = t.debateRoomRoleId "
       + "join DebateRoleDefinition definition on definition.id = role.debateRoleDefinitionId "
       + "where role.debateRoomId = :debateRoomId order by definition.stageOrder, t.id")
@@ -63,5 +66,7 @@ public interface DebateTranscriptRepository extends JpaRepository<DebateTranscri
     Integer getStageOrder();
     String getRecordingId();
     DebateTranscriptStatus getStatus();
+    String getTeam();
+    String getRole();
   }
 }

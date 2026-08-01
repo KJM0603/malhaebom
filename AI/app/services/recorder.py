@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import json
 import time
 import inspect
@@ -29,6 +30,7 @@ from app.services.wav_writer import ArtifactStore, AudioChunk, WavArtifactWriter
 
 AudioCallback = Callable[[str, AudioChunk], Awaitable[None]]
 TrackLostCallback = Callable[[str], Awaitable[None]]
+logger = logging.getLogger(__name__)
 
 
 class RoomAdapter(Protocol):
@@ -225,6 +227,7 @@ class LiveKitRoomAdapter:
 class RecorderSession:
     session_id: str
     expected: set[str]
+    debate_id: str | None = None
     status: RecorderStatus = RecorderStatus.PREPARING
     state_version: int | None = None
     manifest_hash: str | None = None
@@ -235,22 +238,38 @@ class RecorderSession:
 
 
 class RecorderManager:
-    def __init__(self, settings: Settings, *, room_factory: Any = None, recording_jobs: Any = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        room_factory: Any = None,
+        recording_jobs: Any = None,
+        context_store: Any = None,
+    ) -> None:
         self.settings = settings
         self.store = ArtifactStore(settings.recorder_temp_dir)
         self.room_factory = room_factory
         self.recording_jobs = recording_jobs
+        self.context_store = context_store
         self.sessions: dict[str, RecorderSession] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._events: dict[str, str] = {}
         self._event_sessions: dict[str, str] = {}
         self._responses: dict[str, RecorderResponse] = {}
         self._writers: dict[str, WavArtifactWriter] = {}
+        self._finalizing_recordings: set[str] = set()
+        self._recording_debate_ids: dict[str, str] = {}
         self._job_tasks: set[asyncio.Task[Any]] = set()
         self._buffers: dict[tuple[str, str], deque[AudioChunk]] = {}
         self._terminal_sessions: dict[str, tuple[int | None, float]] = {}
 
     def _lock(self, session_id: str) -> asyncio.Lock:
+        if self.context_store is not None and hasattr(
+            self.context_store, "prune_orphaned_recorder_contexts"
+        ):
+            self.context_store.prune_orphaned_recorder_contexts(
+                set(session.debate_id for session in self.sessions.values() if session.debate_id)
+            )
         self._prune_terminal_state()
         return self._locks.setdefault(session_id, asyncio.Lock())
 
@@ -263,7 +282,9 @@ class RecorderManager:
         ]
         for session_id in expired:
             self._terminal_sessions.pop(session_id, None)
-            self._locks.pop(session_id, None)
+            lock = self._locks.get(session_id)
+            if lock is not None and not lock.locked():
+                self._locks.pop(session_id, None)
             for event_id in [
                 event_id
                 for event_id, owner in self._event_sessions.items()
@@ -300,6 +321,8 @@ class RecorderManager:
                     turn.user_id,
                     turn.participant_identity,
                     str(turn.stage_order),
+                    turn.team,
+                    turn.role,
                 )
             )
             for turn in turns
@@ -323,14 +346,21 @@ class RecorderManager:
             # turn that is already being finalized.
             if session.active.get(identity) is not turn:
                 continue
+            if turn.recording_id in self._finalizing_recordings:
+                continue
             writer = self._writers.get(turn.recording_id) or self.open_writer(turn.recording_id)
             try:
                 writer.enqueue(frame)
             except OverflowError:
-                session.degraded = True
-                session.status = RecorderStatus.DEGRADED
                 session.active.pop(identity, None)
-                await self._finalize_failed(turn, "RECORDING_OVERFLOW")
+                try:
+                    await self._finalize_failed(turn, "RECORDING_OVERFLOW")
+                except Exception:
+                    logger.exception(
+                        "Failed to close overflowed recorder turn. recordingId=%s",
+                        turn.recording_id,
+                    )
+                session.status = RecorderStatus.RECORDING if session.active else RecorderStatus.ARMED
                 break
 
     async def _on_track_lost(self, session_id: str, identity: str) -> None:
@@ -339,18 +369,19 @@ class RecorderManager:
             if session is None or identity not in session.expected:
                 return
             turn = session.active.pop(identity, None)
-            session.degraded = True
-            session.status = RecorderStatus.DEGRADED
             self._buffers.pop((session_id, identity), None)
             if turn is not None:
-                await self._finalize_failed(turn, "TRACK_CONTINUITY_LOST")
+                try:
+                    await self._finalize_failed(turn, "TRACK_CONTINUITY_LOST")
+                except Exception:
+                    logger.exception(
+                        "Failed to close track-lost recorder turn. recordingId=%s",
+                        turn.recording_id,
+                    )
+                session.status = RecorderStatus.RECORDING if session.active else RecorderStatus.ARMED
 
     def _split_buffer(self, identity: str, old: TurnManifest, new: TurnManifest | None, effective_at: float, session: RecorderSession) -> None:
         frames = self._buffers.pop((session.session_id, identity), deque())
-        if frames and abs(time.time() - effective_at) > self.settings.recorder_max_clock_skew_ms / 1000:
-            session.degraded = True
-            session.status = RecorderStatus.DEGRADED
-            raise ValueError("BOUNDARY_UNCERTAIN")
         old_writer = self._writers.get(old.recording_id) or self.open_writer(old.recording_id)
         new_writer = self._writers.get(new.recording_id) if new else None
         for frame in frames:
@@ -359,8 +390,6 @@ class RecorderManager:
                 try:
                     target.enqueue(frame)
                 except OverflowError as exc:
-                    session.degraded = True
-                    session.status = RecorderStatus.DEGRADED
                     raise ValueError("RECORDING_OVERFLOW") from exc
 
     def _start_from_buffer(
@@ -374,22 +403,12 @@ class RecorderManager:
         writer = self._writers.get(turn.recording_id) or self.open_writer(
             turn.recording_id
         )
-        if (
-            frames
-            and abs(time.time() - effective_at)
-            > self.settings.recorder_max_clock_skew_ms / 1000
-        ):
-            session.degraded = True
-            session.status = RecorderStatus.DEGRADED
-            raise ValueError("BOUNDARY_UNCERTAIN")
         for frame in frames:
             if frame.timestamp < effective_at:
                 continue
             try:
                 writer.enqueue(frame)
             except OverflowError as exc:
-                session.degraded = True
-                session.status = RecorderStatus.DEGRADED
                 raise ValueError("RECORDING_OVERFLOW") from exc
 
     async def prepare(self, request: PrepareRequest) -> RecorderResponse:
@@ -424,7 +443,11 @@ class RecorderManager:
                 raise ValueError("RECORDER_SESSION_ACTIVE")
             if len(request.expected_participant_identities) != len(set(request.expected_participant_identities)):
                 raise ValueError("DUPLICATE_PARTICIPANT_IDENTITY")
-            session = RecorderSession(request.session_id, set(request.expected_participant_identities))
+            session = RecorderSession(
+                session_id=request.session_id,
+                expected=set(request.expected_participant_identities),
+                debate_id=request.debate_room_id,
+            )
             async def callback(identity: str, chunk: AudioChunk) -> None:
                 await self._on_audio(request.session_id, identity, chunk)
             async def track_lost(identity: str) -> None:
@@ -484,6 +507,8 @@ class RecorderManager:
                 raise ValueError("RECORDER_SESSION_NOT_FOUND")
             if session.status != RecorderStatus.READY:
                 raise ValueError("RECORDER_SESSION_NOT_READY")
+            if session.debate_id is not None and session.debate_id != request.debate_room_id:
+                raise ValueError("RECORDER_DEBATE_ROOM_MISMATCH")
             turns = request.effective_turns
             if not turns:
                 raise ValueError("RECORDER_MANIFEST_EMPTY")
@@ -495,10 +520,15 @@ class RecorderManager:
                 raise ValueError("RECORDER_MANIFEST_DUPLICATE")
             if {turn.participant_identity for turn in turns} != session.expected:
                 raise ValueError("RECORDER_MANIFEST_IDENTITY_MISMATCH")
+            if self.context_store is not None:
+                self.context_store.ensure_from_recorder_manifest(request)
             self._events[request.event_id] = fingerprint
             self._event_sessions[request.event_id] = request.session_id
             session.state_version = request.effective_state_version
+            session.debate_id = request.debate_room_id
             session.manifest = {turn.recording_id: turn for turn in turns}
+            for turn in turns:
+                self._recording_debate_ids[turn.recording_id] = request.debate_room_id
             session.manifest_hash = self._manifest_hash(turns)
             session.status = RecorderStatus.ARMED
             response = RecorderResponse(event_id=request.event_id, status=session.status, state_version=session.state_version, manifest_hash=session.manifest_hash, expected_count=len(session.expected), subscribed_pump_count=len(session.expected))
@@ -524,6 +554,8 @@ class RecorderManager:
                 RecorderStatus.RECORDING,
             }:
                 raise ValueError("RECORDER_SESSION_NOT_ARMED")
+            if request.finished and request.active_turns:
+                raise ValueError("RECORDER_FINISHED_TURNS_NOT_EMPTY")
             identities = [
                 turn.participant_identity for turn in request.active_turns
             ]
@@ -539,18 +571,39 @@ class RecorderManager:
                 response = RecorderResponse(event_id=request.event_id, status=session.status, state_version=session.state_version)
                 self._responses[request.event_id] = response
                 return response
-            if session.state_version is not None and request.state_version > session.state_version + 1:
-                session.degraded = True
-                session.status = RecorderStatus.DEGRADED
-                raise ValueError("RECORDER_EVENT_GAP")
+            # stateVersion is the room snapshot version. Waiting-room actions
+            # such as spectator joins can advance it without producing a
+            # recorder event, so only monotonicity is a valid worker check.
             incoming = {turn.participant_identity: turn for turn in request.active_turns}
-            turns_to_finalize: list[TurnManifest] = []
+            turns_to_finalize = [
+                old
+                for identity, old in session.active.items()
+                if identity not in incoming
+                or incoming[identity].recording_id != old.recording_id
+            ]
+            turns_started = [
+                turn
+                for identity, turn in incoming.items()
+                if identity not in session.active
+                or session.active[identity].recording_id != turn.recording_id
+            ]
+            if self.context_store is not None and session.debate_id is not None:
+                self.context_store.validate_turn_transition(
+                    session.debate_id,
+                    ended_transcript_ids=[
+                        turn.transcript_id for turn in turns_to_finalize
+                    ],
+                    started_transcript_ids=[
+                        turn.transcript_id for turn in turns_started
+                    ],
+                    effective_at=request.effective_at,
+                )
             for identity, old in list(session.active.items()):
                 if identity not in incoming or incoming[identity].recording_id != old.recording_id:
                     new = incoming.get(identity)
-                    if new:
-                        self.open_writer(new.recording_id)
                     try:
+                        if new:
+                            self.open_writer(new.recording_id)
                         self._split_buffer(
                             identity,
                             old,
@@ -558,18 +611,37 @@ class RecorderManager:
                             request.effective_at.timestamp(),
                             session,
                         )
-                    except ValueError as exc:
+                    except Exception as exc:
+                        error_code = (
+                            str(exc)
+                            if isinstance(exc, ValueError)
+                            else "RECORDER_WRITER_FAILED"
+                        )
                         session.active.pop(identity, None)
-                        await self._finalize_failed(old, str(exc))
+                        try:
+                            await self._finalize_failed(old, error_code)
+                        except Exception:
+                            logger.exception(
+                                "Failed to close turn after recoverable recorder error. recordingId=%s",
+                                old.recording_id,
+                            )
                         if new is not None:
-                            await self._finalize_failed(new, str(exc))
-                        raise
+                            try:
+                                await self._finalize_failed(new, error_code)
+                            except Exception:
+                                logger.exception(
+                                    "Failed to close replacement turn after recoverable recorder error. recordingId=%s",
+                                    new.recording_id,
+                                )
+                        # A damaged boundary affects only these recordings.
+                        # Keep the session alive so later turns can proceed.
+                        continue
                     # Publish the new active mapping before any writer close
                     # awaits. Audio arriving during finalization must either be
                     # routed to the new turn or dropped after the old turn, but
                     # must never recreate the old writer.
                     session.active.pop(identity, None)
-                    turns_to_finalize.append(old)
+                    self._finalizing_recordings.add(old.recording_id)
             for identity, turn in incoming.items():
                 if identity not in session.active:
                     try:
@@ -579,19 +651,73 @@ class RecorderManager:
                             request.effective_at.timestamp(),
                             session,
                         )
-                    except ValueError as exc:
-                        await self._finalize_failed(turn, str(exc))
-                        raise
+                    except Exception as exc:
+                        error_code = (
+                            str(exc)
+                            if isinstance(exc, ValueError)
+                            else "RECORDER_WRITER_FAILED"
+                        )
+                        try:
+                            await self._finalize_failed(turn, error_code)
+                        except Exception:
+                            logger.exception(
+                                "Failed to close newly started turn after recoverable recorder error. recordingId=%s",
+                                turn.recording_id,
+                            )
+                        # Do not add a failed turn to active. The backend
+                        # receives its failure through the recording job while
+                        # this transition continues for other participants.
+                        continue
                     session.active[identity] = turn
+            if self.context_store is not None and session.debate_id is not None:
+                try:
+                    self.context_store.apply_turn_transition(
+                        session.debate_id,
+                        ended_transcript_ids=[
+                            turn.transcript_id for turn in turns_to_finalize
+                        ],
+                        started_transcript_ids=[
+                            turn.transcript_id for turn in turns_started
+                        ],
+                        effective_at=request.effective_at,
+                        finished=request.finished,
+                    )
+                except Exception:
+                    session.degraded = True
+                    session.status = RecorderStatus.DEGRADED
+                    affected = {
+                        turn.recording_id: turn
+                        for turn in [*turns_to_finalize, *session.active.values()]
+                    }
+                    session.active.clear()
+                    for turn in affected.values():
+                        try:
+                            await self._finalize_failed(
+                                turn, "CONTEXT_PROJECTION_FAILED"
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Recorder writer cleanup failed after context projection error. recordingId=%s",
+                                turn.recording_id,
+                            )
+                            if (
+                                self.context_store is not None
+                                and session.debate_id is not None
+                            ):
+                                self.context_store.mark_projection_error(
+                                    session.debate_id,
+                                    turn.transcript_id,
+                                    "RECORDER_CLEANUP_FAILED",
+                                )
+                    raise
             for turn in turns_to_finalize:
                 await self._finalize(turn)
-            if session.degraded:
-                raise ValueError("RECORDER_SESSION_DEGRADED")
             session.state_version = request.state_version
             if request.finished:
                 for turn in list(session.active.values()):
                     identity = turn.participant_identity
                     session.active.pop(identity, None)
+                    self._finalizing_recordings.add(turn.recording_id)
                     await self._finalize(turn)
                 if session.room is not None:
                     await session.room.close()
@@ -625,27 +751,61 @@ class RecorderManager:
             self._responses.pop(event_id, None)
 
     async def _finalize(self, turn: TurnManifest) -> None:
-        writer = self._writers.pop(turn.recording_id, None)
+        self._finalizing_recordings.add(turn.recording_id)
+        writer = self._writers.get(turn.recording_id)
         if writer is None:
+            self._recording_debate_ids.pop(turn.recording_id, None)
+            self._finalizing_recordings.discard(turn.recording_id)
             return
-        path = await writer.close()
+        try:
+            path = await writer.close()
+        except Exception:
+            self._writers.pop(turn.recording_id, None)
+            self._recording_debate_ids.pop(turn.recording_id, None)
+            await writer.abort()
+            self._finalizing_recordings.discard(turn.recording_id)
+            raise
+        self._writers.pop(turn.recording_id, None)
+        self._finalizing_recordings.discard(turn.recording_id)
+        debate_id = self._recording_debate_ids.pop(turn.recording_id, None)
         if self.recording_jobs is not None:
-            task = asyncio.create_task(self.recording_jobs.submit(recording_id=turn.recording_id, transcript_id=turn.transcript_id, audio_path=str(path)))
+            task = asyncio.create_task(
+                self.recording_jobs.submit(
+                    debate_id=debate_id,
+                    recording_id=turn.recording_id,
+                    transcript_id=turn.transcript_id,
+                    audio_path=str(path),
+                )
+            )
             self._job_tasks.add(task)
             task.add_done_callback(self._job_tasks.discard)
 
     async def _finalize_failed(
         self, turn: TurnManifest, error_code: str
     ) -> None:
-        writer = self._writers.pop(turn.recording_id, None)
+        self._finalizing_recordings.add(turn.recording_id)
+        writer = self._writers.get(turn.recording_id)
         if writer is None:
+            self._recording_debate_ids.pop(turn.recording_id, None)
+            self._finalizing_recordings.discard(turn.recording_id)
             return
-        path = await writer.close()
+        try:
+            path = await writer.close()
+        except Exception:
+            self._writers.pop(turn.recording_id, None)
+            self._recording_debate_ids.pop(turn.recording_id, None)
+            await writer.abort()
+            self._finalizing_recordings.discard(turn.recording_id)
+            raise
+        self._writers.pop(turn.recording_id, None)
+        self._finalizing_recordings.discard(turn.recording_id)
+        debate_id = self._recording_debate_ids.pop(turn.recording_id, None)
         if self.recording_jobs is None:
             Path(path).unlink(missing_ok=True)
             return
         task = asyncio.create_task(
             self.recording_jobs.fail(
+                debate_id=debate_id,
                 recording_id=turn.recording_id,
                 transcript_id=turn.transcript_id,
                 audio_path=str(path),
@@ -685,11 +845,67 @@ class RecorderManager:
             self._event_sessions[request.event_id] = session_id
             state_version = session.state_version if session is not None else terminal[0]
             if session is not None:
+                if (
+                    request.reason == "RECORDER_DELIVERY_FAILED"
+                    and self.context_store is not None
+                    and session.debate_id is not None
+                ):
+                    try:
+                        self.context_store.record_recorder_delivery_failure(
+                            session.debate_id,
+                            [
+                                (turn.transcript_id, turn.recording_id)
+                                for turn in session.manifest.values()
+                            ],
+                            failure_code="RECORDER_DELIVERY_FAILED",
+                        )
+                    except Exception as exc:
+                        session.degraded = True
+                        for turn in session.manifest.values():
+                            self.context_store.mark_projection_error(
+                                session.debate_id,
+                                turn.transcript_id,
+                                getattr(
+                                    exc,
+                                    "code",
+                                    "RECORDER_CANCEL_PROJECTION_FAILED",
+                                ),
+                            )
+                if (
+                    request.reason == "START_FAILED"
+                    and self.context_store is not None
+                    and session.debate_id is not None
+                ):
+                    self.context_store.discard_pending_debate(
+                        session.debate_id, session_id
+                    )
+                if (
+                    request.reason == "WORKER_SHUTDOWN"
+                    and self.context_store is not None
+                    and session.debate_id is not None
+                    and hasattr(self.context_store, "abort_recorder_context")
+                ):
+                    self.context_store.abort_recorder_context(
+                        session.debate_id,
+                        session_id,
+                        failure_code="WORKER_SHUTDOWN",
+                    )
                 for recording_id in session.manifest:
-                    writer = self._writers.pop(recording_id, None)
+                    self._finalizing_recordings.add(recording_id)
+                    writer = self._writers.get(recording_id)
                     if writer is not None:
-                        path = await writer.close()
+                        try:
+                            path = await writer.close()
+                        except Exception:
+                            await writer.abort()
+                            path = None
+                        self._writers.pop(recording_id, None)
+                        self._recording_debate_ids.pop(recording_id, None)
+                        if path is None:
+                            self._finalizing_recordings.discard(recording_id)
+                            continue
                         Path(path).unlink(missing_ok=True)
+                    self._finalizing_recordings.discard(recording_id)
                 if session.room is not None:
                     await session.room.close()
                 self._clear_session_state(
@@ -710,7 +926,7 @@ class RecorderManager:
                 session_id,
                 CancelRequest(
                     event_id=f"shutdown-{session_id}",
-                    debate_room_id=session_id,
+                    debate_room_id=self.sessions[session_id].debate_id or session_id,
                     reason="WORKER_SHUTDOWN",
                 ),
             )
@@ -724,4 +940,6 @@ class RecorderManager:
         self._event_sessions.clear()
         self._responses.clear()
         self._buffers.clear()
+        self._recording_debate_ids.clear()
+        self._finalizing_recordings.clear()
         self._terminal_sessions.clear()

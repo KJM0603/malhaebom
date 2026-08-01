@@ -167,7 +167,8 @@ public class DebateStageTransitionService {
                 && java.util.Objects.equals(t.getStageOrder(), session.getCurrentStageOrder())
                 && session.getCurrentSpeakerIds().contains(t.getUserId()))
             .map(t -> new RecorderClient.Turn(t.getTranscriptId(), t.getUserId(),
-                "user-" + t.getUserId(), t.getStageOrder(), t.getRecordingId()))
+                "user-" + t.getUserId(), t.getStageOrder(), t.getRecordingId(),
+                t.getTeam(), t.getRole()))
             .toList();
     }
 

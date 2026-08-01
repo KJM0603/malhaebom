@@ -24,16 +24,16 @@ flowchart LR
     LK[LiveKit SFU\nlocal Docker service]
     DB[(PostgreSQL 개발 스키마 + Docker init)]
     FE -->|Bearer REST + STOMP snapshot| BE
-    BE -->|전사 작업 접수·상태 조회| AI
+    BE -->|recorder lifecycle + transcript manifest| AI
     BE -->|그룹 저장·가입| DB
     BE -->|join JWT + Room Service mute/unmute| LK
     FE -->|Room.connect + media publish/subscribe| LK
     AI -->|multipart audio + whisper-1| GMS
 ```
 
-현재 AI의 전사 흐름은 `Backend state event -> LiveKit Python recorder -> transcript별 private WAV -> GMS Whisper -> Backend callback`이다. 작업 상태는 현재 프로세스 메모리에 보관하며, 내구성 있는 작업 큐와 DB 저장은 포함하지 않는다. MinIO와 `audio_key`는 사용하지 않는다.
+현재 AI의 전사 흐름은 `Backend state event -> LiveKit Python recorder -> transcript별 private WAV -> GMS Whisper -> Backend callback`이다. Backend PostgreSQL이 전사 결과의 권위 있는 저장소이며 AI의 job과 피드백 입력용 context는 현재 프로세스 메모리에만 보관한다. 내구성 있는 작업 큐와 AI context DB 저장은 포함하지 않고 MinIO와 `audio_key`는 사용하지 않는다.
 
-Backend가 `POST /debate-contexts`로 토론·팀·사용자·발언 메타데이터를 먼저 등록하면 process-local `debate_context_store`가 이를 보관한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. STT 성공 시 기존 발언의 `content`와 `transcription_status`만 갱신하며, order·role·시간 정보는 사전 등록값을 유지한다. 팀 기준 T1~T4, 개인 기준 P1~P4는 컨텍스트 생성 시 기본 생성하고 평가 단계에서 채운다. 요청에 `user_id`가 있으면 이를 사용하고 없으면 AI-001 호환용 `speaker_id`를 사용한다.
+Backend의 recorder activate 요청은 토론 주제·형식과 각 발언의 transcript/user/stage/team/role을 포함한다. AI는 세션을 `ARMED`로 바꾸기 전에 이 manifest로 process-local `debate_context_store`를 멱등 생성한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. 발언 transition은 context를 먼저 검증하고 writer 경계 처리가 성공한 뒤 시작·종료 시각과 토론 `ENDED` 상태를 기록한다. Backend가 callback을 수락한 뒤에만 `PROCESSING`, `COMPLETED` 또는 `FAILED`와 text/language/model/failure code를 투영한다. 토론 종료보다 늦게 도착한 terminal callback도 저장할 수 있다. 같은 manifest의 재전송은 재사용하고 아직 처리하지 않은 발언의 새 recording ID만 갱신하며, 메타데이터나 terminal 결과 충돌은 fail-closed로 거부한다. Backend가 transition 전달 실패를 확정하고 `RECORDER_DELIVERY_FAILED`로 cancel하면 아직 STT를 시작하지 않은 발언도 같은 실패 상태로 투영한다. `POST /debate-contexts`는 AI-001 수동·테스트 호환 경로로 유지하며 실제 recorder 토론과 중복 사전 생성하지 않고, recorder 발언은 수동 STT 경로로 수정할 수 없다. 평가 요청과 피드백 생성은 이 흐름에서 시작하지 않는다.
 
 ## 주요 디렉터리
 
@@ -108,7 +108,7 @@ docs/ai/
 - 그룹 계층: `group/controller`가 HTTP 요청을 받고, `group/service`가 생성·가입 규칙을 처리하며, `group/repository`의 Spring Data JPA Repository가 `learning_group`·`group_member`를 저장한다.
 - 인증 연결: 카카오 인증 코드는 Backend에서 카카오 Token·User Info API로 교환한다. Backend는 자체 Access JWT와 회전형 Refresh Token을 발급하며 Refresh Token은 SHA-256 해시만 DB에 저장한다. `auth/CurrentUserIdProvider`가 검증된 JWT의 `sub`를 사용자 ID로 연결한다. 개발 환경에서는 설정에 따라 `DummyCurrentUserIdProvider`를 사용할 수 있다.
 - Backend WebSocket은 `/topic/debate-rooms/{debateRoomId}/state`에서 대기실·토론 진행 상태 snapshot을 STOMP 이벤트 envelope로 broadcast한다. SockJS HTTP handshake는 열어 두되 STOMP `CONNECT`에서 운영 Bearer JWT 또는 개발용 `X-Dummy-User-Id`를 검증하고, `SUBSCRIBE`·`SEND`에서는 활성 사용자이면서 해당 토론방 그룹의 소유자·구성원인 경우에만 방 destination에 접근하도록 제한한다. 허용 origin은 `WEBSOCKET_ALLOWED_ORIGIN_PATTERNS`로 관리한다.
-- `DebateStartService`는 방장 시작 요청 시 Redis 대기실의 역할 배정을 방별 불변 snapshot인 `debate_role_definition`, `debate_room_role`, `debate_transcript`로 사전 기록하고 Redis 상태를 5초 `PREPARING`으로 초기화한다. 대기실 변경·시작·단계 전환·미디어 재동기화는 같은 방 단위 striped lock을 공유해 단일 Backend 안에서 Redis read-modify-save를 직렬화한다. 시작·단계 전환은 LiveKit 정책을 선반영한 뒤 RDB transaction commit이 끝난 후 Redis 상태를 저장하고 이벤트를 발행한다. RDB commit 또는 Redis 저장이 실패하면 이전 LiveKit 정책으로 보상하며, 시작 snapshot 생성은 방별 기존 역할 레코드를 확인해 재시도 시 중복 생성하지 않는다. `DebateStateScheduler`는 500ms 주기로 만료된 준비·발언 단계를 `DebateStateMachine`으로 전환하고 동일 topic에 상태 이벤트를 broadcast한다. Redis session hash는 마지막 저장 후 6시간 TTL을 사용한다. 실행 중인 Backend는 keyspace expiration event로 repository 인덱스를 정리하며, 애플리케이션 중단 중 놓친 비내구성 이벤트로 인덱스에 만료 ID가 남더라도 scheduler는 `null` session을 건너뛴다. `DebateControlExecutor`는 참가자별 LiveKit audio/video mute 상태를 최대 3회 재시도한다. 시작 전 미접속은 시작 실패로 처리하고, 진행 중 이탈만 확인된 참가자는 3회 후 제어 대상에서 제외해 다음 단계로 진행한다. 실제 track 제어 실패는 이전 Redis 상태를 유지하며 자동 전환은 room별 backoff를 적용한다. 현재 scheduler와 striped lock은 단일 Backend 프로세스 기준이며 재시작 복구·다중 replica 분산 lock은 후속 범위다.
+- `DebateStartService`는 방장 시작 요청 시 Redis 대기실의 역할 배정을 방별 불변 snapshot인 `debate_role_definition`, `debate_room_role`, `debate_transcript`로 사전 기록하고 Redis 상태를 5초 `PREPARING`으로 초기화한다. 대기실 변경·시작·단계 전환·미디어 재동기화는 같은 방 단위 striped lock을 공유해 단일 Backend 안에서 Redis read-modify-save를 직렬화한다. 시작·단계 전환은 LiveKit 정책을 선반영한 뒤 RDB transaction commit이 끝난 후 Redis 상태를 저장하고 이벤트를 발행한다. RDB commit 또는 Redis 저장이 실패하면 이전 LiveKit 정책으로 보상하며, 시작 재시도에서는 기존 snapshot이 모두 `PENDING`인 경우에만 이전 역할·전사 행을 정리하고 현재 Redis 배정으로 다시 만든다. `DebateStateScheduler`는 500ms 주기로 만료된 준비·발언 단계를 `DebateStateMachine`으로 전환하고 동일 topic에 상태 이벤트를 broadcast한다. Redis session hash는 마지막 저장 후 6시간 TTL을 사용한다. 실행 중인 Backend는 keyspace expiration event로 repository 인덱스를 정리하며, 애플리케이션 중단 중 놓친 비내구성 이벤트로 인덱스에 만료 ID가 남더라도 scheduler는 `null` session을 건너뛴다. `DebateControlExecutor`는 참가자별 LiveKit audio/video mute 상태를 최대 3회 재시도한다. 시작 전 미접속은 시작 실패로 처리하고, 진행 중 이탈만 확인된 참가자는 3회 후 제어 대상에서 제외해 다음 단계로 진행한다. 실제 track 제어 실패는 이전 Redis 상태를 유지하며 자동 전환은 room별 backoff를 적용한다. 현재 scheduler와 striped lock은 단일 Backend 프로세스 기준이며 재시작 복구·다중 replica 분산 lock은 후속 범위다.
 
 ## 데이터베이스와 저장소
 

@@ -74,6 +74,34 @@ class WaitingRoomServiceTests {
   }
 
   @Test
+  void removesWaitingParticipantAndRevokesItsLiveKitPermission() {
+    User user = new User(20L, 1_020L, "20@example.com");
+    user.completeOnboarding("test user", 1, UserRole.ROLE_STUDENT);
+    DebateRoomSession session =
+        DebateRoomSession.builder()
+            .debateRoomId(10L)
+            .participantCount(2)
+            .status(DebateRoomSession.STATUS_WAITING)
+            .members(
+                new java.util.ArrayList<>(
+                    java.util.List.of(
+                        DebateRoomSession.Member.builder()
+                            .userId(20L)
+                            .role(DebateRoomSession.ROLE_PARTICIPANT)
+                            .build())))
+            .build();
+    when(currentUserIdProvider.currentUserId()).thenReturn(20L);
+    when(userRepository.findById(20L)).thenReturn(Optional.of(user));
+    when(accessService.canAccess(10L, 20L)).thenReturn(true);
+    when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+    assertThat(service.leave(10L).getParticipants()).isEmpty();
+
+    verify(participantRoleService).revokeParticipantConnection(10L, 20L);
+    verify(sessionRepository).save(session);
+  }
+
+  @Test
   void validatesActiveParticipantDowngradeBeforeRevokingLiveKitPermission() {
     User user = new User(20L, 1_020L, "20@example.com");
     user.completeOnboarding("테스트 사용자", 1, UserRole.ROLE_STUDENT);

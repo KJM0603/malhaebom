@@ -74,9 +74,9 @@ GET http://localhost:8000/
 GET http://localhost:8000/health
 ```
 
-AI는 로컬 Whisper 모델을 실행하지 않고 recorder가 만든 private WAV를 SSAFY GMS Whisper API로 전달한다. Backend의 컨텍스트 생성 요청은 이미 실행 중인 토론에서 들어오므로, 생성된 컨텍스트는 `IN_PROGRESS` 상태로 바로 시작한다.
+AI는 로컬 Whisper 모델을 실행하지 않고 recorder가 만든 private WAV를 SSAFY GMS Whisper API로 전달한다. 실제 recorder 경로에서는 Backend가 activate 요청에 `debateRoomId`, `topic`, `format`과 각 발언의 `transcriptId`, `recordingId`, `userId`, `stageOrder`, `team`, `role`을 담는다. AI는 세션을 `ARMED`로 전환하기 전에 이 manifest로 `debate_context_store`를 멱등 생성한다.
 
-토론 컨텍스트 생성:
+다음 컨텍스트 생성 API는 AI-001 수동·테스트 호환 경로다. recorder가 관리하는 같은 토론 ID를 이 API로 먼저 생성하지 않는다.
 
 ```text
 POST http://localhost:8000/internal/ai/v1/debate-contexts
@@ -103,25 +103,24 @@ Content-Type: application/json
 }
 ```
 
-전사는 별도 audio upload API를 사용하지 않는다. Backend가 recorder 세션의 prepare/activate/transition/cancel 요청을 보내고, worker가 발언 종료 시 WAV 생성과 GMS Whisper 요청을 자동 수행한 뒤 Backend callback으로 결과를 전달한다.
+전사는 별도 audio upload API를 사용하지 않는다. Backend가 recorder 세션의 prepare/activate/transition/cancel 요청을 보내고, worker가 발언 종료 시 WAV 생성과 GMS Whisper 요청을 자동 수행한 뒤 Backend callback으로 결과를 전달한다. callback은 Backend가 권위 있는 `DebateTranscript` 상태를 수락한 뒤 AI context에 투영한다.
 
 ```text
 curl.exe http://localhost:8000/internal/ai/v1/jobs/{jobId}
 curl.exe -X POST http://localhost:8000/internal/ai/v1/jobs/{jobId}/retry
 ```
 
-토론 종료:
+저장된 recorder context 확인:
 
 ```text
-PATCH http://localhost:8000/internal/ai/v1/debate-contexts/D-001/status
-Content-Type: application/json
-
-{"status":"ENDED"}
+GET http://localhost:8000/internal/ai/v1/debate-contexts/{debateRoomId}
 ```
 
 GMS key가 없거나 GMS·오디오 원본 요청이 실패하면 job이 `FAILED`가 된다. GMS key와 오디오 원문은 로그나 job 결과에 저장하지 않는다.
 
-전사가 성공하면 사전에 생성한 피드백용 전역 map의 해당 발언 `content`가 갱신된다. map은 `debate_id`를 최상위 key로 사용하고, `teams[team_id].users[user_id].utterances[utterance_id]`에서 발언을 조회한다. 기존 요청처럼 `user_id`가 없으면 `speaker_id`가 호환용 사용자 key로 사용된다.
+context map은 `debate_id`를 최상위 key로 사용하고, `teams[team_id].users[user_id].utterances[utterance_id]`에서 발언을 조회한다. `pro`는 `AFF`, `con`은 `NEG`로 저장한다. transition은 `start_time`, `end_time`과 토론 `ENDED` 상태를 기록한다. STT callback은 `transcription_status`, `content`, `language`, `model` 또는 `failure_code`를 기록하며 토론 종료 뒤 늦게 도착한 terminal 결과도 반영한다. 평가 요청이나 피드백 생성은 자동 실행하지 않는다.
+
+이 context는 단일 FastAPI 프로세스의 메모리에만 있으므로 AI 재시작 시 복구되지 않는다. `ENDED`이고 모든 발언 전사가 terminal인 context는 기본 1시간의 lazy TTL 후 조회·투영 시 정리되며, `START_FAILED`로 시작되지 않은 PENDING context는 즉시 폐기된다. 재시작 복구·다중 replica 공유·피드백 실행 준비 판정은 후속 범위다.
 
 ## Recorder 실행
 

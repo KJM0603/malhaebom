@@ -1190,6 +1190,14 @@ export function MainPage() {
           </CreateRoomCard>
           {filteredRooms.map((room) => {
             const canEnter = room.status === 'waiting';
+            const isCompleted = room.status === 'completed';
+            const roomActionPath = canEnter
+              ? `/rooms/${room.id}/device-check`
+              : isCompleted
+                ? isTeacher
+                  ? `/teacher/rooms/${room.id}/result`
+                  : `/rooms/${room.id}/result`
+                : `/rooms/${room.id}/lobby`;
 
             return (
               <RoomCard key={room.id} size="lg" borderColor={ROOM_BORDER_COLOR[room.status]}>
@@ -1223,9 +1231,9 @@ export function MainPage() {
                   <Button
                     variant="primary"
                     fullWidth
-                    onClick={() => navigate(`/rooms/${room.id}/lobby`)}
+                    onClick={() => navigate(roomActionPath)}
                   >
-                    관전하기
+                    {isCompleted ? '결과 보기' : '관전하기'}
                   </Button>
                 )}
               </RoomCard>

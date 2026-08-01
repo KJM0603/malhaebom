@@ -22,9 +22,18 @@ from app.schemas.recorder import (
 )
 from app.services.recorder import RecorderManager, RecorderSession
 from app.services.wav_writer import AudioChunk
-from app.clients.backend import BackendCallbackClient, BackendCallbackError
+from app.clients.backend import (
+    BackendCallbackClient,
+    BackendCallbackError,
+    BackendCallbackOutcome,
+)
 from app.services.recorder import LiveKitRoomAdapter
 from app.services.recording_jobs import RecordingJobCoordinator
+from app.stores.debate_context import DebateContextStore, TranscriptionStatus
+
+
+def recorder_turn(*, team: str = "pro", role: str = "speaker", **values):
+    return TurnManifest(team=team, role=role, **values)
 
 
 def test_recorder_response_serializes_backend_camel_case_contract():
@@ -50,16 +59,17 @@ def test_recorder_response_serializes_backend_camel_case_contract():
 
 
 def test_manifest_hash_matches_backend_contract():
-    turn = TurnManifest(
+    turn = recorder_turn(
         transcriptId="3",
         recordingId="session:3:1",
         userId="1",
         participantIdentity="user-1",
         stageOrder=1,
+        role="찬성 입론",
     )
 
     assert RecorderManager._manifest_hash([turn]) == (
-        "e1b07a4e91d9d25b5025d9b3645bb42b23a3607ce38b4e438579210f05f44c48"
+        "084a9cdc52d4eb5c323f683c505f74237c6945594291da36715c7ecf0168174e"
     )
 
 
@@ -104,16 +114,15 @@ def test_boundary_buffer_splits_same_identity_recordings(tmp_path: Path):
     asyncio.run(run())
 
 
-def test_boundary_outside_clock_window_marks_session_degraded(tmp_path: Path):
+def test_boundary_split_does_not_use_worker_wall_clock_as_clock_skew(tmp_path: Path):
     async def run():
         manager = RecorderManager(Settings(recorder_temp_dir=str(tmp_path), recorder_max_clock_skew_ms=1))
         manager._buffers[("s", "u")] = deque([AudioChunk(timestamp=time.time(), pcm=b"\0\0")])
         old = type("Turn", (), {"recording_id": "old"})()
         session = type("Session", (), {"session_id": "s", "degraded": False, "status": None})()
         manager.open_writer("old")
-        with pytest.raises(ValueError, match="BOUNDARY_UNCERTAIN"):
-            manager._split_buffer("u", old, None, time.time() - 2, session)
-        assert session.degraded is True
+        manager._split_buffer("u", old, None, time.time() - 2, session)
+        assert session.degraded is False
         await manager.close()
 
     asyncio.run(run())
@@ -124,7 +133,7 @@ def test_audio_callback_does_not_recreate_writer_during_finalize(tmp_path: Path)
         manager = RecorderManager(
             Settings(recorder_temp_dir=str(tmp_path), recorder_boundary_buffer_ms=0)
         )
-        turn = TurnManifest(
+        turn = recorder_turn(
             transcriptId="t1",
             recordingId="r1",
             userId="u",
@@ -179,7 +188,7 @@ def test_audio_callback_does_not_recreate_writer_during_finished_finalize(
         manager = RecorderManager(
             Settings(recorder_temp_dir=str(tmp_path), recorder_boundary_buffer_ms=0)
         )
-        turn = TurnManifest(
+        turn = recorder_turn(
             transcriptId="t1",
             recordingId="r1",
             userId="u",
@@ -233,14 +242,14 @@ def test_audio_during_finalize_is_routed_to_replacement_turn(tmp_path: Path):
         manager = RecorderManager(
             Settings(recorder_temp_dir=str(tmp_path), recorder_boundary_buffer_ms=0)
         )
-        old = TurnManifest(
+        old = recorder_turn(
             transcriptId="t1",
             recordingId="r1",
             userId="u",
             participantIdentity="u",
             stageOrder=1,
         )
-        new = TurnManifest(
+        new = recorder_turn(
             transcriptId="t2",
             recordingId="r2",
             userId="u",
@@ -317,7 +326,10 @@ def test_terminal_callback_conflict_is_disposal_ack():
             Settings(backend_base_url="http://backend", recorder_ai_to_be_token="token"),
             transport=transport,
         )
-        await client.send("t1", {"status": "COMPLETED"}, terminal=True)
+        outcome = await client.send(
+            "t1", {"status": "COMPLETED"}, terminal=True
+        )
+        assert outcome == BackendCallbackOutcome.TERMINAL_IMMUTABLE
 
     asyncio.run(run())
 
@@ -457,7 +469,7 @@ def test_activate_requires_manifest_for_every_expected_identity(tmp_path: Path):
             expected={"user-1", "user-2"},
             status=RecorderStatus.READY,
         )
-        turn = TurnManifest(
+        turn = recorder_turn(
             transcriptId="t1",
             recordingId="r1",
             userId="1",
@@ -472,6 +484,8 @@ def test_activate_requires_manifest_for_every_expected_identity(tmp_path: Path):
                     eventId="activate",
                     sessionId="s",
                     debateRoomId="d",
+                    topic="topic",
+                    format="format",
                     armedStateVersion=1,
                     turns=[turn],
                 )
@@ -490,7 +504,7 @@ def test_inactive_tail_is_applied_at_effective_boundary(tmp_path: Path):
                 recorder_max_clock_skew_ms=1000,
             )
         )
-        turn = TurnManifest(
+        turn = recorder_turn(
             transcriptId="t",
             recordingId="r",
             userId="u",
@@ -587,7 +601,7 @@ def test_active_track_loss_fails_recording_without_gms(tmp_path: Path):
         manager = RecorderManager(
             Settings(recorder_temp_dir=str(tmp_path)), recording_jobs=jobs
         )
-        turn = TurnManifest(
+        turn = recorder_turn(
             transcriptId="t",
             recordingId="r",
             userId="u",
@@ -606,12 +620,30 @@ def test_active_track_loss_fails_recording_without_gms(tmp_path: Path):
         await manager._on_track_lost("s", "u")
         while manager._job_tasks:
             await asyncio.gather(*list(manager._job_tasks))
-        assert manager.sessions["s"].status == RecorderStatus.DEGRADED
+        assert manager.sessions["s"].status == RecorderStatus.ARMED
         assert jobs.failures[0]["error_code"] == "TRACK_CONTINUITY_LOST"
         await manager.cancel(
             "s",
             CancelRequest(eventId="cancel", debateRoomId="d", reason="test"),
         )
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_inactive_track_loss_does_not_degrade_recorder_session(tmp_path: Path):
+    async def run():
+        manager = RecorderManager(Settings(recorder_temp_dir=str(tmp_path)))
+        manager.sessions["s"] = RecorderSession(
+            session_id="s",
+            expected={"u", "spectator"},
+            status=RecorderStatus.RECORDING,
+            state_version=2,
+            active={},
+        )
+        await manager._on_track_lost("s", "spectator")
+        assert manager.sessions["s"].degraded is False
+        assert manager.sessions["s"].status == RecorderStatus.RECORDING
         await manager.close()
 
     asyncio.run(run())
@@ -639,14 +671,14 @@ def test_synthetic_speaker_order_produces_isolated_wavs(tmp_path: Path):
             ),
             recording_jobs=jobs,
         )
-        first = TurnManifest(
+        first = recorder_turn(
             transcriptId="t1",
             recordingId="r1",
             userId="1",
             participantIdentity="user-1",
             stageOrder=1,
         )
-        second = TurnManifest(
+        second = recorder_turn(
             transcriptId="t2",
             recordingId="r2",
             userId="2",
@@ -820,6 +852,90 @@ def test_transcribing_callback_failure_retries_and_skips_gms(tmp_path: Path):
         assert callback.failed_calls == 2
         assert service.called is False
         assert artifact.exists()
+        await coordinator.close()
+
+    asyncio.run(run())
+
+
+def test_completed_recorder_job_projects_text_after_backend_ack(tmp_path: Path):
+    class Callback:
+        async def transcribing(self, **kwargs):
+            return BackendCallbackOutcome.APPLIED_OR_IDEMPOTENT
+
+        async def completed(self, **kwargs):
+            return BackendCallbackOutcome.APPLIED_OR_IDEMPOTENT
+
+        async def failed(self, **kwargs):
+            raise AssertionError("successful jobs must not emit FAILED")
+
+    class Service:
+        async def transcribe_file(self, audio_path: str, language: str):
+            return types.SimpleNamespace(
+                text="저장된 전사 내용", language=language, model="whisper-1"
+            )
+
+    async def run():
+        store = DebateContextStore()
+        activation = ActivateRequest(
+            eventId="activate",
+            sessionId="session",
+            debateRoomId=10,
+            topic="토론 주제",
+            format="minsa",
+            armedStateVersion=1,
+            turns=[
+                recorder_turn(
+                    transcriptId=101,
+                    recordingId="session:101:1",
+                    userId=1,
+                    participantIdentity="user-1",
+                    stageOrder=1,
+                    role="찬성 입론",
+                )
+            ],
+        )
+        store.ensure_from_recorder_manifest(activation)
+        started_at = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+        ended_at = datetime(2026, 1, 1, 0, 1, tzinfo=timezone.utc)
+        store.apply_turn_transition(
+            "10",
+            ended_transcript_ids=[],
+            started_transcript_ids=["101"],
+            effective_at=started_at,
+            finished=False,
+        )
+        store.apply_turn_transition(
+            "10",
+            ended_transcript_ids=["101"],
+            started_transcript_ids=[],
+            effective_at=ended_at,
+            finished=True,
+        )
+        artifact = tmp_path / "turn.wav"
+        artifact.write_bytes(b"wav")
+        coordinator = RecordingJobCoordinator(
+            Settings(recorder_temp_dir=str(tmp_path)),
+            service=Service(),
+            callback_client=Callback(),
+            context_store=store,
+        )
+
+        result = await coordinator.submit(
+            debate_id="10",
+            recording_id="session:101:1",
+            transcript_id="101",
+            audio_path=str(artifact),
+        )
+
+        utterance = store.require("10").teams["AFF"].users["1"].utterances[
+            "101"
+        ]
+        assert result.status == "COMPLETED"
+        assert utterance.transcription_status == TranscriptionStatus.COMPLETED
+        assert utterance.content == "저장된 전사 내용"
+        assert utterance.language == "ko"
+        assert utterance.model == "whisper-1"
+        assert not artifact.exists()
         await coordinator.close()
 
     asyncio.run(run())

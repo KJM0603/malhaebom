@@ -10,14 +10,14 @@ from fastapi.testclient import TestClient
 from app.clients.audio_source import DownloadedAudio
 from app.clients.gms import GmsProviderError, GmsResponseError, GmsTimeoutError, GmsTranscriptionClient
 from app.core.config import Settings, get_settings
-from app.errors import TranscriptionError
+from app.errors import DebateContextError, TranscriptionError
 from app.main import create_app
-from app.schemas.recorder import PrepareRequest, ActivateRequest, TransitionRequest, TurnManifest
+from app.schemas.recorder import ActivateRequest, CancelRequest, PrepareRequest, TransitionRequest, TurnManifest
 from app.schemas.transcription import TranscriptionRequest, TranscriptionResponse
 from app.services.recorder import RecorderManager
 from app.services.transcription import TranscriptionService, validate_audio
 from app.services.wav_writer import AudioChunk, WavArtifactWriter
-from app.stores.debate_context import debate_context_store
+from app.stores.debate_context import DebateContextStore, debate_context_store
 from app.services.jobs import job_store, process_transcription_job
 from app.schemas.jobs import JobType, JobStatus
 
@@ -78,6 +78,38 @@ def test_wav_writer_rejects_invalid_metadata_and_detects_overflow(tmp_path: Path
     writer.enqueue(AudioChunk(timestamp=0, pcm=b"\0\0"))
     with pytest.raises(OverflowError, match="RECORDING_OVERFLOW"):
         writer.enqueue(AudioChunk(timestamp=0, pcm=b"\0\0"))
+
+
+def test_failed_finalize_discards_poisoned_writer_and_partial_artifact(
+    tmp_path, monkeypatch
+):
+    async def run():
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)), room_factory=FakeRoom
+        )
+        turn = TurnManifest(
+            transcript_id=101,
+            recording_id="session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="찬성 입론",
+        )
+        writer = manager.open_writer(turn.recording_id)
+        manager._recording_debate_ids[turn.recording_id] = "10"
+        async def failed_close():
+            raise OSError("close failure")
+
+        monkeypatch.setattr(writer, "close", failed_close)
+
+        with pytest.raises(OSError, match="close failure"):
+            await manager._finalize_failed(turn, "CONTEXT_PROJECTION_FAILED")
+        assert turn.recording_id not in manager._writers
+        assert turn.recording_id not in manager._recording_debate_ids
+        assert not writer.part_path.exists()
+
+    asyncio.run(run())
 
 
 def test_local_service_passes_artifact_to_gms():
@@ -160,14 +192,470 @@ def test_recorder_prepare_rejects_new_event_for_active_session(tmp_path):
     asyncio.run(run())
 
 
+def test_recorder_activate_registers_debate_context_before_arming(tmp_path):
+    async def run():
+        store = DebateContextStore()
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)),
+            room_factory=FakeRoom,
+            context_store=store,
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="prepare",
+                session_id="session",
+                debate_room_id=10,
+                room_name="room",
+                livekit_token="token",
+                expected_participant_identities=["user-1"],
+            )
+        )
+        turn = TurnManifest(
+            transcript_id=101,
+            recording_id="session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="찬성 입론",
+        )
+
+        response = await manager.activate(
+            ActivateRequest(
+                event_id="activate",
+                session_id="session",
+                debate_room_id=10,
+                topic="토론 주제",
+                format="minsa",
+                armed_state_version=1,
+                turns=[turn],
+            )
+        )
+
+        assert response.status == "ARMED"
+        context = store.require("10")
+        assert context.teams["AFF"].users["1"].utterances["101"].recording_id == (
+            "session:101:1"
+        )
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_recorder_activate_context_conflict_leaves_session_ready(tmp_path):
+    async def run():
+        store = DebateContextStore()
+        existing_turn = TurnManifest(
+            transcript_id=101,
+            recording_id="old-session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="찬성 입론",
+        )
+        store.ensure_from_recorder_manifest(
+            ActivateRequest(
+                event_id="existing",
+                session_id="old-session",
+                debate_room_id=10,
+                topic="기존 주제",
+                format="minsa",
+                armed_state_version=1,
+                turns=[existing_turn],
+            )
+        )
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)),
+            room_factory=FakeRoom,
+            context_store=store,
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="prepare",
+                session_id="new-session",
+                debate_room_id=10,
+                room_name="room",
+                livekit_token="token",
+                expected_participant_identities=["user-1"],
+            )
+        )
+        conflicting_turn = existing_turn.model_copy(
+            update={"recording_id": "new-session:101:1"}
+        )
+
+        with pytest.raises(DebateContextError) as conflict:
+            await manager.activate(
+                ActivateRequest(
+                    event_id="activate",
+                    session_id="new-session",
+                    debate_room_id=10,
+                    topic="다른 주제",
+                    format="minsa",
+                    armed_state_version=1,
+                    turns=[conflicting_turn],
+                )
+            )
+
+        assert conflict.value.code == "DEBATE_CONTEXT_CONFLICT"
+        assert manager.sessions["new-session"].status == "READY"
+        assert "activate" not in manager._events
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_recorder_transition_projection_failure_is_safely_retryable(tmp_path):
+    class FailOnceStore(DebateContextStore):
+        def __init__(self):
+            super().__init__()
+            self.fail_next_transition = True
+
+        def validate_turn_transition(self, *args, **kwargs):
+            if self.fail_next_transition:
+                self.fail_next_transition = False
+                raise DebateContextError(
+                    code="CONTEXT_PROJECTION_TEMPORARY",
+                    message="temporary projection failure",
+                    status_code=409,
+                )
+            return super().validate_turn_transition(*args, **kwargs)
+
+    async def run():
+        store = FailOnceStore()
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)),
+            room_factory=FakeRoom,
+            context_store=store,
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="prepare",
+                session_id="session",
+                debate_room_id=10,
+                room_name="room",
+                livekit_token="token",
+                expected_participant_identities=["user-1"],
+            )
+        )
+        turn = TurnManifest(
+            transcript_id=101,
+            recording_id="session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="찬성 입론",
+        )
+        await manager.activate(
+            ActivateRequest(
+                event_id="activate",
+                session_id="session",
+                debate_room_id=10,
+                topic="토론 주제",
+                format="minsa",
+                armed_state_version=1,
+                turns=[turn],
+            )
+        )
+        transition = TransitionRequest(
+            event_id="transition",
+            session_id="session",
+            state_version=2,
+            effective_at="2026-01-01T00:00:01Z",
+            active_turns=[turn],
+        )
+
+        with pytest.raises(DebateContextError) as failure:
+            await manager.transition(transition)
+        assert failure.value.code == "CONTEXT_PROJECTION_TEMPORARY"
+        assert manager.sessions["session"].active == {}
+        assert manager._writers == {}
+
+        response = await manager.transition(transition)
+        utterance = store.require("10").teams["AFF"].users["1"].utterances["101"]
+        assert response.status == "RECORDING"
+        assert utterance.start_time is not None
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_recorder_writer_failure_does_not_advance_context_boundary(
+    tmp_path, monkeypatch
+):
+    async def run():
+        store = DebateContextStore()
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)),
+            room_factory=FakeRoom,
+            context_store=store,
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="prepare",
+                session_id="session",
+                debate_room_id=10,
+                room_name="room",
+                livekit_token="token",
+                expected_participant_identities=["user-1"],
+            )
+        )
+        turn = TurnManifest(
+            transcript_id=101,
+            recording_id="session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="찬성 입론",
+        )
+        await manager.activate(
+            ActivateRequest(
+                event_id="activate",
+                session_id="session",
+                debate_room_id=10,
+                topic="토론 주제",
+                format="minsa",
+                armed_state_version=1,
+                turns=[turn],
+            )
+        )
+        monkeypatch.setattr(
+            manager,
+            "open_writer",
+            lambda _recording_id: (_ for _ in ()).throw(OSError("disk unavailable")),
+        )
+
+        response = await manager.transition(
+            TransitionRequest(
+                event_id="transition",
+                session_id="session",
+                state_version=2,
+                effective_at="2026-01-01T00:00:01Z",
+                active_turns=[turn],
+            )
+        )
+
+        utterance = store.require("10").teams["AFF"].users["1"].utterances["101"]
+        assert response.status == "ARMED"
+        assert utterance.start_time is not None
+        assert manager.sessions["session"].status == "ARMED"
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_recorder_context_commit_failure_closes_changed_writers(tmp_path):
+    class FailCommitStore(DebateContextStore):
+        def apply_turn_transition(self, *args, **kwargs):
+            raise DebateContextError(
+                code="CONTEXT_PROJECTION_COMMIT_FAILED",
+                message="commit failed",
+                status_code=409,
+            )
+
+    async def run():
+        store = FailCommitStore()
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)),
+            room_factory=FakeRoom,
+            context_store=store,
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="prepare",
+                session_id="session",
+                debate_room_id=10,
+                room_name="room",
+                livekit_token="token",
+                expected_participant_identities=["user-1"],
+            )
+        )
+        turn = TurnManifest(
+            transcript_id=101,
+            recording_id="session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="찬성 입론",
+        )
+        await manager.activate(
+            ActivateRequest(
+                event_id="activate",
+                session_id="session",
+                debate_room_id=10,
+                topic="토론 주제",
+                format="minsa",
+                armed_state_version=1,
+                turns=[turn],
+            )
+        )
+
+        with pytest.raises(DebateContextError) as failed:
+            await manager.transition(
+                TransitionRequest(
+                    event_id="transition",
+                    session_id="session",
+                    state_version=2,
+                    effective_at="2026-01-01T00:00:01Z",
+                    active_turns=[turn],
+                )
+            )
+
+        assert failed.value.code == "CONTEXT_PROJECTION_COMMIT_FAILED"
+        utterance = store.require("10").teams["AFF"].users["1"].utterances["101"]
+        assert utterance.start_time is None
+        assert manager.sessions["session"].status == "DEGRADED"
+        assert manager.sessions["session"].active == {}
+        assert manager._writers == {}
+        assert not list(tmp_path.glob("*.wav"))
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_delivery_failure_cancel_projects_pending_transcripts(tmp_path):
+    async def run():
+        store = DebateContextStore()
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)),
+            room_factory=FakeRoom,
+            context_store=store,
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="prepare",
+                session_id="session",
+                debate_room_id=10,
+                room_name="room",
+                livekit_token="token",
+                expected_participant_identities=["user-1", "user-2"],
+            )
+        )
+        first = TurnManifest(
+            transcript_id=101,
+            recording_id="session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="찬성 입론",
+        )
+        second = TurnManifest(
+            transcript_id=102,
+            recording_id="session:102:1",
+            user_id=2,
+            participant_identity="user-2",
+            stage_order=2,
+            team="con",
+            role="반대 입론",
+        )
+        await manager.activate(
+            ActivateRequest(
+                event_id="activate",
+                session_id="session",
+                debate_room_id=10,
+                topic="토론 주제",
+                format="minsa",
+                armed_state_version=1,
+                turns=[first, second],
+            )
+        )
+        store.mark_processing_by_transcript("10", "102", "session:102:1")
+
+        await manager.cancel(
+            "session",
+            CancelRequest(
+                event_id="cancel",
+                debate_room_id=10,
+                reason="RECORDER_DELIVERY_FAILED",
+            ),
+        )
+
+        context = store.require("10")
+        pending = context.teams["AFF"].users["1"].utterances["101"]
+        processing = context.teams["NEG"].users["2"].utterances["102"]
+        assert pending.transcription_status == "FAILED"
+        assert pending.failure_code == "RECORDER_DELIVERY_FAILED"
+        assert processing.transcription_status == "PROCESSING"
+        assert context.projection_degraded is True
+        await manager.close()
+
+    asyncio.run(run())
+
+
 def test_recorder_transition_replaces_active_turns_absolutely(tmp_path):
     async def run():
         manager = RecorderManager(settings(recorder_temp_dir=str(tmp_path)), room_factory=FakeRoom)
         await manager.prepare(PrepareRequest(event_id="p", session_id="s", debate_room_id="d", room_name="r", livekit_token="t", expected_participant_identities=["u"]))
-        turn = TurnManifest(transcript_id="t1", recording_id="r1", user_id="u", participant_identity="u", stage_order=1)
-        assert (await manager.activate(ActivateRequest(event_id="a", session_id="s", debate_room_id="d", state_version=1, effective_at="2026-01-01T00:00:00Z", manifest=[turn]))).status == "ARMED"
+        turn = TurnManifest(transcript_id="t1", recording_id="r1", user_id="u", participant_identity="u", stage_order=1, team="pro", role="speaker")
+        assert (await manager.activate(ActivateRequest(event_id="a", session_id="s", debate_room_id="d", topic="topic", format="format", state_version=1, effective_at="2026-01-01T00:00:00Z", manifest=[turn]))).status == "ARMED"
         assert (await manager.transition(TransitionRequest(event_id="t", session_id="s", state_version=2, effective_at="2026-01-01T00:00:01Z", active_turns=[turn]))).status == "RECORDING"
         assert (await manager.transition(TransitionRequest(event_id="t2", session_id="s", state_version=3, effective_at="2026-01-01T00:00:02Z", active_turns=[]))).status == "ARMED"
+    asyncio.run(run())
+
+
+def test_transition_accepts_non_consecutive_room_state_versions(tmp_path):
+    async def run():
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)), room_factory=FakeRoom
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="p",
+                session_id="s",
+                debate_room_id="d",
+                room_name="r",
+                livekit_token="t",
+                expected_participant_identities=["u"],
+            )
+        )
+        turn = TurnManifest(
+            transcript_id="t1",
+            recording_id="r1",
+            user_id="u",
+            participant_identity="u",
+            stage_order=1,
+            team="pro",
+            role="speaker",
+        )
+        await manager.activate(
+            ActivateRequest(
+                event_id="a",
+                session_id="s",
+                debate_room_id="d",
+                topic="topic",
+                format="format",
+                state_version=1,
+                effective_at="2026-01-01T00:00:00Z",
+                manifest=[turn],
+            )
+        )
+        result = await manager.transition(
+            TransitionRequest(
+                event_id="t",
+                session_id="s",
+                state_version=3,
+                effective_at="2026-01-01T00:00:01Z",
+                active_turns=[turn],
+            )
+        )
+        assert result.status == "RECORDING"
+        assert manager.sessions["s"].degraded is False
+        stale = await manager.transition(
+            TransitionRequest(
+                event_id="stale",
+                session_id="s",
+                state_version=2,
+                effective_at="2026-01-01T00:00:01Z",
+                active_turns=[turn],
+            )
+        )
+        assert stale.state_version == 3
+        await manager.close()
+
     asyncio.run(run())
 
 
@@ -175,8 +663,8 @@ def test_finished_transition_finalizes_and_clears_session(tmp_path):
     async def run():
         manager = RecorderManager(settings(recorder_temp_dir=str(tmp_path)), room_factory=FakeRoom)
         await manager.prepare(PrepareRequest(event_id="p", session_id="s", debate_room_id="d", room_name="r", livekit_token="t", expected_participant_identities=["u"]))
-        turn = TurnManifest(transcript_id="t1", recording_id="r1", user_id="u", participant_identity="u", stage_order=1)
-        await manager.activate(ActivateRequest(event_id="a", session_id="s", debate_room_id="d", state_version=1, effective_at="2026-01-01T00:00:00Z", manifest=[turn]))
+        turn = TurnManifest(transcript_id="t1", recording_id="r1", user_id="u", participant_identity="u", stage_order=1, team="pro", role="speaker")
+        await manager.activate(ActivateRequest(event_id="a", session_id="s", debate_room_id="d", topic="topic", format="format", state_version=1, effective_at="2026-01-01T00:00:00Z", manifest=[turn]))
         result = await manager.transition(TransitionRequest(event_id="f", session_id="s", state_version=2, effective_at="2026-01-01T00:00:01Z", active_turns=[], finished=True))
         assert result.status == "STOPPED"
         assert "s" not in manager.sessions
@@ -200,7 +688,9 @@ def test_finished_transition_finalizes_and_clears_session(tmp_path):
 
 def test_recorder_api_auth_and_prepare(tmp_path):
     app = create_app()
-    app.dependency_overrides[get_settings] = lambda: settings(recorder_token="secret", recorder_temp_dir=str(tmp_path))
+    app.dependency_overrides[get_settings] = lambda: settings(
+        recorder_be_to_ai_token="secret", recorder_temp_dir=str(tmp_path)
+    )
     body = {"event_id":"e","session_id":"s","debate_room_id":"d","room_name":"r","livekit_token":"t","expected_participant_identities":["u"]}
     with TestClient(app) as client:
         assert client.post("/internal/ai/v1/recording-sessions/prepare", json=body).status_code == 401

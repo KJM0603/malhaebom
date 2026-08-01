@@ -58,17 +58,23 @@ class RecorderSessionServiceTests {
   @Test
   void activateVerifiesWorkerManifestHash() {
     List<RecorderClient.Turn> turns = List.of(
-        new RecorderClient.Turn(3L, 1L, "user-1", 1, "session:3:1"));
+        new RecorderClient.Turn(
+            3L, 1L, "user-1", 1, "session:3:1", "pro", "찬성 입론"));
     when(client.activate(eq("session"), any())).thenAnswer(invocation -> {
       RecorderClient.ActivateRequest request = invocation.getArgument(1);
+      assertThat(request.topic()).isEqualTo("토론 주제");
+      assertThat(request.format()).isEqualTo("minsa");
+      assertThat(request.turns().get(0).team()).isEqualTo("pro");
+      assertThat(request.turns().get(0).role()).isEqualTo("찬성 입론");
       return new RecorderClient.EventResponse(
           "ARMED", request.eventId(),
-          "e1b07a4e91d9d25b5025d9b3645bb42b23a3607ce38b4e438579210f05f44c48");
+          "084a9cdc52d4eb5c323f683c505f74237c6945594291da36715c7ecf0168174e");
     });
 
     assertThat(RecorderSessionService.manifestHash(turns))
-        .isEqualTo("e1b07a4e91d9d25b5025d9b3645bb42b23a3607ce38b4e438579210f05f44c48");
-    assertDoesNotThrow(() -> service.activate(9L, "session", 0, 1, turns));
+        .isEqualTo("084a9cdc52d4eb5c323f683c505f74237c6945594291da36715c7ecf0168174e");
+    assertDoesNotThrow(
+        () -> service.activate(9L, "session", "토론 주제", "minsa", 0, 1, turns));
   }
 
   @Test

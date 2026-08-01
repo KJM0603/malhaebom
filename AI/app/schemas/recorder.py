@@ -1,6 +1,7 @@
 """Internal Backend/recorder protocol models."""
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 
@@ -20,14 +21,25 @@ class TurnManifest(BaseModel):
     recording_id: str = Field(min_length=1, alias="recordingId")
     user_id: str = Field(min_length=1, alias="userId")
     participant_identity: str = Field(min_length=1, alias="participantIdentity")
-    stage_order: int = Field(ge=0, alias="stageOrder")
+    stage_order: int = Field(gt=0, alias="stageOrder")
+    team: Literal["pro", "con"]
+    role: str = Field(min_length=1, max_length=50)
 
     @model_validator(mode="before")
     @classmethod
     def normalize_backend_ids(cls, value):
         if isinstance(value, dict):
             value = dict(value)
-            for key in ("transcriptId", "recordingId", "userId", "participantIdentity"):
+            for key in (
+                "transcriptId",
+                "transcript_id",
+                "recordingId",
+                "recording_id",
+                "userId",
+                "user_id",
+                "participantIdentity",
+                "participant_identity",
+            ):
                 if key in value and value[key] is not None:
                     value[key] = str(value[key])
         return value
@@ -46,9 +58,11 @@ class PrepareRequest(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_room_id(cls, value):
-        if isinstance(value, dict) and value.get("debateRoomId") is not None:
+        if isinstance(value, dict):
             value = dict(value)
-            value["debateRoomId"] = str(value["debateRoomId"])
+            for key in ("debateRoomId", "debate_room_id"):
+                if value.get(key) is not None:
+                    value[key] = str(value[key])
         return value
 
 
@@ -57,6 +71,8 @@ class ActivateRequest(BaseModel):
     event_id: str = Field(min_length=1, alias="eventId")
     session_id: str | None = Field(default=None, min_length=1, alias="sessionId")
     debate_room_id: str = Field(min_length=1, alias="debateRoomId")
+    topic: str = Field(min_length=1, max_length=500)
+    format: str = Field(min_length=1, max_length=30)
     baseline_state_version: int | None = Field(default=None, ge=0, alias="baselineStateVersion")
     armed_state_version: int | None = Field(default=None, ge=0, alias="armedStateVersion")
     initial_effective_at: datetime | None = Field(default=None, alias="initialEffectiveAt")
@@ -69,9 +85,11 @@ class ActivateRequest(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_room_id(cls, value):
-        if isinstance(value, dict) and value.get("debateRoomId") is not None:
+        if isinstance(value, dict):
             value = dict(value)
-            value["debateRoomId"] = str(value["debateRoomId"])
+            for key in ("debateRoomId", "debate_room_id"):
+                if value.get(key) is not None:
+                    value[key] = str(value[key])
         return value
 
     @property
@@ -95,9 +113,11 @@ class TransitionRequest(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_room_id(cls, value):
-        if isinstance(value, dict) and value.get("debateRoomId") is not None:
+        if isinstance(value, dict):
             value = dict(value)
-            value["debateRoomId"] = str(value["debateRoomId"])
+            for key in ("debateRoomId", "debate_room_id"):
+                if value.get(key) is not None:
+                    value[key] = str(value[key])
         return value
 
 
@@ -110,9 +130,11 @@ class CancelRequest(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_room_id(cls, value):
-        if isinstance(value, dict) and value.get("debateRoomId") is not None:
+        if isinstance(value, dict):
             value = dict(value)
-            value["debateRoomId"] = str(value["debateRoomId"])
+            for key in ("debateRoomId", "debate_room_id"):
+                if value.get(key) is not None:
+                    value[key] = str(value[key])
         return value
 
 

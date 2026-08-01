@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.errors import DebateContextError, TranscriptionError
 from app.services.recorder import LiveKitRoomAdapter, RecorderManager
 from app.services.recording_jobs import RecordingJobCoordinator
+from app.stores.debate_context import debate_context_store
 
 
 def error_response(
@@ -48,7 +49,9 @@ def create_app() -> FastAPI:
     settings = get_settings()
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.recording_jobs = RecordingJobCoordinator(settings)
+        app.state.recording_jobs = RecordingJobCoordinator(
+            settings, context_store=debate_context_store
+        )
         app.state.recorder_manager = RecorderManager(
             settings,
             room_factory=lambda on_audio, on_track_lost: LiveKitRoomAdapter(
@@ -57,6 +60,7 @@ def create_app() -> FastAPI:
                 url=settings.livekit_recorder_url,
             ),
             recording_jobs=app.state.recording_jobs,
+            context_store=debate_context_store,
         )
         yield
         await app.state.recorder_manager.close()

@@ -103,6 +103,10 @@ public class DebateTranscript {
     if (status == null) status = DebateTranscriptStatus.PENDING;
   }
 
+  public void assignRecording(String recordingId) {
+    assignRecording(recordingId, this.recordingDeadline);
+  }
+
   public void markRecording() {
     if (status == DebateTranscriptStatus.PENDING) {
       status = DebateTranscriptStatus.RECORDING;

@@ -65,13 +65,14 @@ public class RecorderClient {
   public record PrepareRequest(String eventId, String sessionId, Long debateRoomId,
       String roomName, String livekitToken, List<String> expectedParticipantIdentities,
       Instant backendSentAt) {}
-  public record ActivateRequest(String eventId, Long debateRoomId, long baselineStateVersion,
-      long armedStateVersion, Instant initialEffectiveAt, List<Turn> turns) {}
+  public record ActivateRequest(String eventId, Long debateRoomId, String topic, String format,
+      long baselineStateVersion, long armedStateVersion, Instant initialEffectiveAt,
+      List<Turn> turns) {}
   public record TransitionRequest(String eventId, Long debateRoomId, long stateVersion,
       Instant effectiveAt, List<Turn> activeTurns, boolean finished) {}
   public record CancelRequest(String eventId, Long debateRoomId, String reason) {}
   public record Turn(Long transcriptId, Long userId, String participantIdentity,
-      int stageOrder, String recordingId) {}
+      int stageOrder, String recordingId, String team, String role) {}
   public record PrepareResponse(String status, String eventId,
       int expectedCount, int subscribedPumpCount,
       Instant workerReceivedAt, Instant workerSentAt) {}

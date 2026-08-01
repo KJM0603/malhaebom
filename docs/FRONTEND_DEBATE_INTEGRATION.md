@@ -12,6 +12,7 @@
 |---|---|---|
 | GET | `/api/debate-rooms/{id}/participants` | 현재 대기방·토론 상태 조회. broadcast하지 않음 |
 | POST | `/api/debate-rooms/{id}/enter` | 참여자로 입장 |
+| DELETE | `/api/debate-rooms/{id}/leave` | 대기 중인 참여자/관전자 또는 진행 중인 관전자 퇴장 |
 | POST | `/api/debate-rooms/{id}/spectate` | 관전자로 입장 |
 | PATCH | `/api/debate-rooms/{id}/spectate/toggle` | 참여자와 관전자 전환 |
 | POST | `/api/debate-rooms/{id}/role` | 발언 슬롯 선택. body `{ "stepOrder": number, "side": "pro" \| "con" }` |
@@ -149,5 +150,6 @@ WAITING
 5. 수신 이벤트의 `stateVersion`을 비교해 최신 snapshot만 반영한다.
 6. STOMP가 재연결되면 `GET /participants`를 다시 호출한다.
 7. LiveKit이 재연결되면 참가자는 `/livekit/activate` → 누락 track publish → `/livekit/reconcile` 순서를 다시 수행한다.
+8. 대기방을 나가거나 진행 중 관전자가 화면을 떠날 때 `DELETE /leave`를 호출한다. 진행 중인 참여자는 녹음·전사 보존을 위해 세션에서 제거하지 않는다.
 
 Backend 재시작 중 토론 상태 복구는 현재 범위에 포함하지 않는다.

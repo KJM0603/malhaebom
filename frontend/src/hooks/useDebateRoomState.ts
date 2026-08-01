@@ -4,6 +4,7 @@ import SockJS from 'sockjs-client';
 import {
   enterWaitingRoom,
   fetchWaitingRoomState,
+  leaveWaitingRoom,
   spectateWaitingRoom,
   type WaitingRoomState,
 } from '../api/waitingRoom';
@@ -28,6 +29,10 @@ export function useDebateRoomState(
   const [connected, setConnected] = useState(false);
   const stateVersionRef = useRef(-1);
   const ensureEnteredRef = useRef(ensureEntered);
+  const pendingLeaveRef = useRef<{
+    debateRoomId: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
   ensureEnteredRef.current = ensureEntered;
 
   const applyState = useCallback((nextState: WaitingRoomState) => {
@@ -40,6 +45,11 @@ export function useDebateRoomState(
   }, []);
 
   useEffect(() => {
+    if (pendingLeaveRef.current?.debateRoomId === debateRoomId) {
+      clearTimeout(pendingLeaveRef.current.timer);
+      pendingLeaveRef.current = null;
+    }
+
     if (!Number.isSafeInteger(debateRoomId) || debateRoomId <= 0) {
       setError('올바른 토론방 번호가 필요합니다.');
       return;
@@ -119,12 +129,36 @@ export function useDebateRoomState(
 
     void syncSnapshot();
     client.activate();
+    const leaveOnPageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        return;
+      }
+      const tokens = loadAuthTokens();
+      if (!tokens) {
+        return;
+      }
+      void fetch(`/api/debate-rooms/${debateRoomId}/leave`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${tokens.accessToken}` },
+        keepalive: true,
+      });
+    };
+    window.addEventListener('pagehide', leaveOnPageHide);
 
     return () => {
       cancelled = true;
       subscription?.unsubscribe();
       void client.deactivate();
+      window.removeEventListener('pagehide', leaveOnPageHide);
       setConnected(false);
+      const leavingRoomId = debateRoomId;
+      const timer = setTimeout(() => {
+        if (pendingLeaveRef.current?.timer === timer) {
+          pendingLeaveRef.current = null;
+        }
+        void leaveWaitingRoom(leavingRoomId).catch(() => undefined);
+      }, 0);
+      pendingLeaveRef.current = { debateRoomId: leavingRoomId, timer };
     };
   }, [applyState, currentUserId, debateRoomId]);
 
