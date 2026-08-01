@@ -117,6 +117,25 @@ def _input_fingerprint(analysis: GrowthAnalysis) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _consistent_strengths_summary(
+    *,
+    analysis: GrowthAnalysis,
+    narrative: GrowthNarrativeResult,
+) -> str:
+    """꾸준한 강점 판정이 없을 때 LLM의 과도한 단정을 차단한다."""
+
+    if any(
+        criterion.growth_status == GrowthStatus.CONSISTENTLY_STRONG
+        for criterion in narrative.criteria
+    ):
+        return narrative.consistent_strengths_summary
+    return (
+        f"최근 {analysis.session_count}건의 기록에서는 여러 토론에 걸쳐 "
+        "꾸준히 잘한다고 단정할 수 있는 항목이 아직 충분하지 않아요. "
+        "최근 달라진 모습은 아래 성장 내용에서 확인해 보세요."
+    )
+
+
 class GrowthFeedbackService:
     """최신 개인 리포트 3~5건으로 안전한 누적 리포트를 생성한다."""
 
@@ -187,7 +206,10 @@ class GrowthFeedbackService:
             window_from=analysis.window_from,
             window_to=analysis.window_to,
             consistent_strengths_summary=(
-                narrative.consistent_strengths_summary
+                _consistent_strengths_summary(
+                    analysis=analysis,
+                    narrative=narrative,
+                )
             ),
             notable_growth_summary=narrative.notable_growth_summary,
             priority_next_action=narrative.priority_next_action,

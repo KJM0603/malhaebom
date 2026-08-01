@@ -214,7 +214,10 @@ def test_three_sessions_generate_growth_report_and_audit() -> None:
     assert result.public_report is not None
     assert result.public_report.session_count == 3
     assert result.public_report.consistent_strengths_summary.startswith(
-        "여러 토론에서"
+        "최근 3건의 기록에서는"
+    )
+    assert "단정할 수 있는 항목이 아직 충분하지 않아요" in (
+        result.public_report.consistent_strengths_summary
     )
     assert result.public_report.notable_growth_summary.startswith("최근 세 토론")
     assert result.public_report.priority_next_action.startswith("주장 뒤에")
@@ -228,6 +231,20 @@ def test_three_sessions_generate_growth_report_and_audit() -> None:
     assert len(result.input_fingerprint) == 64
     assert all(metric.sufficient for metric in result.audit.metrics)
     assert len(client.calls) == 1
+
+
+def test_consistently_strong_summary_keeps_llm_narrative() -> None:
+    client = MockGrowthClient(
+        [_narrative(status=GrowthStatus.CONSISTENTLY_STRONG)]
+    )
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(service.generate(_request([2, 2, 2])))
+
+    assert result.public_report is not None
+    assert result.public_report.consistent_strengths_summary.startswith(
+        "여러 토론에서"
+    )
 
 
 def test_three_completed_individual_reports_connect_to_growth_service() -> None:
