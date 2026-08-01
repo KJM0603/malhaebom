@@ -5,12 +5,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 
+from app.api.dependencies import require_recorder_token
 from app.clients.gms_evaluation import GmsEvaluationLlmClient
 from app.core.config import Settings, get_settings
 from app.schemas.common import SuccessResponse
 from app.schemas.evaluation import EvaluationRequest
+from app.schemas.growth import GrowthEvaluationRequest, GrowthEvaluationResult
 from app.schemas.jobs import JobType
 from app.services.individual_evaluation import IndividualEvaluationService
+from app.services.growth_feedback import GrowthFeedbackService
 from app.services.jobs import (
     job_store,
     process_evaluation_job,
@@ -68,11 +71,22 @@ def get_evaluation_job_runner(
     return runner
 
 
+def get_growth_feedback_service(
+    settings: Settings = Depends(get_settings),
+) -> GrowthFeedbackService:
+    """누적 성장 정책과 GMS 표현 계층을 결합한다."""
+
+    client = GmsEvaluationLlmClient(settings)
+    executor = StructuredLlmExecutor.from_settings(settings)
+    return GrowthFeedbackService(client, executor)
+
+
 @router.post(
     "/evaluations",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=SuccessResponse,
     tags=["evaluations"],
+    dependencies=[Depends(require_recorder_token)],
 )
 async def request_evaluation(
     payload: EvaluationRequest,
@@ -91,10 +105,28 @@ async def request_evaluation(
     return success(request, job)
 
 
+@router.post(
+    "/growth-evaluations",
+    response_model=SuccessResponse,
+    tags=["evaluations"],
+    dependencies=[Depends(require_recorder_token)],
+)
+async def request_growth_evaluation(
+    payload: GrowthEvaluationRequest,
+    request: Request,
+    service: GrowthFeedbackService = Depends(get_growth_feedback_service),
+) -> SuccessResponse:
+    """저장된 개인 리포트 3~5건을 누적 성장 리포트로 변환한다."""
+
+    result: GrowthEvaluationResult = await service.generate(payload)
+    return success(request, result)
+
+
 @router.get(
     "/jobs/{job_id}",
     response_model=SuccessResponse,
     tags=["jobs"],
+    dependencies=[Depends(require_recorder_token)],
 )
 async def get_job(job_id: UUID, request: Request) -> SuccessResponse:
     """Return the current sample job state."""
@@ -110,6 +142,7 @@ async def get_job(job_id: UUID, request: Request) -> SuccessResponse:
     status_code=status.HTTP_202_ACCEPTED,
     response_model=SuccessResponse,
     tags=["jobs"],
+    dependencies=[Depends(require_recorder_token)],
 )
 async def retry_job(
     job_id: UUID,
