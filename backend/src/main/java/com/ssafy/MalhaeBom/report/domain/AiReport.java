@@ -43,4 +43,11 @@ public class AiReport {
       foreignKey = @ForeignKey(name = "fk_ai_report_room"))
   private DebateRoom debateRoom;
 
+  public static AiReport create(Long debateRoomId) {
+    AiReport report = new AiReport();
+    report.debateRoomId = debateRoomId;
+    report.createdAt = LocalDateTime.now();
+    return report;
+  }
+
 }

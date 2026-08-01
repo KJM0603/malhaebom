@@ -385,6 +385,22 @@ python AI/scripts/smoke_gms_evaluation.py
 python AI/scripts/smoke_gms_evaluation.py --validate-only
 ```
 
+Backend 평가 연결은 모든 STT가 완료된 뒤 자동으로 실행된다. 같은 로직을 수동으로
+검증할 때만 서비스 토큰을 사용해 다음 내부 endpoint를 호출한다. 이 endpoint는
+Frontend 공개 API 계약에 포함되지 않는다.
+
+```text
+POST /internal/backend/v1/evaluations/debate-rooms/{debateRoomId}
+X-AI-Callback-Token: ${RECORDER_AI_TO_BE_TOKEN}
+```
+
+Backend 단위·H2 저장 통합 검증은 Java 17 환경에서 다음처럼 실행한다.
+
+```text
+cd backend
+./gradlew test --tests "com.ssafy.MalhaeBom.evaluation.*"
+```
+
 GMS 호출을 원인 분석할 때는 AI 컨테이너 로그에서 provider HTTP 상태 코드와 파일 크기·확장자·MIME type 같은 메타데이터를 확인할 수 있다. GMS key, 파일명, 오디오 원문, provider 응답 본문은 로그에 기록하지 않는다.
 
 ```text

@@ -65,4 +65,22 @@ public class TranscriptAiReport {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_transcript_ai_report_criterion"))
   private AiReportCriterion reportCriterion;
+
+  public static TranscriptAiReport create(
+      Long transcriptId,
+      Long reportCriterionId,
+      String quotedText,
+      String observation,
+      String improvement,
+      String suggestedPhrase) {
+    TranscriptAiReport report = new TranscriptAiReport();
+    report.transcriptId = transcriptId;
+    report.reportCriterionId = reportCriterionId;
+    report.quotedText = quotedText;
+    report.observation = observation;
+    report.improvement = improvement;
+    report.suggestedPhrase = suggestedPhrase;
+    report.createdAt = LocalDateTime.now();
+    return report;
+  }
 }

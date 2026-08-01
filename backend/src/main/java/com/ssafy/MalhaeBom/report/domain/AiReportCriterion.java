@@ -53,4 +53,19 @@ public class AiReportCriterion {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_ai_report_criterion_report"))
   private AiReport report;
+
+  public static AiReportCriterion create(
+      Long reportId,
+      String criterionCode,
+      String speechScore,
+      String observation,
+      String improvement) {
+    AiReportCriterion criterion = new AiReportCriterion();
+    criterion.reportId = reportId;
+    criterion.criterionCode = criterionCode;
+    criterion.speechScore = speechScore;
+    criterion.observation = observation;
+    criterion.improvement = improvement;
+    return criterion;
+  }
 }

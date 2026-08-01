@@ -11,13 +11,15 @@ import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 class RecordingResultServiceTests {
   private final DebateTranscriptRepository repository = mock(DebateTranscriptRepository.class);
+  private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
   private final RecordingResultService service = new RecordingResultService(repository,
       new RecorderProperties(
           "http://localhost:8000", "be", "ai",
-          100, 100, 1, 50, 100, 1, 120, 250));
+          100, 100, 1, 50, 100, 1, 120, 250), eventPublisher);
 
   @Test
   void rejectsCallbackForDifferentRecording() {
@@ -41,6 +43,7 @@ class RecordingResultServiceTests {
 
     verify(repository).findByIdForUpdate(7L);
     org.assertj.core.api.Assertions.assertThat(transcript.getTranscriptContent()).isEqualTo("text");
+    verify(eventPublisher).publishEvent(any(RecordingResultService.TranscriptCompletedEvent.class));
   }
 
   @Test

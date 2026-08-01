@@ -60,6 +60,30 @@ public interface DebateTranscriptRepository extends JpaRepository<DebateTranscri
 
   List<DebateTranscript> findAllByRecordingIdStartingWith(String recordingIdPrefix);
 
+  @Query("select count(t) from DebateTranscript t join DebateRoomRole role "
+      + "on role.id = t.debateRoomRoleId where role.debateRoomId = :debateRoomId")
+  long countByDebateRoomId(@Param("debateRoomId") Long debateRoomId);
+
+  @Query("select count(t) from DebateTranscript t join DebateRoomRole role "
+      + "on role.id = t.debateRoomRoleId where role.debateRoomId = :debateRoomId "
+      + "and t.status = :status")
+  long countByDebateRoomIdAndStatus(
+      @Param("debateRoomId") Long debateRoomId,
+      @Param("status") DebateTranscriptStatus status);
+
+  @Query("select role.debateRoomId from DebateTranscript t join DebateRoomRole role "
+      + "on role.id = t.debateRoomRoleId where t.id = :transcriptId")
+  java.util.Optional<Long> findDebateRoomIdByTranscriptId(
+      @Param("transcriptId") Long transcriptId);
+
+  @Query("select (count(t) > 0) from DebateTranscript t join DebateRoomRole role "
+      + "on role.id = t.debateRoomRoleId where t.id = :transcriptId "
+      + "and role.userId = :userId and role.debateRoomId = :debateRoomId")
+  boolean existsEvaluationTarget(
+      @Param("transcriptId") Long transcriptId,
+      @Param("userId") Long userId,
+      @Param("debateRoomId") Long debateRoomId);
+
   interface RecorderTranscriptProjection {
     Long getTranscriptId();
     Long getUserId();

@@ -13,6 +13,8 @@ import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Getter
@@ -24,6 +26,7 @@ public class FinalReport {
   @Column(name = "debate_room_id")
   private Long debateRoomId;
 
+  @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "total_report", columnDefinition = "JSON")
   private String totalReport;
 
@@ -37,4 +40,12 @@ public class FinalReport {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_final_report_room"))
   private DebateRoom debateRoom;
+
+  public static FinalReport create(Long debateRoomId, String totalReport) {
+    FinalReport report = new FinalReport();
+    report.debateRoomId = debateRoomId;
+    report.totalReport = totalReport;
+    report.createdAt = LocalDateTime.now();
+    return report;
+  }
 }

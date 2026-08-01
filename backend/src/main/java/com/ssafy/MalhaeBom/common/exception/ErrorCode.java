@@ -35,6 +35,9 @@ public enum ErrorCode {
   DEBATE_MEDIA_CONTROL_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "토론 미디어 제어에 실패했습니다."),
   EVENT_PAYLOAD_CONFLICT(HttpStatus.CONFLICT, "동일한 이벤트 ID에 다른 payload가 전달되었습니다."),
   RECORDING_TERMINAL_IMMUTABLE(HttpStatus.CONFLICT, "이미 종료된 전사 결과는 변경할 수 없습니다."),
+  EVALUATION_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 평가가 완료된 토론입니다."),
+  EVALUATION_INPUT_NOT_READY(HttpStatus.CONFLICT, "평가할 수 있는 전사 자료가 준비되지 않았습니다."),
+  AI_EVALUATION_FAILED(HttpStatus.BAD_GATEWAY, "AI 평가 처리에 실패했습니다."),
   INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
   private final HttpStatus status;

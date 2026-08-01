@@ -41,4 +41,19 @@ public class TeamReport {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_team_report_report"))
   private AiReport report;
+
+  public static TeamReport create(
+      Long reportId,
+      String teamName,
+      String side,
+      String strategySummary,
+      String priorityImprovement) {
+    TeamReport report = new TeamReport();
+    report.reportId = reportId;
+    report.teamName = teamName;
+    report.side = side;
+    report.strategySummary = strategySummary;
+    report.priorityImprovement = priorityImprovement;
+    return report;
+  }
 }

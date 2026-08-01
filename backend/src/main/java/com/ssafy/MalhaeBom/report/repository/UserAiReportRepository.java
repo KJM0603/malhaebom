@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface UserAiReportRepository extends JpaRepository<UserAiReport, Long> {
 
   Optional<UserAiReport> findFirstByUserIdOrderByCreatedAtDesc(Long userId);
+
+  boolean existsByUserIdAndInputFingerprint(Long userId, String inputFingerprint);
 }
