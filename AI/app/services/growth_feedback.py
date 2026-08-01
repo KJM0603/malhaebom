@@ -19,7 +19,9 @@ from app.schemas.growth import (
     GrowthPublicReport,
     GrowthReportStatus,
     GrowthStatus,
+    IndividualReportHistoryItem,
 )
+from app.services.growth_history import build_growth_evaluation_request
 from app.services.growth_policy import analyze_growth
 from app.services.structured_llm import StructuredLlmExecutor
 
@@ -184,10 +186,13 @@ class GrowthFeedbackService:
             session_count=analysis.session_count,
             window_from=analysis.window_from,
             window_to=analysis.window_to,
-            headline=narrative.headline,
-            growth_summary=narrative.growth_summary,
-            criteria=criteria,
+            consistent_strengths_summary=(
+                narrative.consistent_strengths_summary
+            ),
+            notable_growth_summary=narrative.notable_growth_summary,
             priority_next_action=narrative.priority_next_action,
+            overall_summary=narrative.overall_summary,
+            criteria=criteria,
             limitations=narrative.limitations,
         )
         return GrowthEvaluationResult(
@@ -200,3 +205,17 @@ class GrowthFeedbackService:
             audit=analysis,
             input_fingerprint=_input_fingerprint(analysis),
         )
+
+    async def generate_from_reports(
+        self,
+        *,
+        user_id: int,
+        reports: list[IndividualReportHistoryItem],
+    ) -> GrowthEvaluationResult:
+        """Generate a report directly from completed individual reports."""
+
+        request = build_growth_evaluation_request(
+            user_id=user_id,
+            reports=reports,
+        )
+        return await self.generate(request)

@@ -13,8 +13,10 @@ from app.schemas.growth import (
     GrowthEvaluationRequest,
     GrowthMetricCode,
     GrowthStatus,
+    IndividualReportHistoryItem,
 )
 from app.services.growth_feedback import GrowthFeedbackService
+from app.services.growth_history import GrowthHistoryError
 from app.services.growth_policy import analyze_growth
 from app.services.structured_llm import StructuredLlmExecutor
 
@@ -100,9 +102,17 @@ def _narrative(
 ) -> str:
     return json.dumps(
         {
-            "headline": "최근 토론에서 근거를 연결하는 행동이 늘었어요.",
-            "growth_summary": (
+            "consistent_strengths_summary": (
+                "여러 토론에서 상대의 말을 존중하며 답하려는 태도가 이어졌어요."
+            ),
+            "notable_growth_summary": (
                 "최근 세 토론에서 여러 기준의 긍정적인 변화가 관찰됐어요."
+            ),
+            "priority_next_action": (
+                "주장 뒤에 근거와의 연결을 한 문장으로 설명하세요."
+            ),
+            "overall_summary": (
+                "존중하는 태도를 이어가면서 근거를 설명하는 연습을 해 보세요."
             ),
             "criteria": [
                 {
@@ -115,13 +125,69 @@ def _narrative(
                 }
                 for number in range(1, 5)
             ],
-            "priority_next_action": (
-                "주장 뒤에 근거와의 연결을 한 문장으로 설명하세요."
-            ),
             "limitations": [],
         },
         ensure_ascii=False,
     )
+
+
+def _history() -> list[IndividualReportHistoryItem]:
+    start = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    roles = ["opening", "cross_examination", "final_statement"]
+    reports = []
+    for session_index, normalized_success in enumerate((0, 1, 2), start=1):
+        metrics = []
+        for metric_index, metric_code in enumerate(GrowthMetricCode, start=1):
+            success_count = (
+                2 - normalized_success
+                if metric_code == GrowthMetricCode.TOPIC_SHIFT
+                else normalized_success
+            )
+            metrics.append(
+                {
+                    "metric_code": metric_code,
+                    "success_count": success_count,
+                    "opportunity_count": 2,
+                    "evidence_transcript_ids": [
+                        session_index * 100 + metric_index
+                    ],
+                }
+            )
+        reports.append(
+            IndividualReportHistoryItem.model_validate(
+                {
+                    "individual_report_id": 1000 + session_index,
+                    "debate_room_id": 2000 + session_index,
+                    "completed_at": start + timedelta(days=session_index),
+                    "report": {
+                        "user_id": 77,
+                        "priority_improvement": "Connect the evidence.",
+                        "criteria": [
+                            {
+                                "criterion_code": f"P{number}",
+                                "rating": "partial",
+                                "observation": "Observed behavior.",
+                                "improvement": "Try one concrete action.",
+                                "transcript_feedbacks": [],
+                            }
+                            for number in range(1, 5)
+                        ],
+                        "growth_observation": {
+                            "rubric_version": "individual-rubric-v1",
+                            "observation_schema_version": (
+                                "growth-observation-v1"
+                            ),
+                            "session_reliability": 0.9,
+                            "preparation_type": "prepared",
+                            "topic_difficulty": "medium",
+                            "role_codes": [roles[session_index - 1]],
+                            "metrics": metrics,
+                        },
+                    },
+                }
+            )
+        )
+    return reports
 
 
 def test_less_than_three_sessions_does_not_call_llm() -> None:
@@ -147,6 +213,12 @@ def test_three_sessions_generate_growth_report_and_audit() -> None:
     assert result.status == "ready"
     assert result.public_report is not None
     assert result.public_report.session_count == 3
+    assert result.public_report.consistent_strengths_summary.startswith(
+        "여러 토론에서"
+    )
+    assert result.public_report.notable_growth_summary.startswith("최근 세 토론")
+    assert result.public_report.priority_next_action.startswith("주장 뒤에")
+    assert result.public_report.overall_summary.startswith("존중하는 태도")
     assert len(result.public_report.criteria) == 4
     assert all(
         criterion.growth_status == "improving"
@@ -156,6 +228,34 @@ def test_three_sessions_generate_growth_report_and_audit() -> None:
     assert len(result.input_fingerprint) == 64
     assert all(metric.sufficient for metric in result.audit.metrics)
     assert len(client.calls) == 1
+
+
+def test_three_completed_individual_reports_connect_to_growth_service() -> None:
+    client = MockGrowthClient([_narrative()])
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(
+        service.generate_from_reports(user_id=77, reports=_history())
+    )
+
+    assert result.status == "ready"
+    assert result.source_individual_report_ids == [1001, 1002, 1003]
+    assert result.public_report is not None
+    assert result.public_report.session_count == 3
+    assert result.audit.session_contexts[0].role_codes == ["opening"]
+    assert result.audit.session_contexts[2].role_codes == ["final_statement"]
+
+
+def test_growth_history_rejects_another_users_report() -> None:
+    client = MockGrowthClient([])
+    service = GrowthFeedbackService(client, _executor())
+
+    with pytest.raises(GrowthHistoryError):
+        asyncio.run(
+            service.generate_from_reports(user_id=88, reports=_history())
+        )
+
+    assert client.calls == []
 
 
 def test_latest_five_completed_reports_are_selected() -> None:

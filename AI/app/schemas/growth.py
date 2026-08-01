@@ -7,7 +7,10 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.schemas.evaluation import IndividualCriterionCode
+from app.schemas.evaluation import (
+    IndividualCriterionCode,
+    IndividualEvaluationResult,
+)
 from app.schemas.growth_observation import (
     GrowthMetricCode,
     GrowthObservation,
@@ -40,6 +43,15 @@ class GrowthSessionInput(BaseModel):
     debate_room_id: int = Field(gt=0)
     completed_at: datetime
     observation: GrowthObservation
+
+
+class IndividualReportHistoryItem(BaseModel):
+    """Completed individual report metadata supplied by Backend."""
+
+    individual_report_id: int = Field(gt=0)
+    debate_room_id: int = Field(gt=0)
+    completed_at: datetime
+    report: IndividualEvaluationResult
 
 
 class GrowthEvaluationRequest(BaseModel):
@@ -127,13 +139,14 @@ class GrowthCriterionNarrative(BaseModel):
 class GrowthNarrativeResult(BaseModel):
     """LLM이 계산 없이 표현만 담당하는 학생용 문장."""
 
-    headline: str = Field(min_length=1)
-    growth_summary: str = Field(min_length=1)
+    consistent_strengths_summary: str = Field(min_length=1)
+    notable_growth_summary: str = Field(min_length=1)
+    priority_next_action: str = Field(min_length=1)
+    overall_summary: str = Field(min_length=1)
     criteria: list[GrowthCriterionNarrative] = Field(
         min_length=4,
         max_length=4,
     )
-    priority_next_action: str = Field(min_length=1)
     limitations: list[str]
 
     @model_validator(mode="after")
@@ -161,13 +174,14 @@ class GrowthPublicReport(BaseModel):
     session_count: int = Field(ge=3, le=5)
     window_from: datetime
     window_to: datetime
-    headline: str = Field(min_length=1)
-    growth_summary: str = Field(min_length=1)
+    consistent_strengths_summary: str = Field(min_length=1)
+    notable_growth_summary: str = Field(min_length=1)
+    priority_next_action: str = Field(min_length=1)
+    overall_summary: str = Field(min_length=1)
     criteria: list[GrowthCriterionReport] = Field(
         min_length=4,
         max_length=4,
     )
-    priority_next_action: str = Field(min_length=1)
     limitations: list[str]
 
 

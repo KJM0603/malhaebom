@@ -64,6 +64,29 @@ AI-017은 완료된 `individual_report`의
 함께 반환한다. 이번 AI 티켓에는 Backend endpoint와 DB 저장 연결이
 포함되지 않는다.
 
+`public_report`의 상단 문장은 누적 리포트 와이어프레임에 맞춰
+`consistent_strengths_summary`(꾸준히 잘하는 점),
+`notable_growth_summary`(눈에 띄게 성장한 점),
+`priority_next_action`(앞으로 더 해볼 점), `overall_summary`(종합 총평)로
+분리한다. P1~P4의 `current_band`와 기준별 서술은 별도로 유지하며 전체
+구조는 ERD v1.7의 `user_ai_report.result_json`에 저장한다.
+
+Backend가 조회한 완료 개인 리포트는 `IndividualReportHistoryItem`의
+`individual_report_id`, `debate_room_id`, `completed_at`, `report`로
+전달한다. `GrowthFeedbackService.generate_from_reports`는 같은 사용자의
+리포트인지 확인한 뒤 저장된 `growth_observation`을 누적 요청으로 변환한다.
+다른 사용자의 리포트가 하나라도 섞이면 LLM을 호출하지 않고 거부한다.
+
+동일 학생의 합성 개인 리포트 3건으로 연결을 확인하려면 다음 명령을 쓴다.
+
+```text
+python AI/scripts/smoke_growth_feedback.py --validate-only
+python AI/scripts/smoke_growth_feedback.py
+```
+
+첫 번째 명령은 GMS를 호출하지 않고 3건·9개 지표 계약만 검증한다. 두 번째
+명령은 로컬 `.env`의 GMS 설정으로 학생용 누적 성장 문장을 한 번 생성한다.
+
 평가 연결에 사용하는 환경변수는 다음과 같다. 실제 key는 `.env`에만 둔다.
 
 ```text
