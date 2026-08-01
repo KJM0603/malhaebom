@@ -73,3 +73,8 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
     assert "p1, p2, p3, p4 고정 필드" in prompts.system_prompt
     assert "대상 발언 target_index: [0]" in prompts.user_prompt
     assert "필수 항목 수: 1" in prompts.user_prompt
+    assert "growth_metrics는 위 9개 지표를 정확히 한 번씩" in (
+        prompts.system_prompt
+    )
+    assert "topic_shift만 낮을수록 좋은 지표" in prompts.system_prompt
+    assert "9개 growth_metrics" in prompts.user_prompt

@@ -8,20 +8,10 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.evaluation import IndividualCriterionCode
-
-
-class GrowthMetricCode(StrEnum):
-    """P1~P4를 관찰 가능한 행동으로 분해한 누적 지표."""
-
-    CLAIM_EVIDENCE = "claim_evidence"
-    EXPLAINED_LINK = "explained_link"
-    SOURCE_CONTEXT = "source_context"
-    DIRECT_RESPONSE = "direct_response"
-    TOPIC_SHIFT = "topic_shift"
-    ACCURATE_REBUTTAL = "accurate_rebuttal"
-    REVISION_USE = "revision_use"
-    CLARITY = "clarity"
-    RESPECTFUL_RESPONSE = "respectful_response"
+from app.schemas.growth_observation import (
+    GrowthMetricCode,
+    GrowthObservation,
+)
 
 
 class MetricDirection(StrEnum):
@@ -41,46 +31,6 @@ class GrowthStatus(StrEnum):
 class GrowthReportStatus(StrEnum):
     READY = "ready"
     NOT_ELIGIBLE = "not_eligible"
-
-
-class SessionMetricObservation(BaseModel):
-    """한 토론에서 한 행동의 성공·기회 횟수와 근거."""
-
-    metric_code: GrowthMetricCode
-    success_count: int = Field(ge=0)
-    opportunity_count: int = Field(ge=0)
-    evidence_transcript_ids: list[int] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def validate_counts_and_evidence(self) -> SessionMetricObservation:
-        if self.success_count > self.opportunity_count:
-            raise ValueError("success_count must not exceed opportunity_count")
-        if any(value <= 0 for value in self.evidence_transcript_ids):
-            raise ValueError("evidence transcript ids must be positive")
-        if len(self.evidence_transcript_ids) != len(
-            set(self.evidence_transcript_ids)
-        ):
-            raise ValueError("evidence transcript ids must be unique")
-        return self
-
-
-class GrowthObservation(BaseModel):
-    """individual_report.growth_observation_json에 저장할 관찰값."""
-
-    rubric_version: str = Field(min_length=1, max_length=50)
-    observation_schema_version: str = Field(min_length=1, max_length=50)
-    session_reliability: float = Field(ge=0, le=1)
-    preparation_type: str | None = Field(default=None, max_length=100)
-    topic_difficulty: str | None = Field(default=None, max_length=100)
-    role_codes: list[str] = Field(default_factory=list)
-    metrics: list[SessionMetricObservation]
-
-    @model_validator(mode="after")
-    def validate_metric_codes(self) -> GrowthObservation:
-        codes = [metric.metric_code for metric in self.metrics]
-        if len(codes) != len(set(codes)):
-            raise ValueError("growth observation metric codes must be unique")
-        return self
 
 
 class GrowthSessionInput(BaseModel):

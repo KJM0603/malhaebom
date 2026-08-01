@@ -30,6 +30,14 @@ Backend state event → LiveKit audio subscription → transcript별 private WAV
 
 `IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. 기준별 `transcript_feedbacks`는 판정을 설명하는 대표 근거를 최대 2개 유지하고, 별도 `utterance_feedbacks`는 대상 사용자의 완료 발언을 정확히 한 번씩 포함한다. 평가할 수 없는 발언도 누락하지 않고 가장 관련 있는 기준의 `observation`에 판단 불가 이유를 기록한다. 별도 판단 불가 사유 필드는 사용하지 않는다. `assemble_individual_result`는 검증된 발언별 결과를 토론 순서로 재배열해 다시보기 결과를 만든다. 별도 개인 전체 총평·잘한 점 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 발언별 피드백 계약을 사용한다.
 
+각 `IndividualEvaluationResult`는 ERD v1.7의
+`individual_report.growth_observation_json`에 저장할 `growth_observation`도
+포함한다. LLM은 9개 행동 지표의 성공·기회 횟수와 대상 발언 순번만
+반환하고, AI 서비스가 순번을 실제 `transcript_id`로 결합한다. 루브릭·관찰
+스키마 버전, 역할 목록과 P1~P4 평가 가능 비율 기반 세션 신뢰도도 코드가
+확정한다. 과거 리포트나 완료 발언이 없는 경우에는 모든 지표가 0인 유효한
+기본 관찰값을 사용한다.
+
 `GmsEvaluationLlmClient`는 `gpt-5.4-nano`와 strict JSON Schema를 사용한다. `StructuredLlmExecutor`는 평가 모델 호출에 시도별·전체 timeout을 적용하고, JSON·Pydantic 스키마·발언 관계 검증 실패를 최대 시도 횟수 안에서 재시도한다. provider 응답 원문과 전사문은 오류나 로그에 기록하지 않는다. 내부 `process_evaluation_job`은 팀·개인·발언별 결과가 모두 검증된 뒤에만 결과를 완료 상태로 저장하며, 한 단계라도 실패하면 부분 결과 없이 고정 실패 코드만 남긴다.
 
 ## 개인 누적 성장 리포트

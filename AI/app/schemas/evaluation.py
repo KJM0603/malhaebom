@@ -7,6 +7,11 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.growth_observation import (
+    GrowthObservation,
+    empty_growth_observation,
+)
+
 
 class TeamSide(StrEnum):
     """평가 대상 토론 진영."""
@@ -272,6 +277,9 @@ class IndividualEvaluationResult(BaseModel):
     criteria: list[IndividualCriterionResult] = Field(min_length=4, max_length=4)
     utterance_feedbacks: list[IndividualUtteranceFeedback] = Field(
         default_factory=list
+    )
+    growth_observation: GrowthObservation = Field(
+        default_factory=empty_growth_observation
     )
 
     @model_validator(mode="after")

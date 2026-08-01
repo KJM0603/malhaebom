@@ -25,6 +25,14 @@ from app.schemas.evaluation_generation import (
     GeneratedCriterion,
     IndividualEvaluationGenerationResult,
 )
+from app.schemas.growth_observation import (
+    GROWTH_OBSERVATION_SCHEMA_VERSION,
+    RUBRIC_VERSION,
+    GrowthMetricCode,
+    GrowthObservation,
+    SessionMetricObservation,
+    empty_growth_observation,
+)
 from app.services.structured_llm import StructuredLlmExecutor
 
 
@@ -73,6 +81,7 @@ def _insufficient_individual_report(
         ),
         criteria=criteria,
         utterance_feedbacks=[],
+        growth_observation=empty_growth_observation(),
     )
 
 
@@ -125,6 +134,14 @@ def _validate_generated_individual_result(
     if len(generated.utterance_feedbacks) != transcript_count:
         raise IndividualEvaluationResponseError(
             "utterance feedback count must match target transcript count"
+        )
+    if any(
+        index >= transcript_count
+        for metric in generated.growth_metrics
+        for index in metric.evidence_transcript_indexes
+    ):
+        raise IndividualEvaluationResponseError(
+            "growth evidence index is outside the target transcript list"
         )
 
 
@@ -201,11 +218,34 @@ def _assemble_generated_individual_result(
                 feedbacks=feedbacks,
             )
         )
+    assessable_count = sum(
+        criterion.rating != Rating.NOT_ASSESSABLE for criterion in criteria
+    )
+    role_codes = list(dict.fromkeys(transcript.role for transcript in transcripts))
+    growth_observation = GrowthObservation(
+        rubric_version=RUBRIC_VERSION,
+        observation_schema_version=GROWTH_OBSERVATION_SCHEMA_VERSION,
+        session_reliability=assessable_count / len(IndividualCriterionCode),
+        role_codes=role_codes,
+        metrics=[
+            SessionMetricObservation(
+                metric_code=metric.metric_code,
+                success_count=metric.success_count,
+                opportunity_count=metric.opportunity_count,
+                evidence_transcript_ids=[
+                    transcripts[index].transcript_id
+                    for index in metric.evidence_transcript_indexes
+                ],
+            )
+            for metric in generated.growth_metrics
+        ],
+    )
     return IndividualEvaluationResult(
         user_id=target_user_id,
         priority_improvement=generated.priority_improvement,
         criteria=criteria,
         utterance_feedbacks=utterance_feedbacks,
+        growth_observation=growth_observation,
     )
 
 
@@ -257,6 +297,16 @@ def validate_individual_evaluation_result(
                     "utterance feedback quoted_text must appear in the "
                     "referenced transcript"
                 )
+
+    for metric in result.growth_observation.metrics:
+        if any(
+            transcript_id not in transcripts
+            for transcript_id in metric.evidence_transcript_ids
+        ):
+            raise IndividualEvaluationResponseError(
+                "growth evidence must reference a transcript owned by the "
+                "evaluated user"
+            )
 
 
 class IndividualEvaluationService:

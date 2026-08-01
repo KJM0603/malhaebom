@@ -147,6 +147,25 @@ def _report(*, evidence_index: int = 0) -> dict:
                 "p4": None,
             }
         ],
+        "growth_metrics": [
+            {
+                "metric_code": metric_code,
+                "success_count": 1,
+                "opportunity_count": 1,
+                "evidence_transcript_indexes": [evidence_index],
+            }
+            for metric_code in (
+                "claim_evidence",
+                "explained_link",
+                "source_context",
+                "direct_response",
+                "topic_shift",
+                "accurate_rebuttal",
+                "revision_use",
+                "clarity",
+                "respectful_response",
+            )
+        ],
     }
 
 
@@ -175,6 +194,11 @@ def test_service_evaluates_each_user_independently() -> None:
         .quoted_text
         == "사회적 비용을 줄이기 위해 제한해야 합니다."
     )
+    observation = result.individual_reports[0].growth_observation
+    assert observation is not None
+    assert observation.session_reliability == 1
+    assert observation.role_codes == ["입론"]
+    assert observation.metrics[0].evidence_transcript_ids == [11]
 
 
 def test_service_rejects_evidence_index_outside_target_transcripts() -> None:
@@ -226,6 +250,32 @@ def test_service_rejects_missing_utterance_feedback() -> None:
 
     payload = _report()
     payload["utterance_feedbacks"] = []
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_rejects_growth_evidence_index_outside_target() -> None:
+    """성장 관찰 근거 순번도 대상 사용자 발언 범위 안에 있어야 한다."""
+
+    payload = _report()
+    payload["growth_metrics"][0]["evidence_transcript_indexes"] = [1]
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_rejects_missing_growth_metric() -> None:
+    """누적 비교를 위해 성장 관찰 지표 9개가 모두 필요하다."""
+
+    payload = _report()
+    payload["growth_metrics"] = payload["growth_metrics"][:-1]
     client = MockIndividualEvaluationClient(
         [json.dumps(payload, ensure_ascii=False)]
     )

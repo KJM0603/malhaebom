@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.evaluation import Rating
+from app.schemas.growth_observation import GrowthMetricCode
 
 
 class GeneratedEvidenceFeedback(BaseModel):
@@ -86,6 +87,33 @@ class GeneratedUtteranceFeedback(BaseModel):
         return self
 
 
+class GeneratedGrowthMetricObservation(BaseModel):
+    """Provider counts and target transcript indexes for one metric."""
+
+    metric_code: GrowthMetricCode
+    success_count: int = Field(ge=0)
+    opportunity_count: int = Field(ge=0)
+    evidence_transcript_indexes: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_counts_and_indexes(
+        self,
+    ) -> GeneratedGrowthMetricObservation:
+        if self.success_count > self.opportunity_count:
+            raise ValueError("success_count must not exceed opportunity_count")
+        if any(index < 0 for index in self.evidence_transcript_indexes):
+            raise ValueError("evidence transcript indexes must be non-negative")
+        if len(self.evidence_transcript_indexes) != len(
+            set(self.evidence_transcript_indexes)
+        ):
+            raise ValueError("growth evidence transcript indexes must be unique")
+        if self.opportunity_count == 0 and self.evidence_transcript_indexes:
+            raise ValueError(
+                "metric without opportunities must not contain evidence"
+            )
+        return self
+
+
 class IndividualEvaluationGenerationResult(BaseModel):
     """사용자·기준·발언 식별자를 제외한 개인 평가 생성 결과."""
 
@@ -95,3 +123,15 @@ class IndividualEvaluationGenerationResult(BaseModel):
     p3: GeneratedCriterion
     p4: GeneratedCriterion
     utterance_feedbacks: list[GeneratedUtteranceFeedback]
+    growth_metrics: list[GeneratedGrowthMetricObservation]
+
+    @model_validator(mode="after")
+    def validate_growth_metrics(
+        self,
+    ) -> IndividualEvaluationGenerationResult:
+        codes = [metric.metric_code for metric in self.growth_metrics]
+        if set(codes) != set(GrowthMetricCode) or len(codes) != len(set(codes)):
+            raise ValueError(
+                "growth_metrics must contain every metric exactly once"
+            )
+        return self
