@@ -233,6 +233,11 @@ class RecorderSession:
     manifest_hash: str | None = None
     degraded: bool = False
     active: dict[str, TurnManifest] = field(default_factory=dict)
+    # A LiveKit track can disappear temporarily while the participant is
+    # still expected in the debate (for example, a browser refresh or a
+    # short reconnect).  Keep the turn and its writer alive so subsequent
+    # audio for the same identity continues the same recording.
+    paused_identities: set[str] = field(default_factory=set)
     manifest: dict[str, TurnManifest] = field(default_factory=dict)
     room: Any = None
 
@@ -333,6 +338,11 @@ class RecorderManager:
         session = self.sessions.get(session_id)
         if not session or identity not in session.expected:
             return
+        # The first frame after a track is subscribed again resumes the
+        # existing turn.  This marker is informational; it must not block
+        # audio because the recording identity is intentionally stable across
+        # a temporary LiveKit track loss.
+        session.paused_identities.discard(identity)
         turn = session.active.get(identity)
         buffer = self._buffers.setdefault((session_id, identity), deque())
         buffer.append(chunk)
@@ -368,17 +378,12 @@ class RecorderManager:
             session = self.sessions.get(session_id)
             if session is None or identity not in session.expected:
                 return
-            turn = session.active.pop(identity, None)
-            self._buffers.pop((session_id, identity), None)
-            if turn is not None:
-                try:
-                    await self._finalize_failed(turn, "TRACK_CONTINUITY_LOST")
-                except Exception:
-                    logger.exception(
-                        "Failed to close track-lost recorder turn. recordingId=%s",
-                        turn.recording_id,
-                    )
-                session.status = RecorderStatus.RECORDING if session.active else RecorderStatus.ARMED
+            # Track loss is recoverable.  Do not pop the active turn, discard
+            # boundary-buffered frames, or send a terminal failure callback.
+            # A later track subscription for the same identity will continue
+            # writing to the existing recording.  The turn is finalized only
+            # by an explicit stage transition/finish (or cancellation).
+            session.paused_identities.add(identity)
 
     def _split_buffer(self, identity: str, old: TurnManifest, new: TurnManifest | None, effective_at: float, session: RecorderSession) -> None:
         frames = self._buffers.pop((session.session_id, identity), deque())
@@ -641,6 +646,8 @@ class RecorderManager:
                     # routed to the new turn or dropped after the old turn, but
                     # must never recreate the old writer.
                     session.active.pop(identity, None)
+                    if new is None:
+                        session.paused_identities.discard(identity)
                     self._finalizing_recordings.add(old.recording_id)
             for identity, turn in incoming.items():
                 if identity not in session.active:
@@ -717,6 +724,7 @@ class RecorderManager:
                 for turn in list(session.active.values()):
                     identity = turn.participant_identity
                     session.active.pop(identity, None)
+                    session.paused_identities.discard(identity)
                     self._finalizing_recordings.add(turn.recording_id)
                     await self._finalize(turn)
                 if session.room is not None:
@@ -769,16 +777,32 @@ class RecorderManager:
         self._finalizing_recordings.discard(turn.recording_id)
         debate_id = self._recording_debate_ids.pop(turn.recording_id, None)
         if self.recording_jobs is not None:
-            task = asyncio.create_task(
-                self.recording_jobs.submit(
-                    debate_id=debate_id,
-                    recording_id=turn.recording_id,
-                    transcript_id=turn.transcript_id,
-                    audio_path=str(path),
+            if writer.sample_count == 0:
+                # A participant may have disconnected before producing any
+                # PCM frames.  Keep this distinct from a recoverable track
+                # loss: only the finalized empty turn is terminally failed.
+                task = asyncio.create_task(
+                    self.recording_jobs.fail(
+                        debate_id=debate_id,
+                        recording_id=turn.recording_id,
+                        transcript_id=turn.transcript_id,
+                        audio_path=str(path),
+                        error_code="TRACK_NO_AUDIO",
+                    )
                 )
-            )
+            else:
+                task = asyncio.create_task(
+                    self.recording_jobs.submit(
+                        debate_id=debate_id,
+                        recording_id=turn.recording_id,
+                        transcript_id=turn.transcript_id,
+                        audio_path=str(path),
+                    )
+                )
             self._job_tasks.add(task)
             task.add_done_callback(self._job_tasks.discard)
+        elif writer.sample_count == 0:
+            Path(path).unlink(missing_ok=True)
 
     async def _finalize_failed(
         self, turn: TurnManifest, error_code: str

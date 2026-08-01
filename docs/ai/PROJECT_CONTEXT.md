@@ -202,6 +202,6 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - Windows 호스트와 Docker에서 Backend 121개 테스트가 모두 통과해 test worker `ClassNotFoundException`이 제거됐다. Compose에서 교사·학생 입장부터 종료·DB 저장까지 실제 브라우저 흐름을 검증했고, Frontend lint·build도 통과했다.
 # STT recorder boundary (S15P11A605-212)
 
-현재 구현 기준에서 Python recorder worker가 LiveKit microphone audio를 직접 구독하고, Backend의 stateVersion/effectiveAt 발언 경계를 따라 transcript별 private WAV를 GMS Whisper로 전달한다. MinIO와 `audio_key`는 사용하지 않으며, PostgreSQL 스키마는 Backend JPA Entity와 `docs/DB_SCHEMA_GUIDE.md`를 기준으로 한다.
+현재 구현 기준에서 Python recorder worker가 LiveKit microphone audio를 직접 구독하고, Backend의 stateVersion/effectiveAt 발언 경계를 따라 transcript별 private WAV를 GMS Whisper로 전달한다. MinIO와 `audio_key`는 사용하지 않으며, PostgreSQL 스키마는 Backend JPA Entity와 `docs/DB_SCHEMA_GUIDE.md`를 기준으로 한다. 일시적인 LiveKit track 유실은 현재 turn과 writer를 유지해 재접속 오디오를 같은 `recording_id`에 이어 쓰고, 단계 종료까지 프레임이 없었던 turn만 `TRACK_NO_AUDIO`로 실패 처리한다.
 
 recorder activate manifest는 토론 주제·형식과 각 발언의 transcript/user/stage/team/role을 포함한다. AI는 이를 process-local `debate_context_store`에 먼저 반영한 뒤 세션을 `ARMED`로 전환한다. Backend가 STT callback을 수락한 결과만 context에 투영하고, 토론이 `ENDED`가 된 뒤 도착한 terminal callback도 해당 발언에 저장한다. 이 작업은 피드백 생성이나 평가 API 호출을 시작하지 않는다.

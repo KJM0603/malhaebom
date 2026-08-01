@@ -31,7 +31,7 @@ flowchart LR
     AI -->|multipart audio + whisper-1| GMS
 ```
 
-현재 AI의 전사 흐름은 `Backend state event -> LiveKit Python recorder -> transcript별 private WAV -> GMS Whisper -> Backend callback`이다. Backend PostgreSQL이 전사 결과의 권위 있는 저장소이며 AI의 job과 피드백 입력용 context는 현재 프로세스 메모리에만 보관한다. 내구성 있는 작업 큐와 AI context DB 저장은 포함하지 않고 MinIO와 `audio_key`는 사용하지 않는다.
+현재 AI의 전사 흐름은 `Backend state event -> LiveKit Python recorder -> transcript별 private WAV -> GMS Whisper -> Backend callback`이다. Backend PostgreSQL이 전사 결과의 권위 있는 저장소이며 AI의 job과 피드백 입력용 context는 현재 프로세스 메모리에만 보관한다. 내구성 있는 작업 큐와 AI context DB 저장은 포함하지 않고 MinIO와 `audio_key`는 사용하지 않는다. LiveKit track이 일시적으로 끊겨도 현재 turn과 writer를 유지해 같은 participant identity의 재접속 오디오를 같은 `recording_id`에 이어 쓰며, 단계 종료 시 프레임이 전혀 없는 turn만 `TRACK_NO_AUDIO`로 실패 처리한다.
 
 Backend의 recorder activate 요청은 토론 주제·형식과 각 발언의 transcript/user/stage/team/role을 포함한다. AI는 세션을 `ARMED`로 바꾸기 전에 이 manifest로 process-local `debate_context_store`를 멱등 생성한다. 저장 계층은 `debate_id -> team_id -> user_id -> utterance_id`이며, 생성 시 발언 `content`는 비어 있고 `PENDING` 상태다. 발언 transition은 context를 먼저 검증하고 writer 경계 처리가 성공한 뒤 시작·종료 시각과 토론 `ENDED` 상태를 기록한다. Backend가 callback을 수락한 뒤에만 `PROCESSING`, `COMPLETED` 또는 `FAILED`와 text/language/model/failure code를 투영한다. 토론 종료보다 늦게 도착한 terminal callback도 저장할 수 있다. 같은 manifest의 재전송은 재사용하고 아직 처리하지 않은 발언의 새 recording ID만 갱신하며, 메타데이터나 terminal 결과 충돌은 fail-closed로 거부한다. Backend가 transition 전달 실패를 확정하고 `RECORDER_DELIVERY_FAILED`로 cancel하면 아직 STT를 시작하지 않은 발언도 같은 실패 상태로 투영한다. `POST /debate-contexts`는 AI-001 수동·테스트 호환 경로로 유지하며 실제 recorder 토론과 중복 사전 생성하지 않고, recorder 발언은 수동 STT 경로로 수정할 수 없다. 평가 요청과 피드백 생성은 이 흐름에서 시작하지 않는다.
 

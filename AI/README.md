@@ -98,7 +98,7 @@ debate_id
 
 recorder는 private temporary directory에 transcript별 WAV를 만들고 Backend callback ACK 이후 파일을 삭제한다. Backend→AI 호출은 `X-Recorder-Token`, AI→Backend callback은 `X-AI-Callback-Token`으로 각각 인증한다. token, raw audio, transcript 원문, GMS key는 로그·응답에 남기지 않는다. 오디오 입력은 MinIO나 `audio_key`가 아니라 recorder가 생성한 `recording_id`와 private WAV artifact다.
 
-RTC dependency는 `livekit==1.1.13`으로 고정한다. recorder는 expected participant별 rolling tail을 유지해 Backend `effectiveAt` 경계로 자르고, track continuity가 끊긴 부분 WAV는 GMS로 보내지 않고 `TRACK_CONTINUITY_LOST`로 callback한다. STT concurrency slot을 획득한 뒤 `TRANSCRIBING` ACK를 받은 job만 GMS를 호출하며 callback 재시도 횟수와 지수 backoff는 환경 변수로 조정한다. cancel과 terminal transition replay 정보는 기본 1시간(`RECORDER_IDEMPOTENCY_TTL_SECONDS`) 보존한다.
+RTC dependency는 `livekit==1.1.13`으로 고정한다. recorder는 expected participant별 rolling tail을 유지해 Backend `effectiveAt` 경계로 자른다. 일시적인 track continuity 단절은 현재 turn과 writer를 유지하고, 같은 participant identity가 재접속해 보낸 오디오를 동일 `recording_id`에 이어 쓴다. 단계 경계까지 오디오가 한 프레임도 없었던 turn만 `TRACK_NO_AUDIO`로 callback하며, 프레임이 일부라도 있으면 부분 발언 WAV를 GMS로 전사한다. STT concurrency slot을 획득한 뒤 `TRANSCRIBING` ACK를 받은 job만 GMS를 호출하며 callback 재시도 횟수와 지수 backoff는 환경 변수로 조정한다. cancel과 terminal transition replay 정보는 기본 1시간(`RECORDER_IDEMPOTENCY_TTL_SECONDS`) 보존한다.
 
 ## 로컬 실행
 

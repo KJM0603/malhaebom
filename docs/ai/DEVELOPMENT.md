@@ -103,7 +103,7 @@ Content-Type: application/json
 }
 ```
 
-전사는 별도 audio upload API를 사용하지 않는다. Backend가 recorder 세션의 prepare/activate/transition/cancel 요청을 보내고, worker가 발언 종료 시 WAV 생성과 GMS Whisper 요청을 자동 수행한 뒤 Backend callback으로 결과를 전달한다. callback은 Backend가 권위 있는 `DebateTranscript` 상태를 수락한 뒤 AI context에 투영한다.
+전사는 별도 audio upload API를 사용하지 않는다. Backend가 recorder 세션의 prepare/activate/transition/cancel 요청을 보내고, worker가 발언 종료 시 WAV 생성과 GMS Whisper 요청을 자동 수행한 뒤 Backend callback으로 결과를 전달한다. callback은 Backend가 권위 있는 `DebateTranscript` 상태를 수락한 뒤 AI context에 투영한다. LiveKit track이 일시적으로 끊기면 현재 turn과 writer를 닫지 않으며, 같은 participant identity가 재접속해 보낸 오디오를 동일 `recording_id`에 이어 쓴다. 단계 경계까지 프레임이 전혀 없는 turn만 `TRACK_NO_AUDIO`로 실패 callback하고, 일부 프레임이 있는 turn은 부분 WAV라도 GMS로 전사한다.
 
 ```text
 curl.exe http://localhost:8000/internal/ai/v1/jobs/{jobId}

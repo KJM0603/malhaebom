@@ -13,7 +13,7 @@
 - WAV는 FastAPI/AI 프로세스의 private temporary directory에서 `.wav.part`로 작성하고 atomic rename 후 GMS multipart 요청에 사용한다. Backend callback ACK 이후에만 삭제한다.
 - Backend→AI는 `RECORDER_BE_TO_AI_TOKEN`, AI→Backend는 `RECORDER_AI_TO_BE_TOKEN`으로 각각 인증한다. public Nginx `/ai/internal/` 경로는 차단한다.
 - Python RTC SDK는 `livekit==1.1.13`으로 고정한다. Room event handler는 동기 callback으로 등록하고 필요한 coroutine만 task로 schedule하며, remote publication 구독은 동기 `set_subscribed(true)` 계약을 따른다.
-- recorder는 활성·비활성 expected participant 모두의 짧은 rolling tail을 유지하고 `effectiveAt` 기준으로 새 발언 WAV에 배정한다. track 유실·queue overflow·보존 범위 밖 경계는 정상 전사로 가장하지 않고 해당 recording을 실패 처리한다.
+- recorder는 활성·비활성 expected participant 모두의 짧은 rolling tail을 유지하고 `effectiveAt` 기준으로 새 발언 WAV에 배정한다. 일시적인 track 유실은 현재 turn과 writer를 유지해 같은 participant identity의 재접속 오디오를 동일 recording에 이어 쓰며, 단계 경계까지 프레임이 전혀 없는 turn만 `TRACK_NO_AUDIO`로 실패 처리한다. queue overflow·보존 범위 밖 경계는 정상 전사로 가장하지 않고 해당 recording을 실패 처리한다.
 - prepare/activate/transition/cancel event는 payload fingerprint로 충돌을 검사한다. terminal event와 recording job idempotency 정보는 `RECORDER_IDEMPOTENCY_TTL_SECONDS` 동안만 보존한다.
 - recorder와 job store는 단일 FastAPI process, Backend는 단일 JVM을 전제로 한다. durable outbox, process restart recovery, multi-replica ownership은 이 MVP의 범위 밖이다.
 - Backend는 activate manifest에 토론 주제·형식과 각 발언의 transcript/user/stage/team/role을 포함한다. AI는 recorder를 `ARMED`로 바꾸기 전에 이를 process-local `debate_context_store`의 `debate -> team -> user -> utterance` 구조로 멱등 투영한다.

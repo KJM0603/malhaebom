@@ -585,7 +585,7 @@ def test_cancel_is_idempotent_and_detects_payload_conflict(tmp_path: Path):
     asyncio.run(run())
 
 
-def test_active_track_loss_fails_recording_without_gms(tmp_path: Path):
+def test_active_track_loss_keeps_turn_for_reconnect(tmp_path: Path):
     class Jobs:
         def __init__(self):
             self.failures = []
@@ -620,12 +620,135 @@ def test_active_track_loss_fails_recording_without_gms(tmp_path: Path):
         await manager._on_track_lost("s", "u")
         while manager._job_tasks:
             await asyncio.gather(*list(manager._job_tasks))
-        assert manager.sessions["s"].status == RecorderStatus.ARMED
-        assert jobs.failures[0]["error_code"] == "TRACK_CONTINUITY_LOST"
+        assert manager.sessions["s"].status == RecorderStatus.RECORDING
+        assert manager.sessions["s"].active["u"] == turn
+        assert manager.sessions["s"].paused_identities == {"u"}
+        assert jobs.failures == []
         await manager.cancel(
             "s",
             CancelRequest(eventId="cancel", debateRoomId="d", reason="test"),
         )
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_track_reconnect_continues_same_recording_and_preserves_partial_audio(
+    tmp_path: Path,
+):
+    class Jobs:
+        def __init__(self):
+            self.submissions = []
+            self.failures = []
+
+        async def submit(self, **kwargs):
+            with wave.open(kwargs["audio_path"], "rb") as audio:
+                self.submissions.append(
+                    (kwargs["recording_id"], audio.getnframes())
+                )
+
+        async def fail(self, **kwargs):
+            self.failures.append(kwargs)
+
+        async def close(self):
+            return None
+
+    async def run():
+        jobs = Jobs()
+        manager = RecorderManager(
+            Settings(recorder_temp_dir=str(tmp_path), recorder_boundary_buffer_ms=0),
+            recording_jobs=jobs,
+        )
+        turn = recorder_turn(
+            transcriptId="t",
+            recordingId="r",
+            userId="u",
+            participantIdentity="u",
+            stageOrder=1,
+        )
+        manager.sessions["s"] = RecorderSession(
+            session_id="s",
+            expected={"u"},
+            status=RecorderStatus.RECORDING,
+            state_version=1,
+            active={"u": turn},
+            manifest={"r": turn},
+        )
+        timestamp = time.time() - 1
+        await manager._on_audio("s", "u", AudioChunk(timestamp, b"\x01\x00"))
+        await manager._on_track_lost("s", "u")
+        await manager._on_audio("s", "u", AudioChunk(timestamp, b"\x02\x00"))
+        assert manager.sessions["s"].paused_identities == set()
+
+        await manager.transition(
+            TransitionRequest(
+                eventId="finish-turn",
+                sessionId="s",
+                stateVersion=2,
+                effectiveAt=datetime.now(timezone.utc),
+                activeTurns=[],
+            )
+        )
+        while manager._job_tasks:
+            await asyncio.gather(*list(manager._job_tasks))
+
+        assert jobs.submissions == [("r", 2)]
+        assert jobs.failures == []
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_empty_finalized_turn_is_failed_without_transcription(tmp_path: Path):
+    class Jobs:
+        def __init__(self):
+            self.submissions = []
+            self.failures = []
+
+        async def submit(self, **kwargs):
+            self.submissions.append(kwargs)
+
+        async def fail(self, **kwargs):
+            self.failures.append(kwargs)
+
+        async def close(self):
+            return None
+
+    async def run():
+        jobs = Jobs()
+        manager = RecorderManager(
+            Settings(recorder_temp_dir=str(tmp_path)), recording_jobs=jobs
+        )
+        turn = recorder_turn(
+            transcriptId="t-empty",
+            recordingId="r-empty",
+            userId="u",
+            participantIdentity="u",
+            stageOrder=1,
+        )
+        manager.sessions["s"] = RecorderSession(
+            session_id="s",
+            expected={"u"},
+            status=RecorderStatus.RECORDING,
+            state_version=1,
+            active={"u": turn},
+            manifest={"r-empty": turn},
+        )
+        manager.open_writer("r-empty")
+        await manager.transition(
+            TransitionRequest(
+                eventId="finish-empty",
+                sessionId="s",
+                stateVersion=2,
+                effectiveAt=datetime.now(timezone.utc),
+                activeTurns=[],
+            )
+        )
+        while manager._job_tasks:
+            await asyncio.gather(*list(manager._job_tasks))
+
+        assert jobs.submissions == []
+        assert jobs.failures[0]["error_code"] == "TRACK_NO_AUDIO"
         await manager.close()
 
     asyncio.run(run())
@@ -644,6 +767,7 @@ def test_inactive_track_loss_does_not_degrade_recorder_session(tmp_path: Path):
         await manager._on_track_lost("s", "spectator")
         assert manager.sessions["s"].degraded is False
         assert manager.sessions["s"].status == RecorderStatus.RECORDING
+        assert manager.sessions["s"].paused_identities == {"spectator"}
         await manager.close()
 
     asyncio.run(run())
