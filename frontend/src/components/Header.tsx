@@ -16,6 +16,7 @@ export interface HeaderProps {
   avatarSrc?: string;
   avatarAlt?: string;
   onMyPageClick?: () => void;
+  onLogoutClick?: () => void;
 }
 
 const Bar = styled.header`
@@ -176,6 +177,46 @@ const AvatarImg = styled.img`
   object-fit: cover;
 `;
 
+const AvatarWrapper = styled.div`
+  position: relative;
+  flex-shrink: 0;
+`;
+
+const AvatarMenu = styled.div`
+  position: absolute;
+  top: calc(100% + ${({ theme }) => theme.spacing.sm});
+  right: 0;
+  width: 160px;
+  padding: ${({ theme }) => theme.spacing.xs};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  background: ${({ theme }) => theme.colors.backwhite};
+  box-shadow: ${({ theme }) => theme.shadows.lg};
+  z-index: ${({ theme }) => theme.zIndex.dropdown};
+`;
+
+const AvatarMenuItem = styled.button<{ $danger?: boolean }>`
+  width: 100%;
+  padding: ${({ theme }) => theme.spacing.md};
+  border-radius: ${({ theme }) => theme.radii.md};
+  text-align: left;
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  color: ${({ $danger, theme }) => ($danger ? theme.colors.dangerHover : theme.colors.text)};
+  cursor: pointer;
+  transition: background ${({ theme }) => theme.transitions.fast};
+
+  &:hover {
+    background: ${({ $danger, theme }) => ($danger ? theme.colors.dangerLight : theme.colors.surface)};
+  }
+`;
+
+const AvatarMenuDivider = styled.div`
+  height: 1px;
+  margin: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.sm};
+  background: ${({ theme }) => theme.colors.borderMuted};
+`;
+
 export function Header({
   title,
   role,
@@ -188,22 +229,28 @@ export function Header({
   avatarSrc,
   avatarAlt,
   onMyPageClick,
+  onLogoutClick,
 }: HeaderProps) {
   const [isBellOpen, setIsBellOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
+  const [isAvatarOpen, setIsAvatarOpen] = useState(false);
+  const avatarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isBellOpen) return;
+    if (!isBellOpen && !isAvatarOpen) return;
 
     const handleClickOutside = (event: MouseEvent) => {
       if (bellRef.current && !bellRef.current.contains(event.target as Node)) {
         setIsBellOpen(false);
       }
+      if (avatarRef.current && !avatarRef.current.contains(event.target as Node)) {
+        setIsAvatarOpen(false);
+      }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isBellOpen]);
+  }, [isBellOpen, isAvatarOpen]);
 
   const handleBellClick = () => {
     if (notificationPanel) {
@@ -263,9 +310,41 @@ export function Header({
             )}
           </NotificationWrapper>
         )}
-        <Avatar type="button" onClick={onMyPageClick} title="마이페이지" aria-label="마이페이지">
-          {avatarSrc && <AvatarImg src={avatarSrc} alt={avatarAlt ?? ''} />}
-        </Avatar>
+        <AvatarWrapper ref={avatarRef}>
+          <Avatar
+            type="button"
+            onClick={() => setIsAvatarOpen((open) => !open)}
+            title="프로필"
+            aria-label="프로필"
+            aria-expanded={isAvatarOpen}
+          >
+            {avatarSrc && <AvatarImg src={avatarSrc} alt={avatarAlt ?? ''} />}
+          </Avatar>
+          {isAvatarOpen && (
+            <AvatarMenu>
+              <AvatarMenuItem
+                type="button"
+                onClick={() => {
+                  setIsAvatarOpen(false);
+                  onMyPageClick?.();
+                }}
+              >
+                마이페이지
+              </AvatarMenuItem>
+              <AvatarMenuDivider />
+              <AvatarMenuItem
+                type="button"
+                $danger
+                onClick={() => {
+                  setIsAvatarOpen(false);
+                  onLogoutClick?.();
+                }}
+              >
+                로그아웃
+              </AvatarMenuItem>
+            </AvatarMenu>
+          )}
+        </AvatarWrapper>
       </Actions>
     </Bar>
   );
