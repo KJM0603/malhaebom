@@ -43,6 +43,13 @@ export function markNotificationRead(notificationId: number): Promise<Notificati
   });
 }
 
+export function markAllNotificationsRead(): Promise<void> {
+  return apiFetch<void>('/api/notifications/read-all', {
+    method: 'PATCH',
+    auth: true,
+  });
+}
+
 export function subscribeToNotifications(
   onHelpRequest: (event: HelpRequestNotificationEvent) => void,
   onError: (error: Error) => void,

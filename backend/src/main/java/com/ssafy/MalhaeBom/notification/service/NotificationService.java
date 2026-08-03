@@ -52,6 +52,12 @@ public class NotificationService {
   }
 
   @Transactional
+  public void markAllRead() {
+    Long teacherId = currentTeacherId();
+    notificationRepository.markAllReadByRecipientUserId(teacherId);
+  }
+
+  @Transactional
   public NotificationResponse markRead(Long notificationId) {
     Long teacherId = currentTeacherId();
     Notification notification =

@@ -386,7 +386,7 @@ function App() {
         <Route path="lobby" element={<DiscussionLobbyPage />} />
         <Route path="debate" element={<DiscussionLivePage />} />
       </Route>
-      {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 방 목록으로 나간다 */}
+      {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 팀 결과만 보고 방 목록으로 나간다 */}
       <Route
         path="/rooms/:roomId/result"
         element={
