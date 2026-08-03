@@ -314,6 +314,118 @@ class DebateRoomSessionTests {
     }
 
     @Test
+    void releasesOnlyTheSelectedSlotAndKeepsTheTeamWhileOtherSlotsRemain() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 입론")
+                        .build(),
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(3)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 1차 논박")
+                        .build()))
+                .build();
+        session.enter(1L, "찬성 사용자");
+        session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
+        session.selectSlot(1L, 3, DebateRoomSession.SIDE_PRO);
+        session.setReady(1L, true);
+
+        session.releaseSlot(1L, 3, DebateRoomSession.SIDE_PRO);
+
+        assertThat(session.getRoleAssignments())
+            .extracting(
+                DebateRoomSession.RoleAssignment::getStepOrder,
+                DebateRoomSession.RoleAssignment::getUserId)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(1, 1L),
+                org.assertj.core.groups.Tuple.tuple(3, null));
+        assertThat(session.getMembers().get(0).getTeam()).isEqualTo(DebateRoomSession.SIDE_PRO);
+        assertThat(session.getMembers().get(0).isReady()).isFalse();
+    }
+
+    @Test
+    void clearsTheTeamWhenTheLastSelectedSlotIsReleased() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 입론")
+                        .build()))
+                .build();
+        session.enter(1L, "찬성 사용자");
+        session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
+
+        session.releaseSlot(1L, 1, null);
+
+        assertThat(session.getRoleAssignments().get(0).getUserId()).isNull();
+        assertThat(session.getMembers().get(0).getTeam()).isNull();
+        assertThat(session.ownsSlot(1L)).isFalse();
+    }
+
+    @Test
+    void doesNotReleaseASlotThatTheRequesterDoesNotOwn() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(2)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 입론")
+                        .build()))
+                .build();
+        session.enter(1L, "찬성 사용자");
+        session.enter(2L, "다른 사용자");
+        session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
+
+        assertThatThrownBy(() -> session.releaseSlot(2L, 1, DebateRoomSession.SIDE_PRO))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_SLOT_NOT_FOUND));
+        assertThat(session.getRoleAssignments().get(0).getUserId()).isEqualTo(1L);
+    }
+
+    @Test
+    void doesNotReleaseASlotAfterTheDebateHasStarted() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .roleLabel("찬성 입론")
+                        .build()))
+                .build();
+        session.enter(1L, "찬성 사용자");
+        session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
+        session.beginPreparing(1, List.of(1L), 5, 0L);
+
+        assertThatThrownBy(() -> session.releaseSlot(1L, 1, DebateRoomSession.SIDE_PRO))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    @Test
     void calculatesSlotAndTeamSpeechTimesWithoutDoubleCountingSharedStages() {
         DebateRoomSession session = timedSession();
 
