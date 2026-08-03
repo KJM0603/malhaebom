@@ -76,7 +76,7 @@ public class StudentHistoryService {
   @Transactional(readOnly = true)
   public StudentProfileResponse getStudentProfile(Long groupId, Long studentId) {
     requireManagedStudent(groupId, studentId);
-    User student = findActiveUser(studentId);
+    User student = requireVisibleStudent(studentId);
     List<DebateRoomRole> roles =
         debateRoomRoleRepository
             .findAllByUserIdAndDebateRoomGroupIdOrderByDebateRoomCreatedAtDesc(studentId, groupId);
@@ -93,6 +93,7 @@ public class StudentHistoryService {
   public StudentDebateDetailResponse getStudentDebate(
       Long groupId, Long studentId, Long debateRoomId) {
     requireManagedStudent(groupId, studentId);
+    requireVisibleStudent(studentId);
     return getDebate(studentId, debateRoomId, groupId);
   }
 
@@ -184,6 +185,7 @@ public class StudentHistoryService {
     return user;
   }
 
+  /** 로그인한 본인 확인용. 탈퇴 계정이면 인증 오류로 끊는다. */
   private User findActiveUser(Long userId) {
     User user =
         userRepository
@@ -193,5 +195,21 @@ public class StudentHistoryService {
       throw new BusinessException(ErrorCode.ACCOUNT_WITHDRAWN);
     }
     return user;
+  }
+
+  /**
+   * 교사가 열람하는 학생 확인용. 탈퇴 계정은 없는 것으로 취급한다. 계정과 이력은 soft delete 로 DB 에 남지만
+   * 조회는 막는다. ACCOUNT_WITHDRAWN(401) 을 쓰면 프론트가 토큰 만료로 오인해 재로그인 흐름을 타므로
+   * 반드시 404 로 응답한다.
+   */
+  private User requireVisibleStudent(Long studentId) {
+    User student =
+        userRepository
+            .findById(studentId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+    if (student.isWithdrawn()) {
+      throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+    }
+    return student;
   }
 }

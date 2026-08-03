@@ -140,7 +140,7 @@ public class GroupService {
         PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "user.realName"));
     Page<GroupStudentResponse> students =
         groupMemberRepository
-            .findByGroupIdAndUserRealNameContainingIgnoreCase(
+            .findByGroupIdAndUserWithdrawnAtIsNullAndUserRealNameContainingIgnoreCase(
                 groupId, normalizedKeyword, pageable)
             .map(member -> toStudentResponse(groupId, member.getUser()));
     return PageResponse.from(students);
@@ -153,6 +153,9 @@ public class GroupService {
         groupMemberRepository
             .findById(new GroupMemberId(studentId, groupId))
             .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+    if (member.getUser().isWithdrawn()) {
+      throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+    }
     return toStudentResponse(groupId, member.getUser());
   }
 
