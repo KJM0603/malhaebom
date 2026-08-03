@@ -1255,6 +1255,16 @@ export function TeacherDashboardPage() {
 
   const teacherAvatar = findAvatarByProfileImageId(user.profileImageId);
 
+  const managedGroupNamesLabel = useMemo(
+    () =>
+      managedGroups
+        .slice()
+        .sort((left, right) => left.groupId - right.groupId)
+        .map((group) => group.groupName)
+        .join(' | '),
+    [managedGroups],
+  );
+
   useEffect(() => {
     if (!isGearOpen) return;
 
@@ -1275,6 +1285,7 @@ export function TeacherDashboardPage() {
       setCallLogsError('');
       try {
         const groups = await fetchManagedGroups();
+        if (!cancelled) setManagedGroups(groups);
         const logsByGroup = await Promise.all(
           groups.map(async (group) => {
             const firstPage = await fetchGroupHelpRequests(group.groupId, 0, 100);
@@ -1542,7 +1553,7 @@ export function TeacherDashboardPage() {
               </AvatarWrapper>
               <NameBlock>
                 <ProfileName>{user.name}</ProfileName>
-                <ProfileLine>봄초등학교 · 4학년 2반 담임</ProfileLine>
+                <ProfileLine>{managedGroupNamesLabel || '아직 만든 그룹이 없어요.'}</ProfileLine>
               </NameBlock>
               <GearWrapper ref={gearRef}>
                 <GearButton
