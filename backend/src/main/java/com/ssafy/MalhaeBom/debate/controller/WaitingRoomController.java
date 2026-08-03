@@ -67,6 +67,15 @@ public class WaitingRoomController implements WaitingRoomApiSpec {
     }
 
     @Override
+    public ResponseEntity<WaitingRoomStateRes> releaseRole(
+        Long debateRoomId, SelectRoleReq request) {
+        return ResponseEntity.ok(
+            publish(
+                waitingRoomService.releaseRole(
+                    debateRoomId, request.getStepOrder(), request.getSide())));
+    }
+
+    @Override
     public ResponseEntity<WaitingRoomStateRes> resetSelection(Long debateRoomId) {
         return ResponseEntity.ok(
             publish(waitingRoomService.resetSelection(debateRoomId)));

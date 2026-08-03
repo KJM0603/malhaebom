@@ -44,6 +44,14 @@ public interface WaitingRoomApiSpec {
     ResponseEntity<WaitingRoomStateRes> selectRole(
         @PathVariable Long debateRoomId, @RequestBody @Valid SelectRoleReq request);
 
+    @Operation(
+        summary = "역할 단일 해제 API",
+        description = "내가 이미 선택한 발언 순서 하나만 해제한다. 남은 슬롯이 없으면 팀도 해제되고, 준비 상태는 항상 해제된다.")
+    @ApiResponse(useReturnTypeSchema = true)
+    @PostMapping("/api/debate-rooms/{debateRoomId}/role/release")
+    ResponseEntity<WaitingRoomStateRes> releaseRole(
+        @PathVariable Long debateRoomId, @RequestBody @Valid SelectRoleReq request);
+
     @Operation(summary = "역할 다시 선택 API", description = "내가 고른 발언 순서/팀/준비 상태를 일괄 해제한다. (다시 선택하기)")
     @ApiResponse(useReturnTypeSchema = true)
     @PostMapping("/api/debate-rooms/{debateRoomId}/role/reset")

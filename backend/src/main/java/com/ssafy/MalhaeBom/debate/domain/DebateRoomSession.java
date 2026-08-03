@@ -246,6 +246,31 @@ public class DebateRoomSession {
         member.setTeam(slot.getSide());
     }
 
+    /**
+     * 단일 발언 순서 해제. 내가 이미 선택한 슬롯을 한 번 더 누르면 그 슬롯만 비운다. 남은 슬롯이 없으면 팀도 함께 해제하며,
+     * 선택이 바뀌었으므로 준비 상태는 항상 해제한다.
+     */
+    public void releaseSlot(Long userId, int stepOrder, String requestedSide) {
+        requireWaiting();
+        Member member = requireMember(userId);
+        if (requestedSide != null
+            && !SIDE_PRO.equals(requestedSide)
+            && !SIDE_CON.equals(requestedSide)) {
+            throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_SELECTABLE);
+        }
+
+        RoleAssignment slot = findOwnedSlot(stepOrder, userId, requestedSide);
+        if (slot == null) {
+            throw new BusinessException(ErrorCode.DEBATE_SLOT_NOT_FOUND);
+        }
+
+        slot.setUserId(null);
+        if (!ownsSlot(userId)) {
+            member.setTeam(null);
+        }
+        member.setReady(false);
+    }
+
     /** 다시 선택하기: 내가 고른 발언 순서/팀/준비 상태 일괄 해제. */
     public void resetSelection(Long userId) {
         requireWaiting();
@@ -573,6 +598,15 @@ public class DebateRoomSession {
             .filter(slot -> slot.getStepOrder() == stepOrder)
             .filter(slot -> requestedSide == null || requestedSide.equals(slot.getSide()))
             .filter(slot -> slot.getUserId() == null || userId.equals(slot.getUserId()))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private RoleAssignment findOwnedSlot(int stepOrder, Long userId, String requestedSide) {
+        return roleAssignments.stream()
+            .filter(slot -> slot.getStepOrder() == stepOrder)
+            .filter(slot -> requestedSide == null || requestedSide.equals(slot.getSide()))
+            .filter(slot -> userId.equals(slot.getUserId()))
             .findFirst()
             .orElse(null);
     }
