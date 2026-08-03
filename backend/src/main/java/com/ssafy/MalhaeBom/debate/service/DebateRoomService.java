@@ -92,10 +92,9 @@ public class DebateRoomService {
 
         List<DebateRoomDetailRes> details = debateRoomPage.getContent().stream()
             .map(debateRoom -> {
+                DebateRoomSession session = sessionsById.get(debateRoom.getId());
                 List<DebateRoomSession.Member> members =
-                    sessionsById.containsKey(debateRoom.getId())
-                        ? sessionsById.get(debateRoom.getId()).getMembers()
-                        : List.of();
+                    session != null ? session.getMembers() : List.<DebateRoomSession.Member>of();
                 int participantCount = (int) members.stream()
                     .filter(member -> DebateRoomSession.ROLE_PARTICIPANT.equals(member.getRole()))
                     .count();
@@ -106,12 +105,24 @@ public class DebateRoomService {
                 return DebateRoomDetailRes.from(
                     debateRoom,
                     hostNamesById.get(debateRoom.getHostUserId()),
+                    resolveStatus(debateRoom, session),
                     participantCount,
                     spectatorCount);
             })
             .toList();
 
         return DebateRoomListRes.of(debateRoomPage, details);
+    }
+
+    /** Redis 세션이 살아 있으면 세션 상태를, TTL로 사라졌으면 RDB 종료 시각으로 상태를 판단한다. */
+    private String resolveStatus(DebateRoom debateRoom, DebateRoomSession session) {
+
+        if (session != null && session.getStatus() != null) {
+            return session.getStatus();
+        }
+        return debateRoom.getEndedAt() != null
+            ? DebateRoomSession.STATUS_FINISHED
+            : STATUS_WAITING;
     }
 
     /**

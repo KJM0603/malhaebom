@@ -27,7 +27,9 @@ public interface DebateRoomApiSpec {
         @RequestBody @Valid DebateRoomCreateReq request
     );
 
-    @Operation(summary = "토론방 목록 조회 API", description = "그룹별 토론방을 조회한다. 페이지당 10개(생성 최신순).")
+    @Operation(
+        summary = "토론방 목록 조회 API",
+        description = "그룹별 토론방을 조회한다. 페이지당 10개(생성 최신순). 각 방의 진행 상태(status/inProgress)를 함께 반환한다.")
     @ApiResponse(useReturnTypeSchema = true)
     @GetMapping("/api/debate-rooms")
     ResponseEntity<DebateRoomListRes> readDebateRooms(
