@@ -13,6 +13,9 @@ const HELP_REQUEST_TOAST_DURATION_MS = 6000;
 
 export interface HelpRequestToast {
   id: string;
+  requestId: number;
+  notificationId: number;
+  debateRoomId: number;
   requesterName: string;
   roomName: string;
   reason: string;
@@ -58,6 +61,9 @@ export function useNotifications(enabled: boolean) {
           ...current,
           {
             id: toastId,
+            requestId: event.requestId,
+            notificationId: event.notificationId,
+            debateRoomId: event.debateRoomId,
             requesterName: event.requesterName,
             roomName: event.roomName,
             reason: toToastReason(event),

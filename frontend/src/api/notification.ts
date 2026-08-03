@@ -1,6 +1,7 @@
 import { loadAuthTokens } from '../utils/authStorage';
 import type { PageResponse } from '../types/group';
 import { apiFetch } from './client';
+import type { LiveKitTokenData } from './livekit';
 
 export interface NotificationItem {
   notificationId: number;
@@ -22,6 +23,23 @@ export interface HelpRequestNotificationEvent {
   reason: string;
   etcText: string | null;
   createdAt: string;
+}
+
+export interface HelpRequestEnterResponse {
+  requestId: number;
+  debateRoomId: number;
+  roomName: string;
+  debateTopic: string;
+  requesterUserId: number;
+  requesterName: string;
+  reason: string;
+  etcText: string | null;
+  requestedAt: string;
+  roomStatus: string;
+  enterable: boolean;
+  blockedReason: string | null;
+  notificationId: number | null;
+  livekit: LiveKitTokenData | null;
 }
 
 export function fetchNotifications(page = 0, size = 20): Promise<PageResponse<NotificationItem>> {
@@ -46,6 +64,13 @@ export function markNotificationRead(notificationId: number): Promise<Notificati
 export function markAllNotificationsRead(): Promise<void> {
   return apiFetch<void>('/api/notifications/read-all', {
     method: 'PATCH',
+    auth: true,
+  });
+}
+
+export function enterHelpRequest(requestId: number): Promise<HelpRequestEnterResponse> {
+  return apiFetch<HelpRequestEnterResponse>(`/api/help-requests/${requestId}/enter`, {
+    method: 'POST',
     auth: true,
   });
 }
