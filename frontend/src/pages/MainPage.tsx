@@ -112,9 +112,21 @@ const PageTitle = styled.h2`
 `;
 
 const SearchRow = styled.div`
+  position: relative;
   flex: 1;
   min-width: 180px;
   max-width: 320px;
+`;
+
+const SearchNoResultText = styled.span`
+  position: absolute;
+  left: calc(100% + ${({ theme }) => theme.spacing.sm});
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
 `;
 
 const FilterTabs = styled.div`
@@ -1151,6 +1163,9 @@ export function MainPage() {
               onChange={(event) => setSearchQuery(event.target.value)}
               aria-label="토론방 검색"
             />
+            {rooms.length > 0 && filteredRooms.length === 0 && (
+              <SearchNoResultText>검색·필터 조건에 맞는 토론방이 없어요.</SearchNoResultText>
+            )}
           </SearchRow>
           <FilterTabs>
             {STATUS_FILTERS.map((filter) => (
@@ -1166,9 +1181,6 @@ export function MainPage() {
           </FilterTabs>
         </TitleRow>
 
-        {rooms.length > 0 && filteredRooms.length === 0 && (
-          <NoResultText>검색·필터 조건에 맞는 토론방이 없어요.</NoResultText>
-        )}
         {roomsError && <NoResultText>{roomsError}</NoResultText>}
 
         <RoomGrid>
@@ -1228,11 +1240,7 @@ export function MainPage() {
                     입장하기
                   </Button>
                 ) : (
-                  <Button
-                    variant="primary"
-                    fullWidth
-                    onClick={() => navigate(roomActionPath)}
-                  >
+                  <Button variant="primary" fullWidth onClick={() => navigate(roomActionPath)}>
                     {isCompleted ? '결과 보기' : '관전하기'}
                   </Button>
                 )}
