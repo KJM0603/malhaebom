@@ -27,6 +27,133 @@ class DebateRoomSessionTests {
     }
 
     @Test
+    void allowsHostToStartWhileSpectatingWhenParticipantsAreAssignedRoles() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .hostUserId(1L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .userId(2L)
+                        .build()))
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(1L)
+                        .role(DebateRoomSession.ROLE_SPECTATOR)
+                        .build(),
+                    DebateRoomSession.Member.builder()
+                        .userId(2L)
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+                .build();
+
+        assertThat(session.canStart()).isTrue();
+
+        session.validateStart(1L);
+        session.start(1L);
+
+        assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_IN_PROGRESS);
+    }
+
+    @Test
+    void doesNotAllowStartWhenAnySpeakingSlotIsUnassigned() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .hostUserId(1L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .userId(2L)
+                        .build(),
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_CON)
+                        .userId(null)
+                        .build()))
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(1L)
+                        .role(DebateRoomSession.ROLE_SPECTATOR)
+                        .build(),
+                    DebateRoomSession.Member.builder()
+                        .userId(2L)
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+                .build();
+
+        assertThat(session.canStart()).isFalse();
+        assertThatThrownBy(() -> session.validateStart(1L))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_START_NOT_READY));
+    }
+
+    @Test
+    void doesNotAllowStartWhenNoParticipantOwnsASpeakingSlot() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .hostUserId(1L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(1L)
+                        .role(DebateRoomSession.ROLE_SPECTATOR)
+                        .build(),
+                    DebateRoomSession.Member.builder()
+                        .userId(2L)
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+                .build();
+
+        assertThat(session.canStart()).isFalse();
+        assertThatThrownBy(() -> session.validateStart(1L))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_START_NOT_READY));
+    }
+
+    @Test
+    void doesNotAllowStartWhenHostHasLeftTheSession() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .hostUserId(1L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(List.of(
+                    DebateRoomSession.RoleAssignment.builder()
+                        .stepOrder(1)
+                        .side(DebateRoomSession.SIDE_PRO)
+                        .userId(2L)
+                        .build()))
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(2L)
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+                .build();
+
+        assertThat(session.canStart()).isFalse();
+        assertThatThrownBy(() -> session.validateStart(1L))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
+                exception ->
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_START_NOT_READY));
+    }
+
+    @Test
     void assignsDifferentUsersToDifferentSlotsInTheSameStage() {
         DebateRoomSession session =
             DebateRoomSession.builder()

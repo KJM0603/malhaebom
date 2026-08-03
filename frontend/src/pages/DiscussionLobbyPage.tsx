@@ -433,6 +433,7 @@ const RoleButton = styled.button<{
   $side: TeamSide;
   $selected: boolean;
   $occupied: boolean;
+  $highlighted: boolean;
 }>`
   min-height: 78px;
   display: grid;
@@ -474,6 +475,14 @@ const RoleButton = styled.button<{
     css`
       border-color: ${$side === 'pro' ? theme.colors.secondary : theme.colors.accent};
       background: ${theme.colors.backwhite};
+    `}
+
+  ${({ $highlighted, theme }) =>
+    $highlighted &&
+    css`
+      border-color: ${theme.colors.danger};
+      background: ${theme.colors.dangerLight};
+      box-shadow: 0 0 0 3px ${theme.colors.danger};
     `}
 `;
 
@@ -776,6 +785,7 @@ export function DiscussionLobbyPage() {
   } = useDebateRoomRuntime();
   const [waitingError, setWaitingError] = useState('');
   const [isWaitingActionPending, setIsWaitingActionPending] = useState(false);
+  const [highlightedRoleIds, setHighlightedRoleIds] = useState<string[]>([]);
   const [lobbyMode, setLobbyMode] = useState<LobbyMode>('participant');
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [releasedRoleIds, setReleasedRoleIds] = useState<string[]>([]);
@@ -882,9 +892,9 @@ export function DiscussionLobbyPage() {
   const startBlockedReason = !isHost
     ? '방장만 토론을 시작할 수 있어요.'
     : !waitingState?.canStart
-      ? '모든 참여자가 역할을 하나 이상 선택해야 해요.'
+      ? '모든 참여자가 역할을 선택하고 모든 발언 역할을 배정해야 해요.'
       : undefined;
-  const startButtonDisabled = isWaitingActionPending || !!startBlockedReason;
+  const startButtonDisabled = isWaitingActionPending;
   const chatInputDisabled = waitingState?.status !== 'WAITING' || !stateConnected;
   const chatPlaceholder = stateConnected ? '메시지를 입력해 주세요' : '채팅 연결 중이에요';
   const waitingStatusMessage =
@@ -927,6 +937,15 @@ export function DiscussionLobbyPage() {
     setChatNotice(chatError);
     setChatNoticeError(true);
   }, [chatError]);
+
+  useEffect(() => {
+    setHighlightedRoleIds((previous) => {
+      const next = previous.filter((roleId) =>
+        roleSlots.some((slot) => slot.id === roleId && !slot.assignedUserId),
+      );
+      return next.length === previous.length ? previous : next;
+    });
+  }, [roleSlots]);
 
   useEffect(() => {
     if (!waitingState) {
@@ -1078,6 +1097,21 @@ export function DiscussionLobbyPage() {
       return;
     }
 
+    if (!waitingState?.canStart) {
+      const unassignedRoleIds = roleSlots
+        .filter((slot) => !slot.assignedUserId)
+        .map((slot) => slot.id);
+      setHighlightedRoleIds(unassignedRoleIds);
+      setWaitingError(
+        unassignedRoleIds.length > 0
+          ? '미배정된 역할을 먼저 배정해 주세요.'
+          : '모든 참여자가 역할을 하나 이상 선택해야 해요.',
+      );
+      return;
+    }
+
+    setHighlightedRoleIds([]);
+
     setIsWaitingActionPending(true);
     setWaitingError('');
     try {
@@ -1163,7 +1197,7 @@ export function DiscussionLobbyPage() {
 
       {!waitingState && (
         <Main>
-          <EmptyState>
+          <EmptyState role="alert" aria-live="assertive">
             {waitingStatusMessage}
             {lobbyLiveKit.status === 'error' && (
               <>
@@ -1316,6 +1350,7 @@ export function DiscussionLobbyPage() {
                         $side={slot.side}
                         $selected={selected}
                         $occupied={!!assignee && !selected}
+                        $highlighted={highlightedRoleIds.includes(slot.id) && !slot.assignedUserId}
                         disabled={disabled}
                         aria-pressed={selected}
                         onClick={() => handleRoleClick(slot)}

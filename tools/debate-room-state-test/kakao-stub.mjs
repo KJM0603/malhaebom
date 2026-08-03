@@ -12,6 +12,11 @@ const users = {
     email: 'dummy-2@example.com',
     nickname: '개발 학생',
   },
+  student2: {
+    id: 9_000_000_003,
+    email: 'dummy-3@example.com',
+    nickname: '개발 학생 2',
+  },
 };
 
 function sendJson(response, statusCode, body) {
