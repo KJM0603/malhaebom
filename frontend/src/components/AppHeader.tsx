@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
+import { enterHelpRequest } from '../api/notification';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useNotifications } from '../hooks/useNotifications';
 import { Header, type HeaderProps } from './Header';
@@ -87,7 +88,12 @@ const ToastCard = styled.div`
   padding-right: ${({ theme }) => theme.spacing['3xl']};
   background: ${({ theme }) => theme.colors.backwhite};
   box-shadow: ${({ theme }) => theme.shadows.lg};
+  cursor: pointer;
   animation: toast-in ${({ theme }) => theme.transitions.slow};
+
+  &:hover {
+    transform: translateY(-1px);
+  }
 
   @keyframes toast-in {
     from {
@@ -160,6 +166,39 @@ export function AppHeader(props: AppHeaderProps) {
     await logout();
     navigate('/login');
   };
+
+  const handleHelpRequestEnter = async (requestId: number, notificationId?: number) => {
+    try {
+      const enterResponse = await enterHelpRequest(requestId);
+      const readNotificationId = enterResponse.notificationId ?? notificationId;
+      if (readNotificationId) {
+        void markRead(readNotificationId).catch(() => undefined);
+      }
+      if (!enterResponse.enterable) {
+        window.alert(enterResponse.blockedReason ?? '토론방에 입장할 수 없습니다.');
+        return;
+      }
+
+      const roomNavigationState = {
+        roomName: enterResponse.roomName,
+        debateTopic: enterResponse.debateTopic,
+      };
+      window.sessionStorage.setItem(
+        `room:${enterResponse.debateRoomId}:meta`,
+        JSON.stringify(roomNavigationState),
+      );
+      navigate(`/rooms/${enterResponse.debateRoomId}/device-check`, {
+        state: roomNavigationState,
+      });
+    } catch (enterError) {
+      window.alert(
+        enterError instanceof Error
+          ? enterError.message
+          : '호출된 토론방 입장 정보를 불러오지 못했습니다.',
+      );
+    }
+  };
+
   const defaultNotificationPanel = () => (
     <>
       <NotificationHeader>
@@ -184,6 +223,13 @@ export function AppHeader(props: AppHeaderProps) {
               type="button"
               $read={notification.read}
               onClick={() => {
+                if (notification.type === 'HELP_REQUEST') {
+                  void handleHelpRequestEnter(
+                    notification.referenceId,
+                    notification.notificationId,
+                  );
+                  return;
+                }
                 if (!notification.read) void markRead(notification.notificationId);
               }}
             >
@@ -215,7 +261,18 @@ export function AppHeader(props: AppHeaderProps) {
       {props.role === 'teacher' && helpRequestToasts.length > 0 && (
         <ToastStack>
           {helpRequestToasts.map((toast) => (
-            <ToastCard key={toast.id}>
+            <ToastCard
+              key={toast.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => void handleHelpRequestEnter(toast.requestId, toast.notificationId)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  void handleHelpRequestEnter(toast.requestId, toast.notificationId);
+                }
+              }}
+            >
               <ToastBody>
                 <ToastTitle>🔔 {toast.requesterName} 학생이 선생님을 호출했어요</ToastTitle>
                 <ToastMeta>
@@ -225,7 +282,10 @@ export function AppHeader(props: AppHeaderProps) {
               <ToastCloseButton
                 type="button"
                 aria-label="알림 닫기"
-                onClick={() => dismissToast(toast.id)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  dismissToast(toast.id);
+                }}
               >
                 ✕
               </ToastCloseButton>

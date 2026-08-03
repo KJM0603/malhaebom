@@ -1372,7 +1372,7 @@ export function DiscussionRoomCreatePage() {
                     `room:${createdRoomId}:meta`,
                     JSON.stringify(roomNavigationState),
                   );
-                  navigate(`/rooms/${createdRoomId}/lobby`, {
+                  navigate(`/rooms/${createdRoomId}/device-check`, {
                     state: roomNavigationState,
                   });
                 }
