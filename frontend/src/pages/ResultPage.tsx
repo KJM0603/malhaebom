@@ -32,6 +32,7 @@ interface TeamEvalItem {
 }
 
 interface TranscriptLine {
+  userId?: number;
   speaker: string;
   team: '찬성' | '반대';
   avatarId: string;
@@ -44,6 +45,7 @@ interface TranscriptLine {
 interface DiscussionResult {
   roomTitle: string;
   roomDate: string;
+  evaluationStatus: StudentDebateDetailResponse['evaluationStatus'];
   personalEval: PersonalEvalItem[];
   teamEvalSide: TeamEvalItem[];
   transcript: TranscriptLine[];
@@ -197,6 +199,7 @@ const RESULT_DATA: Record<string, DiscussionResult> = {
   r1: {
     roomTitle: '일회용품 금지 토론',
     roomDate: '6월 12일',
+    evaluationStatus: 'COMPLETED',
     personalEval: PERSONAL_EVAL,
     teamEvalSide: TEAM_EVAL_SIDE,
     transcript: TRANSCRIPT,
@@ -213,13 +216,28 @@ const CRITERION_NAMES: Record<string, string> = {
 };
 
 function toLevel(speechScore: string): Level {
-  if (speechScore === '잘함') return '잘함';
-  if (speechScore === '부분수행' || speechScore === '부분 수행') return '부분 수행';
+  if (['잘함', '매우 잘함', '우수', 'strong', 'STRONG'].includes(speechScore)) return '잘함';
+  if (['부분수행', '부분 수행', '보통', 'partial', 'PARTIAL'].includes(speechScore)) {
+    return '부분 수행';
+  }
   return '개선 필요';
 }
 
 function toTeam(teamSide: string): TranscriptLine['team'] {
-  return ['PRO', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
+  return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
+}
+
+function toParticipantAvatarId(userId: number | undefined, fallbackAvatarId: string) {
+  if (!userId) return fallbackAvatarId;
+  return AVATARS[Math.abs(userId) % AVATARS.length]?.id ?? fallbackAvatarId;
+}
+
+function getEvaluationStatusMessage(status: StudentDebateDetailResponse['evaluationStatus']) {
+  if (status === 'NOT_STARTED') return '토론이 종료되면 AI 평가가 시작돼요.';
+  if (status === 'IN_PROGRESS')
+    return 'AI가 토론 내용을 분석하고 있어요. 잠시 후 다시 확인해 주세요.';
+  if (status === 'FAILED') return 'AI 평가 생성에 실패했어요. 선생님에게 확인을 요청해 주세요.';
+  return '';
 }
 
 function formatTime(value: string) {
@@ -230,24 +248,46 @@ function toDiscussionResult(
   detail: StudentDebateDetailResponse,
   studentName: string,
   avatarId: string,
+  viewedUserId?: number,
 ): DiscussionResult {
   return {
     roomTitle: `${detail.roomName} · ${detail.debateTopic}`,
     roomDate: new Date(detail.createdAt).toLocaleDateString('ko-KR'),
-    personalEval: (detail.evaluation?.criteria ?? []).map((criterion) => ({
+    evaluationStatus: detail.evaluationStatus,
+    personalEval: (detail.personalEvaluation?.criteria ?? []).map((criterion) => ({
       name: CRITERION_NAMES[criterion.criterionCode] ?? criterion.criterionCode,
       level: toLevel(criterion.speechScore),
       overall: criterion.observation,
       improve: criterion.improvement,
     })),
-    teamEvalSide: [],
+    teamEvalSide: detail.teamEvaluations.flatMap((team) => {
+      const teamLabel = `${toTeam(team.side)} ${team.teamName}`;
+      if (team.criteria.length === 0) {
+        return [
+          {
+            name: `${teamLabel} 전략`,
+            level: toLevel('잘함'),
+            behavior: team.strategySummary,
+            improve: team.priorityImprovement,
+          },
+        ];
+      }
+      return team.criteria.map((criterion) => ({
+        name: `${teamLabel} · ${CRITERION_NAMES[criterion.criterionCode] ?? criterion.criterionCode}`,
+        level: toLevel(criterion.speechScore),
+        behavior: criterion.observation,
+        improve: criterion.improvement,
+      }));
+    }),
     transcript: detail.transcripts.map((transcript) => {
       const report = transcript.aiReports[0];
+      const isViewedStudent = viewedUserId !== undefined && transcript.userId === viewedUserId;
       return {
-        speaker: studentName,
-        team: toTeam(detail.teamSide),
-        avatarId,
-        phase: detail.roleName,
+        userId: transcript.userId,
+        speaker: transcript.name ?? (isViewedStudent ? studentName : '참가자'),
+        team: toTeam(transcript.teamSide),
+        avatarId: isViewedStudent ? avatarId : toParticipantAvatarId(transcript.userId, avatarId),
+        phase: transcript.roleName,
         time: formatTime(transcript.spokenAt),
         text: transcript.content,
         fb: report
@@ -680,6 +720,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     setLoadError('');
     const groupId = Number(searchParams.get('groupId'));
     const studentId = Number(searchParams.get('studentId'));
+    const viewedUserId = role === 'teacher' ? studentId : Number(user.id);
     const request =
       role === 'teacher'
         ? Number.isSafeInteger(groupId) &&
@@ -693,7 +734,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     request
       .then((detail) => {
         if (!cancelled) {
-          setStudentResult(toDiscussionResult(detail, studentName, studentAvatar.id));
+          setStudentResult(toDiscussionResult(detail, studentName, studentAvatar.id, viewedUserId));
         }
       })
       .catch((error) => {
@@ -708,7 +749,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [discussionId, role, searchParams, studentAvatar.id, studentName, user.name]);
+  }, [discussionId, role, searchParams, studentAvatar.id, studentName, user.id, user.name]);
 
   // 개인 평가는 토론 참여자 본인만 볼 수 있다. 관전자는 팀 결과 화면에서 이 페이지로
   // 오는 경로 자체가 없지만, URL을 직접 입력해 들어오는 경우까지 막는다.
@@ -780,7 +821,8 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     );
   }
 
-  const { roomTitle, roomDate, personalEval, teamEvalSide, transcript } = data;
+  const { roomTitle, roomDate, evaluationStatus, personalEval, teamEvalSide, transcript } = data;
+  const evaluationStatusMessage = getEvaluationStatusMessage(evaluationStatus);
 
   return (
     <>
@@ -797,70 +839,28 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
           </RoomTopicLine>
         </RoomInfo>
 
-        <MainGrid>
-          <Column>
-            <SectionHeaderRow>
-              <PersonalAvatar>
-                <PersonalAvatarImg src={studentAvatar.icon} alt={studentAvatar.label} />
-              </PersonalAvatar>
-              <SectionHeaderText>
-                <SectionTitle>{studentName}님의 개인 평가</SectionTitle>
-                <SectionSubtitle>이번 토론에서 관찰된 수행 수준</SectionSubtitle>
-              </SectionHeaderText>
-              <VisibilityTag>{role === 'teacher' ? '선생님 전용' : '나와 선생님만'}</VisibilityTag>
-            </SectionHeaderRow>
+        {evaluationStatusMessage ? (
+          <EmptyState>{evaluationStatusMessage}</EmptyState>
+        ) : (
+          <MainGrid>
+            <Column>
+              <SectionHeaderRow>
+                <PersonalAvatar>
+                  <PersonalAvatarImg src={studentAvatar.icon} alt={studentAvatar.label} />
+                </PersonalAvatar>
+                <SectionHeaderText>
+                  <SectionTitle>{studentName}님의 개인 평가</SectionTitle>
+                  <SectionSubtitle>이번 토론에서 관찰된 수행 수준</SectionSubtitle>
+                </SectionHeaderText>
+                <VisibilityTag>
+                  {role === 'teacher' ? '선생님 전용' : '나와 선생님만'}
+                </VisibilityTag>
+              </SectionHeaderRow>
 
-            {personalEval.length === 0 && (
-              <EmptyState>아직 개인 평가가 준비되지 않았어요.</EmptyState>
-            )}
-            {personalEval.map((item) => (
-              <EvalCard key={item.name} size="sm">
-                <EvalCardHeader>
-                  <EvalCardName>{item.name}</EvalCardName>
-                  <LevelBadge $level={item.level}>{item.level}</LevelBadge>
-                </EvalCardHeader>
-                <EvalBars>
-                  {[1, 2, 3].map((step) => (
-                    <EvalBar
-                      key={step}
-                      $filled={step <= LEVEL_FILL[item.level]}
-                      $level={item.level}
-                    />
-                  ))}
-                </EvalBars>
-                <EvalNoteStack>
-                  <EvalNoteBox $tone="positive">
-                    <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
-                    {item.overall}
-                  </EvalNoteBox>
-                  <EvalNoteBox $tone="neutral">
-                    <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
-                    {item.improve}
-                  </EvalNoteBox>
-                </EvalNoteStack>
-              </EvalCard>
-            ))}
-          </Column>
-
-          <Column>
-            <PlainSectionHeaderRow>
-              <div>
-                <PlainSectionTitle>팀별 결과</PlainSectionTitle>
-                <PlainSectionSubtitle>그룹 친구들 모두 공개</PlainSectionSubtitle>
-              </div>
-              <TranscriptButton
-                variant="secondary"
-                size="sm"
-                onClick={() => setIsTranscriptOpen(true)}
-              >
-                토론 내역 다시보기
-              </TranscriptButton>
-            </PlainSectionHeaderRow>
-
-            {teamEvalSide.length === 0 ? (
-              <EmptyState>팀 평가는 아직 준비되지 않았어요.</EmptyState>
-            ) : (
-              teamEvalSide.map((item) => (
+              {personalEval.length === 0 && (
+                <EmptyState>아직 개인 평가가 준비되지 않았어요.</EmptyState>
+              )}
+              {personalEval.map((item) => (
                 <EvalCard key={item.name} size="sm">
                   <EvalCardHeader>
                     <EvalCardName>{item.name}</EvalCardName>
@@ -878,7 +878,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
                   <EvalNoteStack>
                     <EvalNoteBox $tone="positive">
                       <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
-                      {item.behavior}
+                      {item.overall}
                     </EvalNoteBox>
                     <EvalNoteBox $tone="neutral">
                       <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
@@ -886,10 +886,58 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
                     </EvalNoteBox>
                   </EvalNoteStack>
                 </EvalCard>
-              ))
-            )}
-          </Column>
-        </MainGrid>
+              ))}
+            </Column>
+
+            <Column>
+              <PlainSectionHeaderRow>
+                <div>
+                  <PlainSectionTitle>팀별 결과</PlainSectionTitle>
+                  <PlainSectionSubtitle>그룹 친구들 모두 공개</PlainSectionSubtitle>
+                </div>
+                <TranscriptButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setIsTranscriptOpen(true)}
+                >
+                  토론 내역 다시보기
+                </TranscriptButton>
+              </PlainSectionHeaderRow>
+
+              {teamEvalSide.length === 0 ? (
+                <EmptyState>팀 평가는 아직 준비되지 않았어요.</EmptyState>
+              ) : (
+                teamEvalSide.map((item) => (
+                  <EvalCard key={item.name} size="sm">
+                    <EvalCardHeader>
+                      <EvalCardName>{item.name}</EvalCardName>
+                      <LevelBadge $level={item.level}>{item.level}</LevelBadge>
+                    </EvalCardHeader>
+                    <EvalBars>
+                      {[1, 2, 3].map((step) => (
+                        <EvalBar
+                          key={step}
+                          $filled={step <= LEVEL_FILL[item.level]}
+                          $level={item.level}
+                        />
+                      ))}
+                    </EvalBars>
+                    <EvalNoteStack>
+                      <EvalNoteBox $tone="positive">
+                        <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
+                        {item.behavior}
+                      </EvalNoteBox>
+                      <EvalNoteBox $tone="neutral">
+                        <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
+                        {item.improve}
+                      </EvalNoteBox>
+                    </EvalNoteStack>
+                  </EvalCard>
+                ))
+              )}
+            </Column>
+          </MainGrid>
+        )}
       </Content>
 
       <Modal isOpen={isTranscriptOpen} onClose={() => setIsTranscriptOpen(false)} maxWidth="600px">
@@ -912,7 +960,12 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
         <TranscriptList>
           {transcript.length === 0 && <EmptyState>저장된 발언 기록이 없어요.</EmptyState>}
           {transcript.map((line, index) => {
-            const isMe = line.speaker === studentName;
+            const viewedUserId =
+              role === 'teacher' ? Number(searchParams.get('studentId')) : Number(user.id);
+            const isMe =
+              Number.isSafeInteger(viewedUserId) && line.userId !== undefined
+                ? line.userId === viewedUserId
+                : line.speaker === studentName;
             const avatar = AVATARS.find((a) => a.id === line.avatarId) ?? AVATARS[0];
             return (
               <TranscriptRow key={index} $team={line.team}>

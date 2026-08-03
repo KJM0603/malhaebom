@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import {
+  fetchDebateRoomTeamEvaluations,
+  fetchMyDebate,
+  type DebateRoomTeamEvaluationResponse,
+  type StudentDebateDetailResponse,
+} from '../api/student';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -38,6 +44,7 @@ interface TeamResult {
 interface TeamResultData {
   roomTitle: string;
   roomTopic: string;
+  evaluationStatus: DebateRoomTeamEvaluationResponse['evaluationStatus'];
   teams: TeamResult[];
 }
 
@@ -47,10 +54,61 @@ const LEVEL_FILL: Record<Level, number> = {
   잘함: 3,
 };
 
+function toLevel(speechScore: string): Level {
+  if (['잘함', '매우 잘함', '우수', 'strong', 'STRONG'].includes(speechScore)) return '잘함';
+  if (['부분수행', '부분 수행', '보통', 'partial', 'PARTIAL'].includes(speechScore)) {
+    return '부분 수행';
+  }
+  return '개선 필요';
+}
+
+function toTeamSide(side: string): TeamSide {
+  return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(side) ? '찬성' : '반대';
+}
+
+function getEvaluationStatusMessage(status: DebateRoomTeamEvaluationResponse['evaluationStatus']) {
+  if (status === 'NOT_STARTED') return '토론이 종료되면 AI 팀 평가가 시작돼요.';
+  if (status === 'IN_PROGRESS')
+    return 'AI가 팀별 토론 내용을 분석하고 있어요. 잠시 후 다시 확인해 주세요.';
+  if (status === 'FAILED') return 'AI 팀 평가 생성에 실패했어요. 선생님에게 확인을 요청해 주세요.';
+  return '';
+}
+
+function toTeamResultData(
+  detail: StudentDebateDetailResponse | DebateRoomTeamEvaluationResponse,
+): TeamResultData {
+  return {
+    roomTitle: detail.roomName,
+    roomTopic: detail.debateTopic,
+    evaluationStatus: detail.evaluationStatus,
+    teams: detail.teamEvaluations.map((team) => {
+      const side = toTeamSide(team.side);
+      const accent = side === '찬성' ? '#8FC63D' : '#F4611E';
+      const soft = side === '찬성' ? '#F1FAE4' : '#FFF2EA';
+      const headBg = side === '찬성' ? '#A9D468' : '#EE8F52';
+      return {
+        side,
+        accent,
+        soft,
+        headBg,
+        members: team.teamName,
+        strategy: team.strategySummary || team.priorityImprovement,
+        criteria: team.criteria.map((criterion) => ({
+          name: criterion.criterionCode,
+          level: toLevel(criterion.speechScore),
+          behavior: criterion.observation,
+          improve: criterion.improvement,
+        })),
+      };
+    }),
+  };
+}
+
 const TEAM_RESULT_DATA: Record<string, TeamResultData> = {
   r1: {
     roomTitle: '일회용품 금지 토론',
     roomTopic: '일회용품 사용을 규제해야 한다',
+    evaluationStatus: 'COMPLETED',
     teams: [
       {
         side: '찬성',
@@ -125,6 +183,8 @@ const TEAM_RESULT_DATA: Record<string, TeamResultData> = {
     ],
   },
 };
+
+void TEAM_RESULT_DATA;
 
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
@@ -414,17 +474,40 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
   const studentAvatar = findAvatarByProfileImageId(user.profileImageId);
 
   useEffect(() => {
-    // TODO: 백엔드 연동 시 이 부분을 GET 요청(예: /api/debate-rooms/{roomId}/team-report)으로 교체
+    const debateRoomId = Number(roomId);
+    if (!Number.isSafeInteger(debateRoomId) || debateRoomId <= 0) {
+      setData(undefined);
+      setStatus('notFound');
+      return;
+    }
+
+    let cancelled = false;
     setStatus('loading');
-    // 목업 조회는 동기라 즉시 끝나버려서, 로딩 화면이 최소한은 보이도록 지연을 둔다.
-    // 실제 API로 교체되면 네트워크 지연이 이 역할을 대신하므로 지워도 된다.
-    const timer = setTimeout(() => {
-      const result = roomId ? TEAM_RESULT_DATA[roomId] : undefined;
-      setData(result);
-      setStatus(result ? 'ready' : 'notFound');
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [roomId]);
+    setData(undefined);
+
+    const request =
+      role === 'teacher' || isSpectator
+        ? fetchDebateRoomTeamEvaluations(debateRoomId)
+        : fetchMyDebate(debateRoomId);
+
+    request
+      .then((detail) => {
+        if (!cancelled) {
+          setData(toTeamResultData(detail));
+          setStatus('ready');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setData(undefined);
+          setStatus('notFound');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, role, isSpectator]);
 
   const toggleCriterion = (key: string) => {
     setOpenCriteria((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -471,6 +554,7 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
   }
 
   const { roomTitle, roomTopic, teams } = data;
+  const evaluationStatusMessage = getEvaluationStatusMessage(data.evaluationStatus);
   const orderedTeams = [...teams].sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side]);
 
   return (
@@ -486,70 +570,77 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
           {roomTitle} · {roomTopic}
         </RoomInfo>
 
-        <TeamGrid>
-          {orderedTeams.map((team) => (
-            <TeamCard key={team.side}>
-              <TeamCardHead $bg={team.headBg}>
-                <TeamCardHeadTitle>{team.side} 팀</TeamCardHeadTitle>
-              </TeamCardHead>
-              <TeamCardBody>
-                <TeamMembers $bg={team.soft}>{team.members}</TeamMembers>
-                <StrategyBox $bg={team.soft}>
-                  <StrategyLabel $color={team.accent}>전략 요약</StrategyLabel>
-                  <StrategyText>{team.strategy}</StrategyText>
-                </StrategyBox>
+        {evaluationStatusMessage ? (
+          <EmptyState>{evaluationStatusMessage}</EmptyState>
+        ) : (
+          <TeamGrid>
+            {orderedTeams.map((team) => (
+              <TeamCard key={team.side}>
+                <TeamCardHead $bg={team.headBg}>
+                  <TeamCardHeadTitle>{team.side} 팀</TeamCardHeadTitle>
+                </TeamCardHead>
+                <TeamCardBody>
+                  <TeamMembers $bg={team.soft}>{team.members}</TeamMembers>
+                  <StrategyBox $bg={team.soft}>
+                    <StrategyLabel $color={team.accent}>전략 요약</StrategyLabel>
+                    <StrategyText>{team.strategy}</StrategyText>
+                  </StrategyBox>
 
-                <CriteriaList>
-                  {team.criteria.map((criterion, criterionIndex) => {
-                    const key = `${team.side}-${criterionIndex}`;
-                    const isOpen = !!openCriteria[key];
-                    return (
-                      <CriterionRow key={criterion.name}>
-                        <CriterionHeadRow>
-                          <CriterionName>{criterion.name}</CriterionName>
-                          <CriterionLevel>{criterion.level}</CriterionLevel>
-                          <ToggleButton
-                            type="button"
-                            $open={isOpen}
-                            $accent={team.accent}
-                            $soft={team.soft}
-                            onClick={() => toggleCriterion(key)}
-                            title="총평·개선점 보기"
-                            aria-label="총평·개선점 보기"
-                            aria-expanded={isOpen}
-                          >
-                            {isOpen ? '▲' : '▼'}
-                          </ToggleButton>
-                        </CriterionHeadRow>
-                        <Bars>
-                          {[1, 2, 3].map((step) => (
-                            <Bar
-                              key={step}
-                              $filled={step <= LEVEL_FILL[criterion.level]}
-                              $color={team.accent}
-                            />
-                          ))}
-                        </Bars>
-                        {isOpen && (
-                          <CriterionPanel $bg={team.soft}>
-                            <div>
-                              <PanelLabel $color={team.accent}>총평</PanelLabel>
-                              <PanelText>{criterion.behavior}</PanelText>
-                            </div>
-                            <div>
-                              <PanelLabel $color="#8A7B68">개선점</PanelLabel>
-                              <PanelText>{criterion.improve}</PanelText>
-                            </div>
-                          </CriterionPanel>
-                        )}
-                      </CriterionRow>
-                    );
-                  })}
-                </CriteriaList>
-              </TeamCardBody>
-            </TeamCard>
-          ))}
-        </TeamGrid>
+                  <CriteriaList>
+                    {team.criteria.length === 0 && (
+                      <EmptyState>팀 평가 기준이 아직 준비되지 않았어요.</EmptyState>
+                    )}
+                    {team.criteria.map((criterion, criterionIndex) => {
+                      const key = `${team.side}-${criterionIndex}`;
+                      const isOpen = !!openCriteria[key];
+                      return (
+                        <CriterionRow key={criterion.name}>
+                          <CriterionHeadRow>
+                            <CriterionName>{criterion.name}</CriterionName>
+                            <CriterionLevel>{criterion.level}</CriterionLevel>
+                            <ToggleButton
+                              type="button"
+                              $open={isOpen}
+                              $accent={team.accent}
+                              $soft={team.soft}
+                              onClick={() => toggleCriterion(key)}
+                              title="총평·개선점 보기"
+                              aria-label="총평·개선점 보기"
+                              aria-expanded={isOpen}
+                            >
+                              {isOpen ? '▲' : '▼'}
+                            </ToggleButton>
+                          </CriterionHeadRow>
+                          <Bars>
+                            {[1, 2, 3].map((step) => (
+                              <Bar
+                                key={step}
+                                $filled={step <= LEVEL_FILL[criterion.level]}
+                                $color={team.accent}
+                              />
+                            ))}
+                          </Bars>
+                          {isOpen && (
+                            <CriterionPanel $bg={team.soft}>
+                              <div>
+                                <PanelLabel $color={team.accent}>총평</PanelLabel>
+                                <PanelText>{criterion.behavior}</PanelText>
+                              </div>
+                              <div>
+                                <PanelLabel $color="#8A7B68">개선점</PanelLabel>
+                                <PanelText>{criterion.improve}</PanelText>
+                              </div>
+                            </CriterionPanel>
+                          )}
+                        </CriterionRow>
+                      );
+                    })}
+                  </CriteriaList>
+                </TeamCardBody>
+              </TeamCard>
+            ))}
+          </TeamGrid>
+        )}
 
         <NextButtonRow>
           <NextButton size="lg" onClick={handleNext}>

@@ -15,6 +15,17 @@ export interface StudentEvaluationResponse {
   criteria: StudentCriterionResponse[];
 }
 
+export type EvaluationStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
+
+export interface StudentTeamEvaluationResponse {
+  reportId: number;
+  teamName: string;
+  side: string;
+  strategySummary: string;
+  priorityImprovement: string;
+  criteria: StudentCriterionResponse[];
+}
+
 export interface DebateHistoryResponse {
   debateRoomId: number;
   groupId: number;
@@ -55,6 +66,10 @@ export interface TranscriptReportResponse {
 
 export interface TranscriptResponse {
   transcriptId: number;
+  userId: number;
+  name: string | null;
+  teamSide: string;
+  roleName: string;
   content: string;
   spokenAt: string;
   endedAt: string | null;
@@ -70,8 +85,21 @@ export interface StudentDebateDetailResponse {
   roleName: string;
   createdAt: string;
   endedAt: string | null;
-  evaluation: StudentEvaluationResponse | null;
+  evaluationStatus: EvaluationStatus;
+  teamEvaluations: StudentTeamEvaluationResponse[];
+  personalEvaluation: StudentEvaluationResponse | null;
   transcripts: TranscriptResponse[];
+}
+
+export interface DebateRoomTeamEvaluationResponse {
+  debateRoomId: number;
+  roomName: string;
+  debateTopic: string;
+  debateType: string;
+  createdAt: string;
+  endedAt: string | null;
+  evaluationStatus: EvaluationStatus;
+  teamEvaluations: StudentTeamEvaluationResponse[];
 }
 
 export function fetchMyStudentProfile(): Promise<StudentProfileResponse> {
@@ -100,6 +128,15 @@ export function fetchStudentDebate(
 ): Promise<StudentDebateDetailResponse> {
   return apiFetch<StudentDebateDetailResponse>(
     `/api/groups/${groupId}/students/${studentId}/debates/${debateRoomId}`,
+    { auth: true },
+  );
+}
+
+export function fetchDebateRoomTeamEvaluations(
+  debateRoomId: number,
+): Promise<DebateRoomTeamEvaluationResponse> {
+  return apiFetch<DebateRoomTeamEvaluationResponse>(
+    `/api/debate-rooms/${debateRoomId}/team-evaluations`,
     { auth: true },
   );
 }
