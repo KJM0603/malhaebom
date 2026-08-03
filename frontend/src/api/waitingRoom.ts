@@ -82,6 +82,18 @@ export function selectWaitingRoomRole(
   });
 }
 
+export function releaseWaitingRoomRole(
+  debateRoomId: number,
+  stepOrder: number,
+  side: 'pro' | 'con',
+): Promise<WaitingRoomState> {
+  return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/role/release'), {
+    method: 'POST',
+    auth: true,
+    body: { stepOrder, side },
+  });
+}
+
 export function resetWaitingRoomRoles(debateRoomId: number): Promise<WaitingRoomState> {
   return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/role/reset'), {
     method: 'POST',
