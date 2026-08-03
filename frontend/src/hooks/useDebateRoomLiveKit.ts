@@ -29,11 +29,12 @@ type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 interface UseDebateRoomLiveKitOptions {
   enabled: boolean;
   canPublish: boolean;
+  requiresActivation: boolean;
 }
 
 export function useDebateRoomLiveKit(
   debateRoomId: number,
-  { enabled, canPublish }: UseDebateRoomLiveKitOptions,
+  { enabled, canPublish, requiresActivation }: UseDebateRoomLiveKitOptions,
 ) {
   const room = useMemo(() => {
     void debateRoomId;
@@ -55,6 +56,7 @@ export function useDebateRoomLiveKit(
     let cancelled = false;
     let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
     let mediaActivationPromise: Promise<void> | undefined;
+    const shouldActivate = canPublish && requiresActivation;
     setStatus('connecting');
     setError('');
 
@@ -119,7 +121,7 @@ export function useDebateRoomLiveKit(
     };
 
     const scheduleReconcile = () => {
-      if (!canPublish) return;
+      if (!shouldActivate) return;
       const publishedKinds = new Set(
         Array.from(room.localParticipant.trackPublications.values())
           .map((publication) => publication.track?.kind)
@@ -185,10 +187,14 @@ export function useDebateRoomLiveKit(
         return mediaActivationPromise;
       }
       const operation = (async () => {
-        await activateDebateRoomLiveKitParticipant(debateRoomId);
+        if (shouldActivate) {
+          await activateDebateRoomLiveKitParticipant(debateRoomId);
+        }
         await waitForPublishPermission();
         await ensurePublishedMediaTracks();
-        await reconcileDebateRoomLiveKit(debateRoomId);
+        if (shouldActivate) {
+          await reconcileDebateRoomLiveKit(debateRoomId);
+        }
       })();
       mediaActivationPromise = operation;
       operation.then(
@@ -247,7 +253,7 @@ export function useDebateRoomLiveKit(
         });
         room.on(RoomEvent.ParticipantPermissionsChanged, () => {
           if (
-            canPublish &&
+            shouldActivate &&
             room.state === ConnectionState.Connected &&
             !room.localParticipant.permissions?.canPublish
           ) {
@@ -323,7 +329,7 @@ export function useDebateRoomLiveKit(
       setLocalTracks([]);
       setRemoteTracks([]);
     };
-  }, [canPublish, debateRoomId, enabled, retryCount, room]);
+  }, [canPublish, debateRoomId, enabled, requiresActivation, retryCount, room]);
 
   return { room, status, localTracks, remoteTracks, error, retry };
 }

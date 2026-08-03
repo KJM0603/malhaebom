@@ -342,6 +342,31 @@ class DebateRoomSessionTests {
             .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 0, "con", 0));
     }
 
+    @Test
+    void pausesAndResumesTheCurrentStageWithoutConsumingPausedTime() {
+        DebateRoomSession session = timedSession();
+        session.beginPreparing(1, List.of(10L, 20L), 5, 0L);
+        session.beginSpeech(2, 5_000L);
+
+        session.pause(6_000L);
+
+        assertThat(session.isPaused()).isTrue();
+        assertThat(session.getPausedAtEpochMillis()).isEqualTo(6_000L);
+        assertThat(session.getRemainingStageTimeSeconds()).isEqualTo(1);
+        assertThat(session.getStageElapsedSeconds()).isEqualTo(1);
+        assertThat(session.getStageEndsAtEpochMillis()).isNull();
+        assertThat(session.remainingTeamTimeSeconds(60_000L))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 4, "con", 1));
+
+        session.resume(60_000L);
+
+        assertThat(session.isPaused()).isFalse();
+        assertThat(session.getPausedAtEpochMillis()).isNull();
+        assertThat(session.getStageEndsAtEpochMillis()).isEqualTo(61_000L);
+        assertThat(session.remainingTeamTimeSeconds(60_500L))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("pro", 4, "con", 1));
+    }
+
     private DebateRoomSession timedSession() {
         return DebateRoomSession.builder()
             .debateRoomId(10L)

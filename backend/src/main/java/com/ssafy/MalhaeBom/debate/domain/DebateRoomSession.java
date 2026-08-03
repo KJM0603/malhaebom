@@ -46,6 +46,9 @@ public class DebateRoomSession {
 
     private Long hostUserId;
 
+    /** 그룹을 관리하는 교사 식별자. 일시정지 화면에서 교사 미디어를 식별할 때 사용한다. */
+    private Long teacherUserId;
+
     /** RDB debate_room.room_name 사본. 대기방 상태 브로드캐스트에 함께 실어 보낸다. */
     private String roomName;
 
@@ -65,6 +68,12 @@ public class DebateRoomSession {
     private long prepFinalSeconds;
 
     private String status;
+
+    /** Whether the current preparation/speech timer and recorder are paused. */
+    private boolean paused;
+
+    /** Epoch milliseconds at which the current global pause started. */
+    private Long pausedAtEpochMillis;
 
     /** 방 상태 변경마다 증가하는 버전. WebSocket 수신자가 오래된 상태를 무시할 때 사용한다. */
     private long stateVersion;
@@ -87,6 +96,10 @@ public class DebateRoomSession {
 
     /** 현재 단계 종료 예정 시각(epoch milliseconds). */
     private Long stageEndsAtEpochMillis;
+
+    /** Teacher-controlled media state. Null means that the normal debate policy applies. */
+    @Builder.Default
+    private Map<Long, MediaOverride> mediaOverrides = new LinkedHashMap<>();
 
     @Builder.Default
     private List<Step> steps = new ArrayList<>();
@@ -275,6 +288,8 @@ public class DebateRoomSession {
 
     public void beginPreparing(
         int stageOrder, List<Long> speakerIds, int preparationSeconds, long nowEpochMillis) {
+        this.paused = false;
+        this.pausedAtEpochMillis = null;
         this.status = STATUS_PREPARING;
         this.currentStageOrder = stageOrder;
         this.currentSpeakerIds = new ArrayList<>(speakerIds);
@@ -284,6 +299,8 @@ public class DebateRoomSession {
     }
 
     public void beginSpeech(int speechSeconds, long nowEpochMillis) {
+        this.paused = false;
+        this.pausedAtEpochMillis = null;
         this.status = STATUS_IN_PROGRESS;
         this.remainingStageTimeSeconds = speechSeconds;
         this.stageElapsedSeconds = 0;
@@ -291,12 +308,89 @@ public class DebateRoomSession {
     }
 
     public void finish() {
+        this.paused = false;
+        this.pausedAtEpochMillis = null;
         this.status = STATUS_FINISHED;
         this.currentStageOrder = null;
         this.currentSpeakerIds = new ArrayList<>();
         this.remainingStageTimeSeconds = null;
         this.stageElapsedSeconds = null;
         this.stageEndsAtEpochMillis = null;
+    }
+
+    /** Freezes the current stage timer without changing the debate phase. */
+    public void pause(long nowEpochMillis) {
+        if (!STATUS_PREPARING.equals(status) && !STATUS_IN_PROGRESS.equals(status)) {
+            throw new BusinessException(ErrorCode.DEBATE_NOT_IN_PROGRESS);
+        }
+        if (paused) {
+            return;
+        }
+
+        int stageTotalSeconds = (remainingStageTimeSeconds == null ? 0 : remainingStageTimeSeconds)
+            + (stageElapsedSeconds == null ? 0 : stageElapsedSeconds);
+        int elapsedSeconds = 0;
+        if (stageEndsAtEpochMillis != null && stageTotalSeconds > 0) {
+            long stageStartedAt = stageEndsAtEpochMillis - stageTotalSeconds * 1000L;
+            long elapsed = Math.max(0L, (nowEpochMillis - stageStartedAt) / 1000L);
+            elapsedSeconds = Math.toIntExact(Math.min(stageTotalSeconds, elapsed));
+        }
+        this.stageElapsedSeconds = elapsedSeconds;
+        this.remainingStageTimeSeconds = Math.max(0, stageTotalSeconds - elapsedSeconds);
+        this.stageEndsAtEpochMillis = null;
+        this.paused = true;
+        this.pausedAtEpochMillis = nowEpochMillis;
+    }
+
+    /** Resumes the current stage from the frozen remaining time. */
+    public void resume(long nowEpochMillis) {
+        if (!paused) {
+            return;
+        }
+        int remaining = remainingStageTimeSeconds == null
+            ? 0
+            : Math.max(0, remainingStageTimeSeconds);
+        this.stageEndsAtEpochMillis = nowEpochMillis + remaining * 1000L;
+        this.paused = false;
+        this.pausedAtEpochMillis = null;
+    }
+
+    public void setMediaOverride(Long userId, boolean audio, boolean enabled) {
+        if (mediaOverrides == null) {
+            mediaOverrides = new LinkedHashMap<>();
+        }
+        MediaOverride override = mediaOverrides.computeIfAbsent(userId, ignored -> new MediaOverride());
+        if (audio) {
+            override.setAudioEnabled(enabled);
+        } else {
+            override.setVideoEnabled(enabled);
+        }
+    }
+
+    public boolean isAudioEnabled(Long userId) {
+        if (STATUS_FINISHED.equals(status)) {
+            return false;
+        }
+        Boolean override = mediaOverride(userId).getAudioEnabled();
+        return override != null
+            ? override
+            : STATUS_WAITING.equals(status)
+                || (STATUS_IN_PROGRESS.equals(status) && currentSpeakerIds.contains(userId));
+    }
+
+    public boolean isVideoEnabled(Long userId) {
+        if (STATUS_FINISHED.equals(status)) {
+            return false;
+        }
+        Boolean override = mediaOverride(userId).getVideoEnabled();
+        return override != null ? override : !STATUS_FINISHED.equals(status);
+    }
+
+    private MediaOverride mediaOverride(Long userId) {
+        if (mediaOverrides == null) {
+            mediaOverrides = new LinkedHashMap<>();
+        }
+        return mediaOverrides.getOrDefault(userId, new MediaOverride());
     }
 
     public long advanceStateVersion() {
@@ -380,16 +474,21 @@ public class DebateRoomSession {
                     .mapToInt(stageOrder -> stageSecondsByOrder.get(stageOrder))
                     .sum();
 
-                if (STATUS_IN_PROGRESS.equals(status)
-                    && stageOrders.contains(currentStage)
-                    && stageEndsAtEpochMillis != null) {
+                if (STATUS_IN_PROGRESS.equals(status) && stageOrders.contains(currentStage)) {
                     int stageSeconds = stageSecondsByOrder.get(currentStage);
-                    long stageStartedAt = stageEndsAtEpochMillis - stageSeconds * 1000L;
-                    long elapsedSeconds = Math.max(
-                        0L,
-                        Math.min(
-                            stageSeconds,
-                            (nowEpochMillis - stageStartedAt) / 1000L));
+                    long elapsedSeconds;
+                    if (paused) {
+                        elapsedSeconds = stageElapsedSeconds == null ? 0L : stageElapsedSeconds;
+                    } else if (stageEndsAtEpochMillis != null) {
+                        long stageStartedAt = stageEndsAtEpochMillis - stageSeconds * 1000L;
+                        elapsedSeconds = Math.max(
+                            0L,
+                            Math.min(
+                                stageSeconds,
+                                (nowEpochMillis - stageStartedAt) / 1000L));
+                    } else {
+                        elapsedSeconds = 0L;
+                    }
                     consumed += Math.toIntExact(elapsedSeconds);
                 }
 
@@ -518,5 +617,16 @@ public class DebateRoomSession {
         private String role;
         private String team;
         private boolean ready;
+    }
+
+    @Getter
+    @Setter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class MediaOverride {
+
+        private Boolean audioEnabled;
+        private Boolean videoEnabled;
     }
 }

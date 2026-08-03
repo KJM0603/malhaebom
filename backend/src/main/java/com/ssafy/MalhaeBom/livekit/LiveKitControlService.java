@@ -62,8 +62,8 @@ public class LiveKitControlService implements LiveKitControlPort {
               identity,
               participant,
               registry,
-              !shouldUnmuteAudio(session, userId),
-              shouldMuteVideo(session));
+              !session.isAudioEnabled(userId),
+              !session.isVideoEnabled(userId));
       if (!success) {
         failedUserIds.add(userId);
       } else if (DebateRoomSession.STATUS_FINISHED.equals(session.getStatus())) {
@@ -72,6 +72,35 @@ public class LiveKitControlService implements LiveKitControlPort {
     }
 
     return new Result(failedUserIds, disconnectedUserIds);
+  }
+
+  /** Applies one teacher-selected media state without requiring the other track to exist. */
+  public boolean applyParticipantTrackPolicy(
+      DebateRoomSession session, Long userId, boolean audio) {
+    String roomName = tokenService.roomName(session.getDebateRoomId());
+    String identity = tokenService.identity(userId);
+    LivekitModels.ParticipantInfo participant = connectedParticipants(
+        roomAdminClient.listParticipants(roomName)).get(identity);
+    if (participant == null) {
+      // The override is persisted in the room session and will be applied on reconnect.
+      return true;
+    }
+
+    LiveKitTrackRegistry registry = trackRegistryService.mergeVisibleTracks(
+        session.getDebateRoomId(), userId, participant);
+    String trackSid = audio ? registry.getAudioTrackSid() : registry.getVideoTrackSid();
+    if (!hasText(trackSid)) {
+      return true;
+    }
+    LivekitModels.TrackInfo visibleTrack = participant.getTracksList().stream()
+        .filter(track -> trackSid.equals(track.getSid()))
+        .findFirst()
+        .orElse(null);
+    boolean muted = audio ? !session.isAudioEnabled(userId) : !session.isVideoEnabled(userId);
+    if (visibleTrack != null && visibleTrack.getMuted() == muted) {
+      return true;
+    }
+    return mutePublishedTrack(roomName, identity, trackSid, muted);
   }
 
   private Map<String, LivekitModels.ParticipantInfo> connectedParticipants(

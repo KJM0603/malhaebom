@@ -10,6 +10,7 @@ class RecorderStatus(StrEnum):
     READY = "READY"
     ARMED = "ARMED"
     RECORDING = "RECORDING"
+    PAUSED = "PAUSED"
     DEGRADED = "DEGRADED"
     STOPPED = "STOPPED"
     FAILED = "FAILED"
@@ -109,6 +110,25 @@ class TransitionRequest(BaseModel):
     effective_at: datetime = Field(alias="effectiveAt")
     active_turns: list[TurnManifest] = Field(default_factory=list, alias="activeTurns")
     finished: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_room_id(cls, value):
+        if isinstance(value, dict):
+            value = dict(value)
+            for key in ("debateRoomId", "debate_room_id"):
+                if value.get(key) is not None:
+                    value[key] = str(value[key])
+        return value
+
+
+class ControlRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    event_id: str = Field(min_length=1, alias="eventId")
+    session_id: str | None = Field(default=None, min_length=1, alias="sessionId")
+    debate_room_id: str = Field(min_length=1, alias="debateRoomId")
+    state_version: int = Field(ge=0, alias="stateVersion")
+    effective_at: datetime = Field(alias="effectiveAt")
 
     @model_validator(mode="before")
     @classmethod

@@ -3,9 +3,11 @@ package com.ssafy.MalhaeBom.debate.controller;
 import com.ssafy.MalhaeBom.debate.controller.api.WaitingRoomApiSpec;
 import com.ssafy.MalhaeBom.debate.dto.request.ReadyReq;
 import com.ssafy.MalhaeBom.debate.dto.request.SelectRoleReq;
+import com.ssafy.MalhaeBom.debate.dto.request.MediaControlReq;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomStatePublisher;
+import com.ssafy.MalhaeBom.debate.service.DebateControlService;
 import com.ssafy.MalhaeBom.debate.service.DebateStartService;
 import com.ssafy.MalhaeBom.debate.service.DebateStageTransitionService;
 import com.ssafy.MalhaeBom.debate.service.WaitingRoomService;
@@ -26,6 +28,7 @@ public class WaitingRoomController implements WaitingRoomApiSpec {
     private final DebateRoomStatePublisher statePublisher;
     private final DebateStartService debateStartService;
     private final DebateStageTransitionService stageTransitionService;
+    private final DebateControlService debateControlService;
 
     @Override
     public ResponseEntity<WaitingRoomStateRes> getState(Long debateRoomId) {
@@ -83,6 +86,23 @@ public class WaitingRoomController implements WaitingRoomApiSpec {
     @Override
     public ResponseEntity<WaitingRoomStateRes> advance(Long debateRoomId) {
         return ResponseEntity.ok(stageTransitionService.advanceByCurrentSpeaker(debateRoomId));
+    }
+
+    @Override
+    public ResponseEntity<WaitingRoomStateRes> pause(Long debateRoomId) {
+        return ResponseEntity.ok(debateControlService.pause(debateRoomId));
+    }
+
+    @Override
+    public ResponseEntity<WaitingRoomStateRes> resume(Long debateRoomId) {
+        return ResponseEntity.ok(debateControlService.resume(debateRoomId));
+    }
+
+    @Override
+    public ResponseEntity<WaitingRoomStateRes> setParticipantMedia(
+        Long debateRoomId, Long userId, MediaControlReq request) {
+        return ResponseEntity.ok(
+            debateControlService.setParticipantMedia(debateRoomId, userId, request));
     }
 
     private WaitingRoomStateRes publish(WaitingRoomStateRes state) {

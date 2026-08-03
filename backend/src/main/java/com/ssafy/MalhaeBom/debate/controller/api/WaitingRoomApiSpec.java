@@ -2,6 +2,7 @@ package com.ssafy.MalhaeBom.debate.controller.api;
 
 import com.ssafy.MalhaeBom.debate.dto.request.ReadyReq;
 import com.ssafy.MalhaeBom.debate.dto.request.SelectRoleReq;
+import com.ssafy.MalhaeBom.debate.dto.request.MediaControlReq;
 import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -75,4 +76,22 @@ public interface WaitingRoomApiSpec {
     @ApiResponse(useReturnTypeSchema = true)
     @PostMapping("/api/debate-rooms/{debateRoomId}/advance")
     ResponseEntity<WaitingRoomStateRes> advance(@PathVariable Long debateRoomId);
+
+    @Operation(summary = "토론 일시정지", description = "선생님이 참여자 미디어는 유지한 채 타이머와 녹음을 일시정지합니다.")
+    @ApiResponse(useReturnTypeSchema = true)
+    @PostMapping("/api/debate-rooms/{debateRoomId}/pause")
+    ResponseEntity<WaitingRoomStateRes> pause(@PathVariable Long debateRoomId);
+
+    @Operation(summary = "토론 재개", description = "일시정지된 단계 타이머와 녹음을 다시 시작합니다.")
+    @ApiResponse(useReturnTypeSchema = true)
+    @PostMapping("/api/debate-rooms/{debateRoomId}/resume")
+    ResponseEntity<WaitingRoomStateRes> resume(@PathVariable Long debateRoomId);
+
+    @Operation(summary = "참여자 미디어 제어", description = "참여자의 마이크와 카메라를 독립적으로 제어합니다.")
+    @ApiResponse(useReturnTypeSchema = true)
+    @PatchMapping("/api/debate-rooms/{debateRoomId}/participants/{userId}/media")
+    ResponseEntity<WaitingRoomStateRes> setParticipantMedia(
+        @PathVariable Long debateRoomId,
+        @PathVariable Long userId,
+        @RequestBody @Valid MediaControlReq request);
 }

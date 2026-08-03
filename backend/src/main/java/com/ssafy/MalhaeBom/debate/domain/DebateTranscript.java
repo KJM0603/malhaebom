@@ -175,6 +175,12 @@ public class DebateTranscript {
     }
   }
 
+  public void extendRecordingDeadlineBy(long millis) {
+    if (!isTerminal() && recordingDeadline != null && millis > 0) {
+      this.recordingDeadline = recordingDeadline.plusNanos(millis * 1_000_000L);
+    }
+  }
+
   public void updateTiming(LocalDateTime spokenAt, LocalDateTime endedAt) {
     this.spokenAt = spokenAt;
     this.endedAt = endedAt;
