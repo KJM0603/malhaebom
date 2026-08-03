@@ -27,6 +27,7 @@ import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -66,6 +67,22 @@ class DebateStartServiceTests {
     order.verify(transactionManager).commit(any());
     order.verify(sessionRepository).save(session);
     assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_PREPARING);
+    verify(statePublisher).publish(any(), any());
+  }
+
+  @Test
+  void startsWhenHostIsSpectatingAndAnotherParticipantOwnsTheRole() {
+    DebateStartService service = service(successfulTransactionManager());
+    DebateRoomSession session = stubReadyRoom();
+
+    session.becomeSpectator(1L, "host");
+    session.enter(2L, "participant");
+    session.selectSlot(2L, 1);
+
+    service.start(10L);
+
+    assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_PREPARING);
+    verify(recorderSessionService).prepare(eq(10L), anyString(), eq(List.of(2L)));
     verify(statePublisher).publish(any(), any());
   }
 
@@ -292,13 +309,13 @@ class DebateStartServiceTests {
                         .userId(1L)
                         .build()))
             .members(
-                List.of(
+                new ArrayList<>(List.of(
                     DebateRoomSession.Member.builder()
                         .userId(1L)
                         .userName("방장")
                         .role(DebateRoomSession.ROLE_PARTICIPANT)
                         .team("pro")
-                        .build()))
+                        .build())))
             .build();
     when(currentUserIdProvider.currentUserId()).thenReturn(1L);
     when(userRepository.findById(1L)).thenReturn(Optional.of(user));

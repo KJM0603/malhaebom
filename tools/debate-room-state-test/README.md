@@ -68,7 +68,34 @@ node tools/debate-room-state-test/kakao-stub.mjs
 ```
 
 기본 포트는 `18081`이며 `GET /health`로 상태를 확인할 수 있습니다. authorization code
-`teacher`, `student`가 각각 개발 seed 교사·학생에 대응합니다. Backend에는
+`teacher`, `student`, `student2`를 지원합니다. `teacher`와 `student`는 각각 개발 seed
+교사·학생에 대응하고, `student2`는 첫 로그인 때 로컬 DB에 세 번째 학생 사용자로 생성됩니다.
+Backend에는
 `KAKAO_TOKEN_URI=http://host.docker.internal:18081/oauth/token`과
 `KAKAO_USER_INFO_URI=http://host.docker.internal:18081/v2/user/me`를 설정합니다.
 실제 인증정보를 이 파일에 추가하거나 운영 환경에서 사용하지 않습니다.
+
+실제 Frontend 대기방을 세 개의 세션으로 테스트하려면 Backend를 JWT 모드로 실행해야 합니다.
+루트 `.env`에 다음 값을 설정하고 Compose를 재시작합니다.
+
+```text
+DUMMY_AUTH_ENABLED=false
+DUMMY_AUTH_SEED_DATA=true
+KAKAO_CLIENT_ID=local-integration-test
+KAKAO_TOKEN_URI=http://host.docker.internal:18081/oauth/token
+KAKAO_USER_INFO_URI=http://host.docker.internal:18081/v2/user/me
+JWT_SECRET=change-this-local-development-secret-at-least-32-bytes
+```
+
+세 개의 브라우저 프로필에서 다음 URL을 각각 한 번씩 엽니다. 같은 프로필을 재사용하면
+`localStorage`의 로그인 토큰이 덮어써집니다.
+
+```text
+http://localhost:5173/oauth/kakao/callback?code=teacher
+http://localhost:5173/oauth/kakao/callback?code=student
+http://localhost:5173/oauth/kakao/callback?code=student2
+```
+
+`teacher` 계정으로 그룹과 토론방을 만들고, `student`와 `student2` 계정을 같은 그룹에
+가입시킨 뒤 대기방에서 두 학생을 참여자로 배치합니다. 마지막으로 `teacher` 계정을
+`관전하기`로 전환한 상태에서 `토론 시작`을 눌러 방장 관전자 시작 시나리오를 검증합니다.

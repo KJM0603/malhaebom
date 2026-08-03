@@ -419,7 +419,7 @@ public class DebateRoomSession {
         List<Member> participants =
             members.stream().filter(m -> ROLE_PARTICIPANT.equals(m.getRole())).toList();
         return !participants.isEmpty()
-            && participants.stream().anyMatch(member -> Objects.equals(hostUserId, member.getUserId()))
+            && members.stream().anyMatch(member -> Objects.equals(hostUserId, member.getUserId()))
             && participants.stream().allMatch(m -> ownsSlot(m.getUserId()));
     }
 
