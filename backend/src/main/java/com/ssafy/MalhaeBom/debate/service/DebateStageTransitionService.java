@@ -305,6 +305,8 @@ public class DebateStageTransitionService {
         return DebateRoomSession.builder()
             .debateRoomId(session.getDebateRoomId())
             .hostUserId(session.getHostUserId())
+            .roomName(session.getRoomName())
+            .debateTopic(session.getDebateTopic())
             .debateType(session.getDebateType())
             .participantCount(session.getParticipantCount())
             .prepBetweenEnabled(session.isPrepBetweenEnabled())
