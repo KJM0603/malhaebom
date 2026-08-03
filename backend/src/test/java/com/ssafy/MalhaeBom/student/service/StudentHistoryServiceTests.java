@@ -15,22 +15,19 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoleDefinition;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomRole;
 import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
-import com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRoleRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import com.ssafy.MalhaeBom.debate.service.DebateTeamEvaluationService;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import com.ssafy.MalhaeBom.report.domain.AiReport;
 import com.ssafy.MalhaeBom.report.domain.AiReportCriterion;
 import com.ssafy.MalhaeBom.report.domain.IndividualReport;
-import com.ssafy.MalhaeBom.report.domain.TeamReport;
 import com.ssafy.MalhaeBom.report.domain.TranscriptAiReport;
 import com.ssafy.MalhaeBom.report.domain.UserAiReport;
 import com.ssafy.MalhaeBom.report.repository.AiReportCriterionRepository;
-import com.ssafy.MalhaeBom.report.repository.FinalReportRepository;
 import com.ssafy.MalhaeBom.report.repository.IndividualReportRepository;
-import com.ssafy.MalhaeBom.report.repository.TeamReportRepository;
 import com.ssafy.MalhaeBom.report.repository.TranscriptAiReportRepository;
 import com.ssafy.MalhaeBom.report.repository.UserAiReportRepository;
 import com.ssafy.MalhaeBom.student.dto.EvaluationStatus;
@@ -45,6 +42,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -64,8 +62,7 @@ class StudentHistoryServiceTests {
   @Mock private AiReportCriterionRepository aiReportCriterionRepository;
   @Mock private TranscriptAiReportRepository transcriptAiReportRepository;
   @Mock private UserAiReportRepository userAiReportRepository;
-  @Mock private TeamReportRepository teamReportRepository;
-  @Mock private FinalReportRepository finalReportRepository;
+  @Mock private DebateTeamEvaluationService debateTeamEvaluationService;
 
   private StudentHistoryService service;
 
@@ -83,8 +80,7 @@ class StudentHistoryServiceTests {
             aiReportCriterionRepository,
             transcriptAiReportRepository,
             userAiReportRepository,
-            teamReportRepository,
-            finalReportRepository);
+            debateTeamEvaluationService);
   }
 
   @Test
@@ -149,6 +145,8 @@ class StudentHistoryServiceTests {
     when(report.getId()).thenReturn(70L);
     when(report.getReportCriterion()).thenReturn(criterion);
     when(criterion.getCriterionCode()).thenReturn("P1");
+    when(debateTeamEvaluationService.evaluationStatusOf(myRole.getDebateRoom()))
+        .thenReturn(EvaluationStatus.NOT_STARTED);
 
     StudentDebateDetailResponse response = service.getMyDebate(40L);
 
@@ -171,15 +169,13 @@ class StudentHistoryServiceTests {
     verify(transcriptAiReportRepository, never()).findAllByTranscriptIdOrderByCreatedAtAsc(61L);
   }
 
+  /** 팀 평가와 평가 상태는 토론방 단위 조회와 같은 기준을 써야 하므로 조립을 위임하고 응답에 그대로 담는다. */
   @Test
-  void debateDetailContainsBothTeamReportsWithCriteria() {
+  void debateDetailDelegatesTeamEvaluationsAndStatusToDebateRoomScopedService() {
     User student = user(20L, UserRole.ROLE_STUDENT);
     DebateRoomRole myRole = speaker(role(30L, 40L, 1L), 20L, "최유나", "AFF", "입론");
     IndividualReport individualReport = mock(IndividualReport.class);
     AiReport aiReport = mock(AiReport.class);
-    AiReportCriterion teamCriterion = mock(AiReportCriterion.class);
-    TeamReport affReport = teamReport(31L, "찬성 팀", "AFF");
-    TeamReport negReport = teamReport(32L, "반대 팀", "NEG");
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
     when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdOrderByIdAsc(20L, 40L))
@@ -192,16 +188,12 @@ class StudentHistoryServiceTests {
     when(individualReport.getPriorityImprovement()).thenReturn("근거 보강");
     when(individualReport.getReport()).thenReturn(aiReport);
     when(aiReport.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 7, 29, 13, 0));
-    when(finalReportRepository.existsById(40L)).thenReturn(true);
-    when(teamReportRepository.findAllByReportDebateRoomIdOrderBySideAsc(40L))
-        .thenReturn(List.of(affReport, negReport));
-    when(aiReportCriterionRepository.findAllByReportIdOrderByCriterionCodeAsc(31L))
-        .thenReturn(List.of(teamCriterion));
-    when(aiReportCriterionRepository.findAllByReportIdOrderByCriterionCodeAsc(32L))
-        .thenReturn(List.of());
     when(aiReportCriterionRepository.findAllByReportIdOrderByCriterionCodeAsc(33L))
         .thenReturn(List.of());
-    when(teamCriterion.getCriterionCode()).thenReturn("T1");
+    when(debateTeamEvaluationService.evaluationStatusOf(myRole.getDebateRoom()))
+        .thenReturn(EvaluationStatus.COMPLETED);
+    when(debateTeamEvaluationService.teamEvaluationsOf(40L))
+        .thenReturn(List.of(teamEvaluation(31L, "찬성 팀", "AFF", "T1"), teamEvaluation(32L, "반대 팀", "NEG")));
 
     StudentDebateDetailResponse response = service.getMyDebate(40L);
 
@@ -217,7 +209,7 @@ class StudentHistoryServiceTests {
   }
 
   @Test
-  void debateDetailReportsFailedWhenAnyTranscriptFailed() {
+  void debateDetailOmitsEvaluationsWhileEvaluationHasNotProducedReports() {
     User student = user(20L, UserRole.ROLE_STUDENT);
     DebateRoomRole myRole = speaker(role(30L, 40L, 1L), 20L, "최유나", "AFF", "입론");
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
@@ -226,38 +218,15 @@ class StudentHistoryServiceTests {
         .thenReturn(List.of(myRole));
     when(debateRoomRoleRepository.findAllByDebateRoomId(40L)).thenReturn(List.of(myRole));
     when(debateTranscriptRepository.findAllByDebateRoomRoleIdIn(Set.of(30L))).thenReturn(List.of());
-    when(finalReportRepository.existsById(40L)).thenReturn(false);
-    when(debateTranscriptRepository.countByDebateRoomIdAndStatus(
-            40L, DebateTranscriptStatus.FAILED))
-        .thenReturn(1L);
+    when(debateTeamEvaluationService.evaluationStatusOf(myRole.getDebateRoom()))
+        .thenReturn(EvaluationStatus.FAILED);
+    when(debateTeamEvaluationService.teamEvaluationsOf(40L)).thenReturn(List.of());
 
     StudentDebateDetailResponse response = service.getMyDebate(40L);
 
     assertThat(response.evaluationStatus()).isEqualTo(EvaluationStatus.FAILED);
     assertThat(response.teamEvaluations()).isEmpty();
     assertThat(response.personalEvaluation()).isNull();
-  }
-
-  @Test
-  void debateDetailReportsInProgressWhenDebateEndedWithoutFinalReport() {
-    User student = user(20L, UserRole.ROLE_STUDENT);
-    DebateRoomRole myRole = speaker(role(30L, 40L, 1L), 20L, "최유나", "AFF", "입론");
-    lenient()
-        .when(myRole.getDebateRoom().getEndedAt())
-        .thenReturn(LocalDateTime.of(2026, 7, 29, 12, 30));
-    when(currentUserIdProvider.currentUserId()).thenReturn(20L);
-    when(userRepository.findById(20L)).thenReturn(Optional.of(student));
-    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdOrderByIdAsc(20L, 40L))
-        .thenReturn(List.of(myRole));
-    when(debateRoomRoleRepository.findAllByDebateRoomId(40L)).thenReturn(List.of(myRole));
-    when(debateTranscriptRepository.findAllByDebateRoomRoleIdIn(Set.of(30L))).thenReturn(List.of());
-    when(finalReportRepository.existsById(40L)).thenReturn(false);
-    when(debateTranscriptRepository.countByDebateRoomIdAndStatus(
-            40L, DebateTranscriptStatus.FAILED))
-        .thenReturn(0L);
-
-    assertThat(service.getMyDebate(40L).evaluationStatus())
-        .isEqualTo(EvaluationStatus.IN_PROGRESS);
   }
 
   private User user(Long id, UserRole role) {
@@ -287,14 +256,21 @@ class StudentHistoryServiceTests {
     return transcript;
   }
 
-  private TeamReport teamReport(Long reportId, String teamName, String side) {
-    TeamReport report = mock(TeamReport.class);
-    lenient().when(report.getReportId()).thenReturn(reportId);
-    lenient().when(report.getTeamName()).thenReturn(teamName);
-    lenient().when(report.getSide()).thenReturn(side);
-    lenient().when(report.getStrategySummary()).thenReturn(side + " 전략 요약");
-    lenient().when(report.getPriorityImprovement()).thenReturn(side + " 우선 개선점");
-    return report;
+  private StudentTeamEvaluationResponse teamEvaluation(
+      Long reportId, String teamName, String side, String... criterionCodes) {
+    List<StudentEvaluationResponse.CriterionResponse> criteria =
+        IntStream.range(0, criterionCodes.length)
+            .mapToObj(
+                index ->
+                    new StudentEvaluationResponse.CriterionResponse(
+                        reportId * 10 + index,
+                        criterionCodes[index],
+                        "잘함",
+                        side + " 관찰",
+                        side + " 개선점"))
+            .toList();
+    return new StudentTeamEvaluationResponse(
+        reportId, teamName, side, side + " 전략 요약", side + " 우선 개선점", criteria);
   }
 
   private DebateRoomRole role(Long roleId, Long roomId, Long groupId) {

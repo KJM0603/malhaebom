@@ -5,25 +5,21 @@ import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomRole;
 import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
-import com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRoleRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import com.ssafy.MalhaeBom.debate.service.DebateTeamEvaluationService;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import com.ssafy.MalhaeBom.report.domain.IndividualReport;
 import com.ssafy.MalhaeBom.report.repository.AiReportCriterionRepository;
-import com.ssafy.MalhaeBom.report.repository.FinalReportRepository;
 import com.ssafy.MalhaeBom.report.repository.IndividualReportRepository;
-import com.ssafy.MalhaeBom.report.repository.TeamReportRepository;
 import com.ssafy.MalhaeBom.report.repository.TranscriptAiReportRepository;
 import com.ssafy.MalhaeBom.report.repository.UserAiReportRepository;
-import com.ssafy.MalhaeBom.student.dto.EvaluationStatus;
 import com.ssafy.MalhaeBom.student.dto.StudentDebateDetailResponse;
 import com.ssafy.MalhaeBom.student.dto.StudentEvaluationResponse;
 import com.ssafy.MalhaeBom.student.dto.StudentProfileResponse;
-import com.ssafy.MalhaeBom.student.dto.StudentTeamEvaluationResponse;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
@@ -49,8 +45,7 @@ public class StudentHistoryService {
   private final AiReportCriterionRepository aiReportCriterionRepository;
   private final TranscriptAiReportRepository transcriptAiReportRepository;
   private final UserAiReportRepository userAiReportRepository;
-  private final TeamReportRepository teamReportRepository;
-  private final FinalReportRepository finalReportRepository;
+  private final DebateTeamEvaluationService debateTeamEvaluationService;
 
   public StudentHistoryService(
       CurrentUserIdProvider currentUserIdProvider,
@@ -63,8 +58,7 @@ public class StudentHistoryService {
       AiReportCriterionRepository aiReportCriterionRepository,
       TranscriptAiReportRepository transcriptAiReportRepository,
       UserAiReportRepository userAiReportRepository,
-      TeamReportRepository teamReportRepository,
-      FinalReportRepository finalReportRepository) {
+      DebateTeamEvaluationService debateTeamEvaluationService) {
     this.currentUserIdProvider = currentUserIdProvider;
     this.userRepository = userRepository;
     this.learningGroupRepository = learningGroupRepository;
@@ -75,8 +69,7 @@ public class StudentHistoryService {
     this.aiReportCriterionRepository = aiReportCriterionRepository;
     this.transcriptAiReportRepository = transcriptAiReportRepository;
     this.userAiReportRepository = userAiReportRepository;
-    this.teamReportRepository = teamReportRepository;
-    this.finalReportRepository = finalReportRepository;
+    this.debateTeamEvaluationService = debateTeamEvaluationService;
   }
 
   @Transactional(readOnly = true)
@@ -141,8 +134,8 @@ public class StudentHistoryService {
 
     return StudentDebateDetailResponse.from(
         representativeRole,
-        resolveEvaluationStatus(representativeRole),
-        getTeamEvaluations(debateRoomId),
+        debateTeamEvaluationService.evaluationStatusOf(representativeRole.getDebateRoom()),
+        debateTeamEvaluationService.teamEvaluationsOf(debateRoomId),
         getEvaluation(studentId, debateRoomId),
         getTranscripts(studentId, debateRoomId));
   }
@@ -177,38 +170,6 @@ public class StudentHistoryService {
                       : List.of());
             })
         .toList();
-  }
-
-  private List<StudentTeamEvaluationResponse> getTeamEvaluations(Long debateRoomId) {
-    return teamReportRepository.findAllByReportDebateRoomIdOrderBySideAsc(debateRoomId).stream()
-        .map(
-            report ->
-                StudentTeamEvaluationResponse.from(
-                    report,
-                    aiReportCriterionRepository.findAllByReportIdOrderByCriterionCodeAsc(
-                        report.getReportId())))
-        .toList();
-  }
-
-  /**
-   * 평가 상태 컬럼이 따로 없으므로 파생한다. 팀/개인 리포트는 final_report 와 한 트랜잭션에서 저장되므로 final_report 를
-   * 완료 마커로 쓴다. 평가는 방의 전사가 모두 COMPLETED 여야 트리거되니, 실패한 전사가 있으면 재전사 전까지 리포트가 생기지
-   * 않는다.
-   */
-  private EvaluationStatus resolveEvaluationStatus(DebateRoomRole role) {
-    Long debateRoomId = role.getDebateRoomId();
-    if (finalReportRepository.existsById(debateRoomId)) {
-      return EvaluationStatus.COMPLETED;
-    }
-    long failedTranscripts =
-        debateTranscriptRepository.countByDebateRoomIdAndStatus(
-            debateRoomId, DebateTranscriptStatus.FAILED);
-    if (failedTranscripts > 0) {
-      return EvaluationStatus.FAILED;
-    }
-    return role.getDebateRoom().getEndedAt() == null
-        ? EvaluationStatus.NOT_STARTED
-        : EvaluationStatus.IN_PROGRESS;
   }
 
   private List<DebateRoomRole> distinctDebateRoles(List<DebateRoomRole> roles) {
