@@ -13,6 +13,7 @@ export function DebateRoomRuntimeProvider() {
   const stateRuntime = useDebateRoomState(debateRoomId, {
     ensureEntered: location.pathname.endsWith('/lobby'),
     currentUserId: user.id,
+    forceSpectator: user.role === 'teacher',
   });
   const currentUserId = user.id.replace(/^u/, '');
   const isParticipant =
