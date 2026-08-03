@@ -4,6 +4,7 @@ import styled, { css } from 'styled-components';
 import { createHelpRequest } from '../api/helpRequest';
 import {
   advanceWaitingRoom,
+  leaveWaitingRoom,
   pauseWaitingRoom,
   resumeWaitingRoom,
   setParticipantMedia,
@@ -167,6 +168,29 @@ const ProgressText = styled.span`
   color: #c9bca6;
   font-size: ${({ theme }) => theme.fontSizes.xs};
   white-space: nowrap;
+`;
+
+const LeaveRoomButton = styled.button`
+  margin-left: auto;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8e0d0;
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  cursor: pointer;
+  transition: background ${({ theme }) => theme.transitions.fast};
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: ${({ theme }) => theme.opacity.disabled};
+  }
 `;
 
 const StepBars = styled.div`
@@ -942,6 +966,8 @@ export function DiscussionLivePage() {
   const [isAdvancing, setIsAdvancing] = useState(false);
   const [controlPending, setControlPending] = useState('');
   const [controlNotice, setControlNotice] = useState('');
+  const [isLeavingRoom, setIsLeavingRoom] = useState(false);
+  const [leaveError, setLeaveError] = useState('');
 
   const {
     debateRoomId,
@@ -1107,8 +1133,7 @@ export function DiscussionLivePage() {
         : undefined;
   const remoteAudioTracks = liveKit.remoteTracks.filter((entry) => entry.kind === 'audio');
   const isTeacher = user.role === 'teacher';
-  const isActiveDebate =
-    roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
+  const isActiveDebate = roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
 
   useEffect(() => {
     if (liveRoomState?.status !== 'FINISHED') return;
@@ -1118,6 +1143,20 @@ export function DiscussionLivePage() {
     }
     navigate(`/rooms/${roomId}/result${isParticipant ? '' : '?spectator=1'}`);
   }, [isParticipant, liveRoomState?.status, navigate, roomId, user.role]);
+
+  const leaveRoom = async () => {
+    if (isLeavingRoom) return;
+
+    setIsLeavingRoom(true);
+    setLeaveError('');
+    try {
+      await leaveWaitingRoom(debateRoomId);
+      navigate('/');
+    } catch (error) {
+      setLeaveError(error instanceof Error ? error.message : '토론방을 나가지 못했어요.');
+      setIsLeavingRoom(false);
+    }
+  };
 
   const passTurn = async () => {
     if (!canPass || isAdvancing) return;
@@ -1179,11 +1218,7 @@ export function DiscussionLivePage() {
     }
   };
 
-  const toggleParticipantMedia = async (
-    userId: string,
-    mediaType: 'audio',
-    enabled: boolean,
-  ) => {
+  const toggleParticipantMedia = async (userId: string, mediaType: 'audio', enabled: boolean) => {
     if (!isTeacher || !isActiveDebate || controlPending) return;
     const pendingKey = `${userId}:${mediaType}`;
     setControlPending(pendingKey);
@@ -1219,21 +1254,30 @@ export function DiscussionLivePage() {
                 />
               ))}
             </StepBars>
+            {!isParticipant && (
+              <LeaveRoomButton
+                type="button"
+                disabled={isLeavingRoom}
+                onClick={() => void leaveRoom()}
+              >
+                토론방 나가기
+              </LeaveRoomButton>
+            )}
           </TopBar>
 
           <StatusStack>
-          {(stateError || liveKit.error || advanceNotice) && (
-            <HelpNotice $error>
-              {stateError || liveKit.error || advanceNotice}
-              {liveKit.status === 'error' && (
-                <Button variant="outline" size="sm" onClick={liveKit.retry}>
-                  미디어 재연결
-                </Button>
-              )}
-            </HelpNotice>
-          )}
+            {(stateError || liveKit.error || advanceNotice || leaveError) && (
+              <HelpNotice $error>
+                {stateError || liveKit.error || advanceNotice || leaveError}
+                {liveKit.status === 'error' && (
+                  <Button variant="outline" size="sm" onClick={liveKit.retry}>
+                    미디어 재연결
+                  </Button>
+                )}
+              </HelpNotice>
+            )}
 
-          {roomState.paused && <PauseBanner>선생님이 토론을 일시정지했어요.</PauseBanner>}
+            {roomState.paused && <PauseBanner>선생님이 토론을 일시정지했어요.</PauseBanner>}
           </StatusStack>
 
           <Body>
@@ -1246,12 +1290,12 @@ export function DiscussionLivePage() {
                   {roomState.paused
                     ? '선생님 안내 중'
                     : activeSpeakers.length > 1
-                    ? isMyTurn
-                      ? '공통 발언 · 내 차례'
-                      : '공통 발언 중'
-                    : isMyTurn
-                      ? '내 발언 차례'
-                      : `${currentSpeaker.name} 발언 중`}
+                      ? isMyTurn
+                        ? '공통 발언 · 내 차례'
+                        : '공통 발언 중'
+                      : isMyTurn
+                        ? '내 발언 차례'
+                        : `${currentSpeaker.name} 발언 중`}
                 </SpeakerBadge>
                 {roomState.paused ? (
                   <>
@@ -1277,8 +1321,10 @@ export function DiscussionLivePage() {
                         <StageCell key={speaker.userId} $side={speaker.side}>
                           {videoTrack &&
                           (roomState.participants.find(
-                            (participant) => participant.userId === speaker.userId.replace(/^u/, ''),
-                          )?.videoEnabled ?? true) ? (
+                            (participant) =>
+                              participant.userId === speaker.userId.replace(/^u/, ''),
+                          )?.videoEnabled ??
+                            true) ? (
                             <AttachedTrack track={videoTrack} />
                           ) : (
                             <MainAvatar src={getAvatarSrc(speaker.avatarId)} alt="" />
@@ -1437,10 +1483,12 @@ export function DiscussionLivePage() {
                         ? '처리 중...'
                         : roomState.paused
                           ? '토론 재개'
-                        : '토론 일시정지'}
+                          : '토론 일시정지'}
                     </Button>
                   </ControlActions>
-                  <ControlDescription>각 참가자의 화면에서 마이크를 제어할 수 있어요.</ControlDescription>
+                  <ControlDescription>
+                    각 참가자의 화면에서 마이크를 제어할 수 있어요.
+                  </ControlDescription>
                   {controlNotice && <HelpNotice $error>{controlNotice}</HelpNotice>}
                 </TeacherControlCard>
               )}
