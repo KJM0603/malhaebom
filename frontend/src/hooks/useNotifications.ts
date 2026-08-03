@@ -4,13 +4,32 @@ import {
   fetchUnreadNotificationCount,
   markNotificationRead,
   subscribeToNotifications,
+  type HelpRequestNotificationEvent,
   type NotificationItem,
 } from '../api/notification';
+
+const HELP_REQUEST_TOAST_DURATION_MS = 6000;
+
+export interface HelpRequestToast {
+  id: string;
+  requesterName: string;
+  roomName: string;
+  reason: string;
+}
+
+function toToastReason(event: HelpRequestNotificationEvent) {
+  return event.etcText ? `${event.reason} · ${event.etcText}` : event.reason;
+}
 
 export function useNotifications(enabled: boolean) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [error, setError] = useState('');
+  const [helpRequestToasts, setHelpRequestToasts] = useState<HelpRequestToast[]>([]);
+
+  const dismissToast = useCallback((toastId: string) => {
+    setHelpRequestToasts((current) => current.filter((toast) => toast.id !== toastId));
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
@@ -31,10 +50,23 @@ export function useNotifications(enabled: boolean) {
     if (!enabled) return;
     void refresh();
     return subscribeToNotifications(
-      () => void refresh(),
+      (event) => {
+        void refresh();
+        const toastId = `${event.requestId}-${event.notificationId}`;
+        setHelpRequestToasts((current) => [
+          ...current,
+          {
+            id: toastId,
+            requesterName: event.requesterName,
+            roomName: event.roomName,
+            reason: toToastReason(event),
+          },
+        ]);
+        setTimeout(() => dismissToast(toastId), HELP_REQUEST_TOAST_DURATION_MS);
+      },
       (streamError) => setError(streamError.message),
     );
-  }, [enabled, refresh]);
+  }, [dismissToast, enabled, refresh]);
 
   const markRead = useCallback(
     async (notificationId: number) => {
@@ -50,5 +82,5 @@ export function useNotifications(enabled: boolean) {
     [notifications],
   );
 
-  return { notifications, unreadCount, error, markRead };
+  return { notifications, unreadCount, error, markRead, helpRequestToasts, dismissToast };
 }
