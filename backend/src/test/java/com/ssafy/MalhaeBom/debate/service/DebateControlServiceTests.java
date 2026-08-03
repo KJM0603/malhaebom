@@ -41,6 +41,7 @@ class DebateControlServiceTests {
   private final RecorderTransitionDispatcher recorderDispatcher = mock(RecorderTransitionDispatcher.class);
   private final RecorderDeadlineService recorderDeadlineService = mock(RecorderDeadlineService.class);
   private final LiveKitControlService liveKitControlService = mock(LiveKitControlService.class);
+  private final DebateControlExecutor controlExecutor = mock(DebateControlExecutor.class);
   private final DebateControlService service = new DebateControlService(
       currentUserIdProvider,
       userRepository,
@@ -51,7 +52,8 @@ class DebateControlServiceTests {
       statePublisher,
       recorderDispatcher,
       recorderDeadlineService,
-      liveKitControlService);
+      liveKitControlService,
+      controlExecutor);
 
   private final User teacher = new User(1L, 1_001L, "teacher@example.com");
 
@@ -65,6 +67,7 @@ class DebateControlServiceTests {
     when(learningGroupRepository.existsByGroupIdAndOwnerUserId(30L, 1L)).thenReturn(true);
     when(recorderDispatcher.pause(anyLong(), any(), anyLong(), any())).thenReturn(true);
     when(recorderDispatcher.resume(anyLong(), any(), anyLong(), any())).thenReturn(true);
+    when(controlExecutor.apply(any(), any())).thenReturn(true);
     when(liveKitControlService.applyParticipantTrackPolicy(any(), anyLong(), anyBoolean()))
         .thenReturn(true);
   }
@@ -103,6 +106,7 @@ class DebateControlServiceTests {
   @Test
   void persistsIndependentParticipantMediaOverrides() {
     DebateRoomSession session = activeSession();
+    session.pause(0L);
     when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
 
     var state = service.setParticipantMedia(10L, 2L, new MediaControlReq("audio", false));
@@ -112,6 +116,23 @@ class DebateControlServiceTests {
     assertThat(state.getParticipants().get(0).isVideoEnabled()).isTrue();
     verify(liveKitControlService).applyParticipantTrackPolicy(session, 2L, true);
     verify(sessionRepository).save(session);
+  }
+
+  @Test
+  void rejectsParticipantMediaControlBeforeTheDebateIsPaused() {
+    DebateRoomSession session = activeSession();
+    when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+    assertThatThrownBy(
+            () -> service.setParticipantMedia(10L, 2L, new MediaControlReq("audio", false)))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.errorCode())
+                    .isEqualTo(ErrorCode.DEBATE_MEDIA_CONTROL_REQUIRES_PAUSE));
+
+    verify(liveKitControlService, never()).applyParticipantTrackPolicy(any(), anyLong(), anyBoolean());
+    verify(sessionRepository, never()).save(session);
   }
 
   private DebateRoomSession activeSession() {

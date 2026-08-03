@@ -156,14 +156,19 @@ public class DebateRoomSession {
         makeSpectator(member);
     }
 
-    /** 방을 나갈 수 있는지 검증한다. 진행 중인 토론의 참여자는 기록 보존을 위해 고정한다. */
+    /** 방을 나갈 수 있는지 검증한다. 진행 중인 토론의 일반 참여자는 기록 보존을 위해 고정한다. */
     public void validateLeave(Long userId) {
         Member member = findMember(userId);
         if (member == null || STATUS_WAITING.equals(status)) {
             return;
         }
         if ((STATUS_PREPARING.equals(status) || STATUS_IN_PROGRESS.equals(status))
-            && ROLE_SPECTATOR.equals(member.getRole())) {
+            && isTeacherParticipant(userId)
+            && currentSpeakerIds.contains(userId)) {
+            throw new BusinessException(ErrorCode.DEBATE_CURRENT_SPEAKER_CANNOT_LEAVE);
+        }
+        if ((STATUS_PREPARING.equals(status) || STATUS_IN_PROGRESS.equals(status))
+            && (ROLE_SPECTATOR.equals(member.getRole()) || isTeacherParticipant(userId))) {
             return;
         }
         throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
@@ -392,14 +397,30 @@ public class DebateRoomSession {
         }
     }
 
+    /** Resume 시 일시정지 중에만 유효했던 교사 미디어 제어를 단계 정책으로 되돌린다. */
+    public void clearAudioOverrides() {
+        if (mediaOverrides == null) {
+            return;
+        }
+        mediaOverrides.values().forEach(override -> override.setAudioEnabled(null));
+        mediaOverrides.entrySet().removeIf(entry -> {
+            MediaOverride override = entry.getValue();
+            return override.getAudioEnabled() == null && override.getVideoEnabled() == null;
+        });
+    }
+
     public boolean isAudioEnabled(Long userId) {
         if (STATUS_FINISHED.equals(status)) {
             return false;
+        }
+        if (isTeacherSpectator(userId)) {
+            return isActiveDebate() && paused;
         }
         Boolean override = mediaOverride(userId).getAudioEnabled();
         return override != null
             ? override
             : STATUS_WAITING.equals(status)
+                || (isTeacherParticipant(userId) && paused)
                 || (STATUS_IN_PROGRESS.equals(status) && currentSpeakerIds.contains(userId));
     }
 
@@ -407,8 +428,33 @@ public class DebateRoomSession {
         if (STATUS_FINISHED.equals(status)) {
             return false;
         }
+        if (isTeacherSpectator(userId)) {
+            return isActiveDebate() && paused;
+        }
         Boolean override = mediaOverride(userId).getVideoEnabled();
         return override != null ? override : !STATUS_FINISHED.equals(status);
+    }
+
+    public boolean isParticipant(Long userId) {
+        Member member = findMember(userId);
+        return member != null && ROLE_PARTICIPANT.equals(member.getRole());
+    }
+
+    public boolean isTeacherParticipant(Long userId) {
+        return Objects.equals(teacherUserId, userId) && isParticipant(userId);
+    }
+
+    public boolean isTeacherSpectator(Long userId) {
+        return Objects.equals(teacherUserId, userId) && !isParticipant(userId);
+    }
+
+    /** 교사 관전자의 publish 권한은 진행 중 일시정지 상태에서만 허용한다. */
+    public boolean isTeacherSpectatorMediaEnabled(Long userId) {
+        return isTeacherSpectator(userId) && isActiveDebate() && paused;
+    }
+
+    private boolean isActiveDebate() {
+        return STATUS_PREPARING.equals(status) || STATUS_IN_PROGRESS.equals(status);
     }
 
     private MediaOverride mediaOverride(Long userId) {
@@ -416,6 +462,76 @@ public class DebateRoomSession {
             mediaOverrides = new LinkedHashMap<>();
         }
         return mediaOverrides.getOrDefault(userId, new MediaOverride());
+    }
+
+    /** 상태 전환 중 LiveKit 보상 처리에 사용할 깊은 복사본을 만든다. */
+    public DebateRoomSession copy() {
+        Map<Long, MediaOverride> copiedOverrides = new LinkedHashMap<>();
+        if (mediaOverrides != null) {
+            mediaOverrides.forEach(
+                (userId, override) ->
+                    copiedOverrides.put(
+                        userId,
+                        MediaOverride.builder()
+                            .audioEnabled(override.getAudioEnabled())
+                            .videoEnabled(override.getVideoEnabled())
+                            .build()));
+        }
+        return DebateRoomSession.builder()
+            .debateRoomId(debateRoomId)
+            .hostUserId(hostUserId)
+            .teacherUserId(teacherUserId)
+            .roomName(roomName)
+            .debateTopic(debateTopic)
+            .debateType(debateType)
+            .participantCount(participantCount)
+            .prepBetweenEnabled(prepBetweenEnabled)
+            .prepBetweenSeconds(prepBetweenSeconds)
+            .prepFinalEnabled(prepFinalEnabled)
+            .prepFinalSeconds(prepFinalSeconds)
+            .status(status)
+            .paused(paused)
+            .pausedAtEpochMillis(pausedAtEpochMillis)
+            .stateVersion(stateVersion)
+            .recorderSessionId(recorderSessionId)
+            .currentStageOrder(currentStageOrder)
+            .currentSpeakerIds(new ArrayList<>(currentSpeakerIds))
+            .remainingStageTimeSeconds(remainingStageTimeSeconds)
+            .stageElapsedSeconds(stageElapsedSeconds)
+            .stageEndsAtEpochMillis(stageEndsAtEpochMillis)
+            .mediaOverrides(copiedOverrides)
+            .steps(steps.stream().map(DebateRoomSession::copyStep).toList())
+            .roleAssignments(roleAssignments.stream().map(DebateRoomSession::copyAssignment).toList())
+            .members(members.stream().map(DebateRoomSession::copyMember).toList())
+            .build();
+    }
+
+    private static Step copyStep(Step step) {
+        return Step.builder()
+            .order(step.getOrder())
+            .side(step.getSide())
+            .label(step.getLabel())
+            .seconds(step.getSeconds())
+            .build();
+    }
+
+    private static RoleAssignment copyAssignment(RoleAssignment assignment) {
+        return RoleAssignment.builder()
+            .stepOrder(assignment.getStepOrder())
+            .side(assignment.getSide())
+            .roleLabel(assignment.getRoleLabel())
+            .userId(assignment.getUserId())
+            .build();
+    }
+
+    private static Member copyMember(Member member) {
+        return Member.builder()
+            .userId(member.getUserId())
+            .userName(member.getUserName())
+            .role(member.getRole())
+            .team(member.getTeam())
+            .ready(member.isReady())
+            .build();
     }
 
     public long advanceStateVersion() {

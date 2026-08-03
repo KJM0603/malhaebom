@@ -36,6 +36,7 @@ public class DebateControlService {
   private final RecorderTransitionDispatcher recorderDispatcher;
   private final RecorderDeadlineService recorderDeadlineService;
   private final LiveKitControlService liveKitControlService;
+  private final DebateControlExecutor controlExecutor;
 
   public WaitingRoomStateRes pause(Long debateRoomId) {
     return changePause(debateRoomId, true);
@@ -54,6 +55,7 @@ public class DebateControlService {
           requireTeacherController(debateRoomId, controller);
           DebateRoomSession session = findSession(debateRoomId);
           requireActiveDebate(session);
+          requirePaused(session);
           requireParticipant(session, targetUserId);
 
           boolean audio = "audio".equals(request.mediaType());
@@ -81,12 +83,14 @@ public class DebateControlService {
             return WaitingRoomStateRes.of(session);
           }
 
+          DebateRoomSession previous = session.copy();
           Instant now = Instant.now();
           Long pausedAtEpochMillis = pause ? null : session.getPausedAtEpochMillis();
           if (pause) {
             session.pause(now.toEpochMilli());
           } else {
             session.resume(now.toEpochMilli());
+            session.clearAudioOverrides();
           }
 
           long nextStateVersion = session.getStateVersion() + 1;
@@ -104,6 +108,11 @@ public class DebateControlService {
                 now.toEpochMilli() - pausedAtEpochMillis);
             recorderDeadlineService.extendNonTerminalDeadlines(
                 debateRoomId, pauseDurationMillis);
+          }
+
+          if (!controlExecutor.apply(session, previous)) {
+            controlExecutor.compensate(previous, session);
+            throw new BusinessException(ErrorCode.DEBATE_MEDIA_CONTROL_FAILED);
           }
 
           session.advanceStateVersion();
@@ -131,6 +140,12 @@ public class DebateControlService {
     if (!DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
         && !DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
       throw new BusinessException(ErrorCode.DEBATE_NOT_IN_PROGRESS);
+    }
+  }
+
+  private void requirePaused(DebateRoomSession session) {
+    if (!session.isPaused()) {
+      throw new BusinessException(ErrorCode.DEBATE_MEDIA_CONTROL_REQUIRES_PAUSE);
     }
   }
 

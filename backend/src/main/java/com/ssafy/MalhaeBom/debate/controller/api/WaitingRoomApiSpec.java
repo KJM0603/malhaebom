@@ -31,7 +31,9 @@ public interface WaitingRoomApiSpec {
     @PostMapping("/api/debate-rooms/{debateRoomId}/enter")
     ResponseEntity<WaitingRoomStateRes> enter(@PathVariable Long debateRoomId);
 
-    @Operation(summary = "토론방 퇴장 API", description = "현재 사용자를 대기방 또는 관전자 목록에서 제거한다.")
+    @Operation(
+        summary = "토론방 퇴장 API",
+        description = "현재 사용자를 대기방 또는 관전자 목록에서 제거한다. 현재 발언 중인 교사 참여자는 발언 후 퇴장할 수 있다.")
     @ApiResponse(useReturnTypeSchema = true)
     @DeleteMapping("/api/debate-rooms/{debateRoomId}/leave")
     ResponseEntity<WaitingRoomStateRes> leave(@PathVariable Long debateRoomId);
@@ -85,7 +87,7 @@ public interface WaitingRoomApiSpec {
     @PostMapping("/api/debate-rooms/{debateRoomId}/advance")
     ResponseEntity<WaitingRoomStateRes> advance(@PathVariable Long debateRoomId);
 
-    @Operation(summary = "토론 일시정지", description = "선생님이 참여자 미디어는 유지한 채 타이머와 녹음을 일시정지합니다.")
+    @Operation(summary = "토론 일시정지", description = "선생님이 타이머와 녹음을 일시정지하고, 교사 관전자의 카메라와 마이크를 활성화합니다.")
     @ApiResponse(useReturnTypeSchema = true)
     @PostMapping("/api/debate-rooms/{debateRoomId}/pause")
     ResponseEntity<WaitingRoomStateRes> pause(@PathVariable Long debateRoomId);
@@ -95,7 +97,7 @@ public interface WaitingRoomApiSpec {
     @PostMapping("/api/debate-rooms/{debateRoomId}/resume")
     ResponseEntity<WaitingRoomStateRes> resume(@PathVariable Long debateRoomId);
 
-    @Operation(summary = "참여자 미디어 제어", description = "참여자의 마이크와 카메라를 독립적으로 제어합니다.")
+    @Operation(summary = "참여자 미디어 제어", description = "일시정지 중인 토론에서 참여자의 미디어를 제어합니다.")
     @ApiResponse(useReturnTypeSchema = true)
     @PatchMapping("/api/debate-rooms/{debateRoomId}/participants/{userId}/media")
     ResponseEntity<WaitingRoomStateRes> setParticipantMedia(

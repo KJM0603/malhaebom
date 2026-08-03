@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 /**
  * Redis 토론 상태를 LiveKit 트랙의 mute 상태로 반영한다. audio는 발언자 정책(WAITING 전원,
  * IN_PROGRESS 현재 발언자만 unmute)을 따르고, video는 참여자 화면이 항상 보이도록 FINISHED 전까지
- * unmute를 유지한다.
+ * unmute를 유지한다. 담당 교사 관전자는 일시정지 중에만 publish 권한과 트랙을 허용한다.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,9 +49,23 @@ public class LiveKitControlService implements LiveKitControlPort {
         continue;
       }
 
+      boolean teacherSpectator = session.isTeacherSpectator(userId);
+      if (teacherSpectator) {
+        boolean canPublish = session.isTeacherSpectatorMediaEnabled(userId);
+        if (!hasPublishPermission(participant, canPublish)
+            && !roomAdminClient.updateParticipantPermission(roomName, identity, canPublish)) {
+          failedUserIds.add(userId);
+          continue;
+        }
+        if (!canPublish) {
+          trackRegistryService.delete(session.getDebateRoomId(), userId);
+          continue;
+        }
+      }
+
       LiveKitTrackRegistry registry =
           trackRegistryService.mergeVisibleTracks(session.getDebateRoomId(), userId, participant);
-      if (!registry.hasRequiredMediaTracks()) {
+      if (!teacherSpectator && !registry.hasRequiredMediaTracks()) {
         failedUserIds.add(userId);
         continue;
       }
@@ -168,6 +182,12 @@ public class LiveKitControlService implements LiveKitControlPort {
 
   private boolean hasText(String value) {
     return value != null && !value.isBlank();
+  }
+
+  private boolean hasPublishPermission(
+      LivekitModels.ParticipantInfo participant, boolean expectedCanPublish) {
+    LivekitModels.ParticipantPermission permission = participant.getPermission();
+    return permission != null && permission.getCanPublish() == expectedCanPublish;
   }
 
   private boolean shouldUnmuteAudio(DebateRoomSession session, Long userId) {

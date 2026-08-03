@@ -61,6 +61,7 @@ export function useDebateRoomState(
     debateRoomId: number;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
+  const explicitLeaveRef = useRef(false);
   ensureEnteredRef.current = ensureEntered;
 
   const applyState = useCallback((nextState: WaitingRoomState) => {
@@ -84,6 +85,7 @@ export function useDebateRoomState(
     }
 
     stateVersionRef.current = -1;
+    explicitLeaveRef.current = false;
     setState(null);
     setConnected(false);
     setError('');
@@ -204,16 +206,28 @@ export function useDebateRoomState(
       void client.deactivate();
       window.removeEventListener('pagehide', leaveOnPageHide);
       setConnected(false);
-      const leavingRoomId = debateRoomId;
-      const timer = setTimeout(() => {
-        if (pendingLeaveRef.current?.timer === timer) {
-          pendingLeaveRef.current = null;
-        }
-        void leaveWaitingRoom(leavingRoomId).catch(() => undefined);
-      }, 0);
-      pendingLeaveRef.current = { debateRoomId: leavingRoomId, timer };
+      if (!explicitLeaveRef.current) {
+        const leavingRoomId = debateRoomId;
+        const timer = setTimeout(() => {
+          if (pendingLeaveRef.current?.timer === timer) {
+            pendingLeaveRef.current = null;
+          }
+          void leaveWaitingRoom(leavingRoomId).catch(() => undefined);
+        }, 0);
+        pendingLeaveRef.current = { debateRoomId: leavingRoomId, timer };
+      }
     };
   }, [applyState, currentUserId, debateRoomId]);
+
+  const leaveRoom = useCallback(async () => {
+    explicitLeaveRef.current = true;
+    try {
+      await leaveWaitingRoom(debateRoomId);
+    } catch (reason) {
+      explicitLeaveRef.current = false;
+      throw reason;
+    }
+  }, [debateRoomId]);
 
   const refresh = useCallback(async () => {
     const nextState = await fetchWaitingRoomState(debateRoomId);
@@ -242,6 +256,7 @@ export function useDebateRoomState(
     connected,
     applyState,
     refresh,
+    leaveRoom,
     chatMessages,
     chatError,
     sendChatMessage,

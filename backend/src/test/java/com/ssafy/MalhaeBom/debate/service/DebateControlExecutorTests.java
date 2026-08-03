@@ -129,6 +129,40 @@ class DebateControlExecutorTests {
   }
 
   @Test
+  void allowsStartWhenOnlyDisconnectedTeacherSpectatorIsMissing() {
+    LiveKitControlPort controlPort = Mockito.mock(LiveKitControlPort.class);
+    DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
+    DebateControlExecutor executor = new DebateControlExecutor(controlPort, statePublisher);
+    DebateRoomSession target =
+        DebateRoomSession.builder()
+            .debateRoomId(1L)
+            .teacherUserId(7L)
+            .status(DebateRoomSession.STATUS_PREPARING)
+            .members(
+                List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(2L)
+                        .userName("student")
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+            .build();
+    DebateRoomSession previous =
+        DebateRoomSession.builder()
+            .debateRoomId(1L)
+            .teacherUserId(7L)
+            .status(DebateRoomSession.STATUS_WAITING)
+            .members(target.getMembers())
+            .build();
+
+    when(controlPort.apply(any(), anySet()))
+        .thenReturn(new LiveKitControlPort.Result(Set.of(), Set.of(7L)));
+
+    assertThat(executor.apply(target, previous)).isTrue();
+    verify(statePublisher, never())
+        .publish(eq(DebateRoomStateEventType.CONTROL_FAILED), any());
+  }
+
+  @Test
   void reconcilesOnlyTheReconnectedParticipantAndDoesNotIgnoreMissingTracks() {
     LiveKitControlPort controlPort = Mockito.mock(LiveKitControlPort.class);
     DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);

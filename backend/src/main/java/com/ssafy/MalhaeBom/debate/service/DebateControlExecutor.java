@@ -116,7 +116,7 @@ public class DebateControlExecutor {
     }
 
     if (ignoreDisconnectedAfterStart
-        && canIgnoreDisconnectedParticipants(previous, lastResult)) {
+        && canIgnoreDisconnectedParticipants(target, previous, lastResult)) {
       log.warn(
           "LiveKit에서 이탈한 참가자를 제외하고 토론 단계를 진행합니다. roomId={}, userIds={}",
           target.getDebateRoomId(),
@@ -132,10 +132,16 @@ public class DebateControlExecutor {
   }
 
   private boolean canIgnoreDisconnectedParticipants(
-      DebateRoomSession previous, LiveKitControlPort.Result result) {
-    return !DebateRoomSession.STATUS_WAITING.equals(previous.getStatus())
-        && result.failedUserIds().isEmpty()
-        && !result.disconnectedUserIds().isEmpty();
+      DebateRoomSession target,
+      DebateRoomSession previous,
+      LiveKitControlPort.Result result) {
+    if (!result.failedUserIds().isEmpty() || result.disconnectedUserIds().isEmpty()) {
+      return false;
+    }
+    if (!DebateRoomSession.STATUS_WAITING.equals(previous.getStatus())) {
+      return true;
+    }
+    return result.disconnectedUserIds().stream().allMatch(target::isTeacherSpectator);
   }
 
   private Set<Long> controlledUserIds(DebateRoomSession session) {
@@ -144,6 +150,9 @@ public class DebateControlExecutor {
         .filter(member -> DebateRoomSession.ROLE_PARTICIPANT.equals(member.getRole()))
         .map(DebateRoomSession.Member::getUserId)
         .forEach(ids::add);
+    if (session.getTeacherUserId() != null && !session.isParticipant(session.getTeacherUserId())) {
+      ids.add(session.getTeacherUserId());
+    }
     return ids;
   }
 
