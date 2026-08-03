@@ -11,6 +11,7 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
 
   List<GroupMember> findAllByUserIdOrderByGroupIdDesc(Long userId);
 
-  Page<GroupMember> findByGroupIdAndUserRealNameContainingIgnoreCase(
+  /** 탈퇴한 학생은 교사 화면에 노출하지 않는다. 계정은 soft delete 로 남지만 조회 대상에서 빠진다. */
+  Page<GroupMember> findByGroupIdAndUserWithdrawnAtIsNullAndUserRealNameContainingIgnoreCase(
       Long groupId, String realName, Pageable pageable);
 }
