@@ -27,6 +27,9 @@ public class DebateRoomDetailRes {
     @Schema(description = "방장 유저 식별 번호")
     private Long hostUserId;
 
+    @Schema(description = "방장(토론방 생성자) 이름")
+    private String hostUserName;
+
     @Schema(description = "그룹 식별 번호")
     private Long groupId;
 
@@ -36,7 +39,14 @@ public class DebateRoomDetailRes {
     @Schema(description = "종료 시각")
     private LocalDateTime endedAt;
 
-    public static DebateRoomDetailRes from(final DebateRoom debateRoom) {
+    @Schema(description = "현재 참여자 수")
+    private int participantCount;
+
+    @Schema(description = "현재 관전자 수")
+    private int spectatorCount;
+
+    public static DebateRoomDetailRes from(
+        final DebateRoom debateRoom, String hostUserName, int participantCount, int spectatorCount) {
 
         return DebateRoomDetailRes.builder()
             .debateRoomId(debateRoom.getId())
@@ -44,9 +54,12 @@ public class DebateRoomDetailRes {
             .debateTopic(debateRoom.getDebateTopic())
             .debateType(debateRoom.getDebateType())
             .hostUserId(debateRoom.getHostUserId())
+            .hostUserName(hostUserName)
             .groupId(debateRoom.getGroupId())
             .createdAt(debateRoom.getCreatedAt())
             .endedAt(debateRoom.getEndedAt())
+            .participantCount(participantCount)
+            .spectatorCount(spectatorCount)
             .build();
     }
 }

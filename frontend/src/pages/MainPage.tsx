@@ -218,6 +218,8 @@ const RoomTopic = styled.p`
 const RoomTags = styled.div`
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: ${({ theme }) => theme.spacing['2xs']};
   margin-bottom: ${({ theme }) => theme.spacing.md};
 `;
@@ -228,6 +230,12 @@ const RoomTag = styled.span`
   background: ${({ theme }) => theme.colors.accentLight};
   font-size: ${({ theme }) => theme.fontSizes.xs};
   color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const RoomCountTags = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing['2xs']};
 `;
 
 const CreateRoomCard = styled.button`
@@ -1004,6 +1012,9 @@ export function MainPage() {
             topic: room.debateTopic,
             formatName: DEBATE_FORMAT_NAMES[room.debateType] ?? room.debateType,
             status: room.endedAt ? ('completed' as const) : ('waiting' as const),
+            hostUserName: room.hostUserName,
+            participantCount: room.participantCount,
+            spectatorCount: room.spectatorCount,
           }));
         setRoomsByGroup((current) => ({ ...current, [selectedGroupId]: nextRooms }));
       } catch (error) {
@@ -1226,10 +1237,17 @@ export function MainPage() {
                 <RoomCardHeader>
                   <StatusBadge status={room.status} tone="solid" />
                 </RoomCardHeader>
-                <RoomTitle>{room.title}</RoomTitle>
+                <RoomTitle>
+                  {room.title}
+                  {room.hostUserName && ` (${room.hostUserName})`}
+                </RoomTitle>
                 <RoomTopic>{room.topic}</RoomTopic>
                 <RoomTags>
                   <RoomTag>{room.formatName}</RoomTag>
+                  <RoomCountTags>
+                    <RoomTag>참여자 {room.participantCount}</RoomTag>
+                    <RoomTag>관전자 {room.spectatorCount}</RoomTag>
+                  </RoomCountTags>
                 </RoomTags>
                 {canEnter ? (
                   <Button
