@@ -248,7 +248,10 @@ const StageSplit = styled.div<{ $count: number }>`
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: repeat(${({ $count }) => Math.min(Math.max($count, 1), 2)}, minmax(0, 1fr));
+  grid-template-columns: repeat(
+    ${({ $count }) => Math.min(Math.max($count, 1), 2)},
+    minmax(0, 1fr)
+  );
   gap: ${({ theme }) => theme.spacing.md};
 `;
 
@@ -331,9 +334,28 @@ const AccentTime = styled.strong`
 `;
 
 const ParticipantGrid = styled.div`
+  min-height: 0;
+  max-height: min(30svh, 280px);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: ${({ theme }) => theme.spacing.md};
+  align-content: start;
+  overflow-y: auto;
+  padding-right: ${({ theme }) => theme.spacing.xs};
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: rgba(255, 255, 255, 0.3);
+  }
 
   @media (max-width: 760px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -649,6 +671,11 @@ const ControlDescription = styled.p`
   line-height: ${({ theme }) => theme.lineHeights.base};
 `;
 
+const LeaveButton = styled(Button)`
+  margin-left: auto;
+  white-space: nowrap;
+`;
+
 const FooterBar = styled.footer`
   display: flex;
   align-items: center;
@@ -810,6 +837,38 @@ function getUniqueSpeakersByUserId(speakers: SpeakerOrderItem[]) {
   return [...new Map(speakers.map((speaker) => [speaker.userId, speaker])).values()];
 }
 
+function getPausedParticipantTiles(
+  state: DebateRoomState,
+  speakers: SpeakerOrderItem[],
+  teacherUserKey: string | undefined,
+) {
+  const speakerByUserId = new Map<string, SpeakerOrderItem>();
+  speakers.forEach((speaker) => {
+    if (speaker.userId.startsWith('u') && !speakerByUserId.has(speaker.userId)) {
+      speakerByUserId.set(speaker.userId, speaker);
+    }
+  });
+
+  return state.participants
+    .filter((participant) => toUserKey(participant.userId) !== teacherUserKey)
+    .map((participant, index) => {
+      const userId = toUserKey(participant.userId) ?? `participant-${participant.userId}`;
+      const speaker = speakerByUserId.get(userId);
+      return (
+        speaker ?? {
+          id: `participant-${participant.userId}`,
+          userId,
+          name: participant.userName,
+          avatarId: getAvatarId(participant.userId),
+          side: participant.team === 'con' ? 'con' : 'pro',
+          order: participant.slotOrders[0] ?? index + 1,
+          speechLabel: '',
+          allocatedSeconds: 0,
+        }
+      );
+    });
+}
+
 function getSpeakerRows(progress: DebateProgressState, speakers: SpeakerOrderItem[]): SpeakerRow[] {
   return [...speakers]
     .sort((left, right) => left.order - right.order)
@@ -939,6 +998,8 @@ export function DiscussionLivePage() {
   const [isAdvancing, setIsAdvancing] = useState(false);
   const [controlPending, setControlPending] = useState('');
   const [controlNotice, setControlNotice] = useState('');
+  const [isLeaving, setIsLeaving] = useState(false);
+  const [leaveNotice, setLeaveNotice] = useState('');
 
   const {
     debateRoomId,
@@ -948,6 +1009,7 @@ export function DiscussionLivePage() {
     error: stateError,
     connected: stateConnected,
     applyState,
+    leaveRoom,
     liveKit,
   } = useDebateRoomRuntime();
 
@@ -1023,9 +1085,7 @@ export function DiscussionLivePage() {
             speaker.order === progress.currentStepOrder &&
             progress.currentSpeakerUserIds.includes(speaker.userId),
         ),
-      ).sort(
-        (left, right) => STAGE_SIDE_ORDER[left.side] - STAGE_SIDE_ORDER[right.side],
-      ),
+      ).sort((left, right) => STAGE_SIDE_ORDER[left.side] - STAGE_SIDE_ORDER[right.side]),
     [progress.currentStepOrder, progress.currentSpeakerUserIds, speakers],
   );
   const stageSide =
@@ -1035,11 +1095,14 @@ export function DiscussionLivePage() {
       (speaker) => speaker.userId,
     ),
   );
-  const displayTiles = getUniqueSpeakersByUserId(
-    progress.phase === 'ended'
-      ? speakers
-      : speakers.filter((speaker) => !stageUserIds.has(speaker.userId)),
-  );
+  const teacherUserKey = toUserKey(roomState.teacherUserId);
+  const displayTiles = roomState.paused
+    ? getPausedParticipantTiles(roomState, speakers, teacherUserKey)
+    : getUniqueSpeakersByUserId(
+        progress.phase === 'ended'
+          ? speakers
+          : speakers.filter((speaker) => !stageUserIds.has(speaker.userId)),
+      );
   const myTeam = getParticipantTeam(roomState, user.id);
   const activeTeamRemaining =
     roomState.remainingTeamTimeSeconds?.[myTeam] ??
@@ -1092,12 +1155,7 @@ export function DiscussionLivePage() {
   const currentSpeakerParticipant = roomState.participants.find(
     (participant) => participant.userId === currentSpeaker.userId.replace(/^u/, ''),
   );
-  const currentSpeakerMicEnabled =
-    currentSpeakerParticipant?.audioEnabled ??
-    (progress.phase === 'speaking' &&
-      progress.currentSpeakerUserIds.includes(currentSpeaker.userId));
   const currentSpeakerVideoEnabled = currentSpeakerParticipant?.videoEnabled ?? true;
-  const teacherUserKey = toUserKey(roomState.teacherUserId);
   const teacherVideoTrack =
     teacherUserKey === currentUserKey
       ? localVideoTrack
@@ -1106,8 +1164,8 @@ export function DiscussionLivePage() {
         : undefined;
   const remoteAudioTracks = liveKit.remoteTracks.filter((entry) => entry.kind === 'audio');
   const isTeacher = user.role === 'teacher';
-  const isActiveDebate =
-    roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
+  const canLeave = isTeacher || !isParticipant;
+  const isActiveDebate = roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
 
   useEffect(() => {
     if (liveRoomState?.status !== 'FINISHED') return;
@@ -1174,12 +1232,8 @@ export function DiscussionLivePage() {
     }
   };
 
-  const toggleParticipantMedia = async (
-    userId: string,
-    mediaType: 'audio',
-    enabled: boolean,
-  ) => {
-    if (!isTeacher || !isActiveDebate || controlPending) return;
+  const toggleParticipantMedia = async (userId: string, mediaType: 'audio', enabled: boolean) => {
+    if (!isTeacher || !isActiveDebate || !roomState.paused || controlPending) return;
     const pendingKey = `${userId}:${mediaType}`;
     setControlPending(pendingKey);
     setControlNotice('');
@@ -1189,6 +1243,19 @@ export function DiscussionLivePage() {
       setControlNotice(error instanceof Error ? error.message : '미디어 제어에 실패했어요.');
     } finally {
       setControlPending('');
+    }
+  };
+
+  const leaveDebateRoom = async () => {
+    if (!canLeave || isLeaving) return;
+    setIsLeaving(true);
+    setLeaveNotice('');
+    try {
+      await leaveRoom();
+      navigate('/');
+    } catch (error) {
+      setLeaveNotice(error instanceof Error ? error.message : '토론방을 나가지 못했어요.');
+      setIsLeaving(false);
     }
   };
 
@@ -1214,21 +1281,33 @@ export function DiscussionLivePage() {
                 />
               ))}
             </StepBars>
+            {canLeave && (
+              <LeaveButton
+                variant="outline"
+                size="sm"
+                disabled={isLeaving}
+                onClick={() => void leaveDebateRoom()}
+              >
+                {isLeaving ? '나가는 중...' : '토론방 나가기'}
+              </LeaveButton>
+            )}
           </TopBar>
 
           <StatusStack>
-          {(stateError || liveKit.error || advanceNotice) && (
-            <HelpNotice $error>
-              {stateError || liveKit.error || advanceNotice}
-              {liveKit.status === 'error' && (
-                <Button variant="outline" size="sm" onClick={liveKit.retry}>
-                  미디어 재연결
-                </Button>
-              )}
-            </HelpNotice>
-          )}
+            {(stateError || liveKit.error || advanceNotice) && (
+              <HelpNotice $error>
+                {stateError || liveKit.error || advanceNotice}
+                {liveKit.status === 'error' && (
+                  <Button variant="outline" size="sm" onClick={liveKit.retry}>
+                    미디어 재연결
+                  </Button>
+                )}
+              </HelpNotice>
+            )}
 
-          {roomState.paused && <PauseBanner>선생님이 토론을 일시정지했어요.</PauseBanner>}
+            {leaveNotice && <HelpNotice $error>{leaveNotice}</HelpNotice>}
+
+            {roomState.paused && <PauseBanner>선생님이 토론을 일시정지했어요.</PauseBanner>}
           </StatusStack>
 
           <Body>
@@ -1241,12 +1320,12 @@ export function DiscussionLivePage() {
                   {roomState.paused
                     ? '선생님 안내 중'
                     : activeSpeakers.length > 1
-                    ? isMyTurn
-                      ? '공통 발언 · 내 차례'
-                      : '공통 발언 중'
-                    : isMyTurn
-                      ? '내 발언 차례'
-                      : `${currentSpeaker.name} 발언 중`}
+                      ? isMyTurn
+                        ? '공통 발언 · 내 차례'
+                        : '공통 발언 중'
+                      : isMyTurn
+                        ? '내 발언 차례'
+                        : `${currentSpeaker.name} 발언 중`}
                 </SpeakerBadge>
                 {roomState.paused ? (
                   <>
@@ -1264,16 +1343,15 @@ export function DiscussionLivePage() {
                         speaker.userId === currentUserKey
                           ? localVideoTrack
                           : remoteVideoTracks.get(speaker.userId);
-                      const participant = roomState.participants.find(
-                        (item) => item.userId === speaker.userId.replace(/^u/, ''),
-                      );
 
                       return (
                         <StageCell key={speaker.userId} $side={speaker.side}>
                           {videoTrack &&
                           (roomState.participants.find(
-                            (participant) => participant.userId === speaker.userId.replace(/^u/, ''),
-                          )?.videoEnabled ?? true) ? (
+                            (participant) =>
+                              participant.userId === speaker.userId.replace(/^u/, ''),
+                          )?.videoEnabled ??
+                            true) ? (
                             <AttachedTrack track={videoTrack} />
                           ) : (
                             <MainAvatar src={getAvatarSrc(speaker.avatarId)} alt="" />
@@ -1281,22 +1359,6 @@ export function DiscussionLivePage() {
                           <StageCellName $side={speaker.side}>
                             {getSideLabel(speaker.side)} · {speaker.name}
                           </StageCellName>
-                          {isTeacher && participant && (
-                            <TileMuteButton
-                              size="sm"
-                              variant={participant.audioEnabled ? 'danger' : 'outline'}
-                              disabled={!isActiveDebate || !!controlPending}
-                              onClick={() =>
-                                void toggleParticipantMedia(
-                                  participant.userId,
-                                  'audio',
-                                  !participant.audioEnabled,
-                                )
-                              }
-                            >
-                              {participant.audioEnabled ? '마이크 끄기' : '마이크 켜기'}
-                            </TileMuteButton>
-                          )}
                         </StageCell>
                       );
                     })}
@@ -1305,22 +1367,6 @@ export function DiscussionLivePage() {
                   <AttachedTrack track={currentSpeakerVideoTrack} />
                 ) : (
                   <MainAvatar src={getAvatarSrc(currentSpeaker.avatarId)} alt="" />
-                )}
-                {!roomState.paused && isTeacher && currentSpeakerParticipant && (
-                  <TileMuteButton
-                    size="sm"
-                    variant={currentSpeakerMicEnabled ? 'danger' : 'outline'}
-                    disabled={!isActiveDebate || !!controlPending}
-                    onClick={() =>
-                      void toggleParticipantMedia(
-                        currentSpeakerParticipant.userId,
-                        'audio',
-                        !currentSpeakerParticipant.audioEnabled,
-                      )
-                    }
-                  >
-                    {currentSpeakerMicEnabled ? '마이크 끄기' : '마이크 켜기'}
-                  </TileMuteButton>
                 )}
                 <SpeechTimer>
                   {roomState.paused
@@ -1362,11 +1408,11 @@ export function DiscussionLivePage() {
                       {!isTeacher && (
                         <TileMedia>{micOn ? '🎤 마이크 켜짐' : '🔇 마이크 꺼짐'}</TileMedia>
                       )}
-                      {isTeacher && participant && (
+                      {roomState.paused && isTeacher && participant && (
                         <TileMuteButton
                           size="sm"
                           variant={participant.audioEnabled ? 'danger' : 'outline'}
-                          disabled={!isActiveDebate || !!controlPending}
+                          disabled={!isActiveDebate || !roomState.paused || !!controlPending}
                           onClick={() =>
                             void toggleParticipantMedia(
                               participant.userId,
@@ -1432,10 +1478,12 @@ export function DiscussionLivePage() {
                         ? '처리 중...'
                         : roomState.paused
                           ? '토론 재개'
-                        : '토론 일시정지'}
+                          : '토론 일시정지'}
                     </Button>
                   </ControlActions>
-                  <ControlDescription>각 참가자의 화면에서 마이크를 제어할 수 있어요.</ControlDescription>
+                  <ControlDescription>
+                    일시정지 중 각 참가자의 화면에서 마이크를 제어할 수 있어요.
+                  </ControlDescription>
                   {controlNotice && <HelpNotice $error>{controlNotice}</HelpNotice>}
                 </TeacherControlCard>
               )}

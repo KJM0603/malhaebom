@@ -145,6 +145,7 @@ class LiveKitRoomAccessServiceTests {
         .debateRoomId(10L)
         .teacherUserId(7L)
         .status(DebateRoomSession.STATUS_IN_PROGRESS)
+        .paused(true)
         .members(List.of())
         .build();
     when(currentUser.currentUserId()).thenReturn(7L);
@@ -158,6 +159,47 @@ class LiveKitRoomAccessServiceTests {
 
     assertThat(service.issueToken(10L).token()).isEqualTo("teacher-token");
     verify(tokenService).createJoinToken(10L, 7L, ParticipantType.TEACHER, true);
+  }
+
+  @Test
+  void treatsTheRoomTeacherAsAParticipantWhenTheyHaveAParticipantRole() {
+    CurrentUserIdProvider currentUser = Mockito.mock(CurrentUserIdProvider.class);
+    DebateRoomRepository roomRepository = Mockito.mock(DebateRoomRepository.class);
+    DebateRoomSessionRepository sessionRepository = Mockito.mock(DebateRoomSessionRepository.class);
+    DebateRoomAccessService roomAccess = Mockito.mock(DebateRoomAccessService.class);
+    LiveKitTokenService tokenService = Mockito.mock(LiveKitTokenService.class);
+    LiveKitRoomAccessService service =
+        new LiveKitRoomAccessService(
+            currentUser,
+            roomRepository,
+            sessionRepository,
+            roomAccess,
+            tokenService,
+            new LiveKitProperties("key", "secret", 3600, "ws://localhost:7880"));
+
+    DebateRoom room = DebateRoom.builder().id(10L).groupId(3L).build();
+    DebateRoomSession session = DebateRoomSession.builder()
+        .debateRoomId(10L)
+        .teacherUserId(7L)
+        .status(DebateRoomSession.STATUS_IN_PROGRESS)
+        .currentSpeakerIds(List.of(7L))
+        .members(List.of(
+            DebateRoomSession.Member.builder()
+                .userId(7L)
+                .role(DebateRoomSession.ROLE_PARTICIPANT)
+                .build()))
+        .build();
+    when(currentUser.currentUserId()).thenReturn(7L);
+    when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+    when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+    when(roomAccess.canAccess(10L, 7L)).thenReturn(true);
+    when(tokenService.createJoinToken(10L, 7L, ParticipantType.PARTICIPANT, false))
+        .thenReturn("participant-teacher-token");
+    when(tokenService.roomName(10L)).thenReturn("malhaebom-debate-10");
+    when(tokenService.identity(7L)).thenReturn("user-7");
+
+    assertThat(service.issueToken(10L).token()).isEqualTo("participant-teacher-token");
+    verify(tokenService).createJoinToken(10L, 7L, ParticipantType.PARTICIPANT, false);
   }
 
   @Test

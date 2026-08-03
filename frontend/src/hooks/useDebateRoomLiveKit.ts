@@ -91,6 +91,15 @@ export function useDebateRoomLiveKit(
       );
     };
 
+    const hasPublishedMediaTracks = () => {
+      const publishedKinds = new Set(
+        Array.from(room.localParticipant.trackPublications.values())
+          .map((publication) => publication.track?.kind)
+          .filter((kind): kind is Track.Kind => kind !== undefined),
+      );
+      return publishedKinds.has(Track.Kind.Audio) && publishedKinds.has(Track.Kind.Video);
+    };
+
     const refreshRemoteTracks = () => {
       const nextTracks: RemoteTrackEntry[] = [];
       room.remoteParticipants.forEach((participant) => {
@@ -111,6 +120,13 @@ export function useDebateRoomLiveKit(
       setRemoteTracks(nextTracks);
     };
 
+    const stopLocalTracks = () => {
+      Array.from(room.localParticipant.trackPublications.values())
+        .map((publication) => publication.track)
+        .filter((track): track is LocalTrack => track instanceof LocalTrack)
+        .forEach((track) => track.stop());
+    };
+
     const failReconcile = async (reason: unknown) => {
       await room.disconnect();
       if (cancelled) return;
@@ -121,15 +137,7 @@ export function useDebateRoomLiveKit(
     };
 
     const scheduleReconcile = () => {
-      if (!shouldActivate) return;
-      const publishedKinds = new Set(
-        Array.from(room.localParticipant.trackPublications.values())
-          .map((publication) => publication.track?.kind)
-          .filter((kind): kind is Track.Kind => kind !== undefined),
-      );
-      if (!publishedKinds.has(Track.Kind.Audio) || !publishedKinds.has(Track.Kind.Video)) {
-        return;
-      }
+      if (!shouldActivate || !hasPublishedMediaTracks()) return;
       if (reconcileTimer) {
         clearTimeout(reconcileTimer);
       }
@@ -251,14 +259,19 @@ export function useDebateRoomLiveKit(
             refreshRemoteTracks();
           })().catch(failReconcile);
         });
-        room.on(RoomEvent.ParticipantPermissionsChanged, () => {
+        room.on(RoomEvent.ParticipantPermissionsChanged, (previousPermissions, participant) => {
+          const currentCanPublish = participant.permissions?.canPublish === true;
+          const publishPermissionChanged = previousPermissions?.canPublish !== currentCanPublish;
           if (
-            shouldActivate &&
-            room.state === ConnectionState.Connected &&
-            !room.localParticipant.permissions?.canPublish
+            !publishPermissionChanged ||
+            !canPublish ||
+            !currentCanPublish ||
+            room.state !== ConnectionState.Connected ||
+            hasPublishedMediaTracks()
           ) {
-            void activateParticipantMedia().catch(failReconcile);
+            return;
           }
+          void activateParticipantMedia().catch(failReconcile);
         });
         room.on(RoomEvent.ParticipantDisconnected, (participant) => {
           setRemoteTracks((previous) =>
@@ -324,6 +337,7 @@ export function useDebateRoomLiveKit(
         clearTimeout(reconcileTimer);
       }
       room.removeAllListeners();
+      stopLocalTracks();
       void room.disconnect();
       setStatus('disconnected');
       setLocalTracks([]);

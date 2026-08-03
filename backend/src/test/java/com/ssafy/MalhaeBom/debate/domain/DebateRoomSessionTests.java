@@ -277,8 +277,119 @@ class DebateRoomSessionTests {
         assertThatThrownBy(() -> session.leave(1L))
             .isInstanceOfSatisfying(
                 BusinessException.class,
+                 exception ->
+                     assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    @Test
+    void keepsTeacherParticipantMicrophoneAvailableOnTheirSpeakingTurn() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .teacherUserId(1L)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .currentSpeakerIds(List.of(1L))
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(1L)
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+                .build();
+
+        session.beginSpeech(60, 0L);
+
+        assertThat(session.isAudioEnabled(1L)).isTrue();
+        assertThat(session.isVideoEnabled(1L)).isTrue();
+
+        session.setMediaOverride(1L, true, false);
+        session.pause(1_000L);
+        assertThat(session.isAudioEnabled(1L)).isFalse();
+        session.resume(5_000L);
+        session.clearAudioOverrides();
+
+        assertThat(session.isAudioEnabled(1L)).isTrue();
+    }
+
+    @Test
+    void onlyShowsTeacherSpectatorMediaWhilePaused() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .teacherUserId(1L)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(1L)
+                        .role(DebateRoomSession.ROLE_SPECTATOR)
+                        .build()))
+                .build();
+        session.beginSpeech(60, 0L);
+
+        assertThat(session.isAudioEnabled(1L)).isFalse();
+        assertThat(session.isVideoEnabled(1L)).isFalse();
+
+        session.pause(1_000L);
+        assertThat(session.isAudioEnabled(1L)).isTrue();
+        assertThat(session.isVideoEnabled(1L)).isTrue();
+
+        session.resume(5_000L);
+        assertThat(session.isAudioEnabled(1L)).isFalse();
+        assertThat(session.isVideoEnabled(1L)).isFalse();
+    }
+
+    @Test
+    void rejectsTeacherParticipantLeavingWhileTheyAreTheCurrentSpeaker() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .teacherUserId(1L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(1L)
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+            .build();
+        session.beginPreparing(1, List.of(1L), 5, 0L);
+
+        assertThatThrownBy(() -> session.leave(1L))
+            .isInstanceOfSatisfying(
+                BusinessException.class,
                 exception ->
-                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+                    assertThat(exception.errorCode())
+                        .isEqualTo(ErrorCode.DEBATE_CURRENT_SPEAKER_CANNOT_LEAVE));
+        assertThat(session.getMembers())
+            .extracting(DebateRoomSession.Member::getUserId)
+            .containsExactly(1L);
+    }
+
+    @Test
+    void allowsTeacherParticipantToLeaveWhenTheyAreNotTheCurrentSpeaker() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .teacherUserId(1L)
+                .participantCount(2)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .roleAssignments(
+                    new java.util.ArrayList<>(List.of(
+                        DebateRoomSession.RoleAssignment.builder()
+                            .stepOrder(2)
+                            .side(DebateRoomSession.SIDE_PRO)
+                            .userId(1L)
+                            .build())))
+                .members(List.of(
+                    DebateRoomSession.Member.builder()
+                        .userId(1L)
+                        .role(DebateRoomSession.ROLE_PARTICIPANT)
+                        .build()))
+                .build();
+        session.beginPreparing(1, List.of(2L), 5, 0L);
+
+        assertThat(session.leave(1L)).isTrue();
+        assertThat(session.getMembers()).isEmpty();
+        assertThat(session.getRoleAssignments().get(0).getUserId()).isNull();
     }
 
     @Test

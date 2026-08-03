@@ -12,7 +12,7 @@
 |---|---|---|
 | GET | `/api/debate-rooms/{id}/participants` | 현재 대기방·토론 상태 조회. broadcast하지 않음 |
 | POST | `/api/debate-rooms/{id}/enter` | 참여자로 입장 |
-| DELETE | `/api/debate-rooms/{id}/leave` | 대기 중인 참여자/관전자 또는 진행 중인 관전자 퇴장 |
+| DELETE | `/api/debate-rooms/{id}/leave` | 대기 중인 참여자/관전자, 진행 중인 관전자 또는 현재 발언 대상이 아닌 교사 참여자 퇴장 |
 | POST | `/api/debate-rooms/{id}/spectate` | 관전자로 입장 |
 | PATCH | `/api/debate-rooms/{id}/spectate/toggle` | 참여자와 관전자 전환 |
 | POST | `/api/debate-rooms/{id}/role` | 발언 슬롯 선택. body `{ "stepOrder": number, "side": "pro" \| "con" }` |
@@ -110,20 +110,23 @@ WAITING
 
 방 이름은 `malhaebom-debate-{debateRoomId}`, 참여자 identity는 `user-{userId}` 형식이다.
 
-- 실제 토론방 join token은 참가자·관전자 모두 `canPublish=false`, `canSubscribe=true`로 발급한다.
-- 참가자는 LiveKit 연결 후 `/livekit/activate`를 호출한다. 서버가 현재 Redis 역할과 토론 상태를 다시 확인한 뒤 현재 연결에만 `canPublish=true`를 부여한다.
-- 관전자는 `/livekit/activate`를 호출하지 않으며 계속 subscribe만 가능하다. 참가자 시절 발급받은 토큰을 다시 사용해도 토큰 자체에는 publish 권한이 없다.
+- 실제 토론방 join token은 일반 참가자·관전자에게 `canPublish=false`, `canSubscribe=true`로 발급한다. 담당 교사 관전자는 일시정지 중에만 `canPublish=true`로 발급되고, 교사 참여자는 일반 참가자 토큰을 사용한다.
+- 일반 참가자와 교사 참여자는 LiveKit 연결 후 `/livekit/activate`를 호출한다. 서버가 현재 Redis 역할과 토론 상태를 다시 확인한 뒤 현재 연결에만 `canPublish=true`를 부여한다.
+- 일반 관전자는 `/livekit/activate`를 호출하지 않으며 계속 subscribe만 가능하다. 담당 교사 관전자는 일시정지 중에만 publish 권한을 받고, 일시정지가 해제되면 권한과 기존 track registry가 회수된다. 권한 회수 후에는 이미 unpublish될 수 있는 stale SID에 별도 mute 요청을 보내지 않는다.
 - 단계 전환 때 publish 권한을 회수하거나 참가자를 재연결하지 않는다.
 - 서버가 LiveKit Room Service의 audio/video track mute·unmute만 변경한다.
 - video track은 참여자 화면이 항상 보이도록 토론 내내(`WAITING`·`PREPARING`·`IN_PROGRESS`) unmute를 유지하고, `FINISHED`에서만 mute한다.
 - audio track은 발언자 정책을 따른다.
   - `WAITING`에서는 대기실 미디어 확인을 위해 참여자 전원 unmute한다.
   - `PREPARING`에서는 모든 참여자를 mute한다.
-  - `IN_PROGRESS`에서는 현재 `currentSpeakerIds`의 참여자만 unmute하고, 나머지 참여자는 mute한다.
+- `IN_PROGRESS`에서는 현재 `currentSpeakerIds`의 참여자만 unmute하고, 나머지 참여자는 mute한다.
+- 담당 교사 관전자의 audio/video는 일시정지 중에만 unmute한다. 교사 참여자는 일반 참여자와 동일하게 처리되므로 자신의 userId가 `currentSpeakerIds`에 포함되면 일시정지하지 않은 상태에서도 audio가 unmute된다.
+- 교사가 다른 참여자의 마이크를 제어하는 API는 일시정지 중에만 허용된다.
 - 프론트는 local audio/video track을 먼저 muted 상태로 publish한다. 서버 reconcile이 성공하면 video는 즉시 원격 unmute되고, audio는 `WAITING` 또는 현재 발언자 정책에 해당할 때만 원격 unmute된다.
 - 필요한 트랙 제어에 실패하면 최대 3회 재시도한다. 실제 track 제어 실패는 `CONTROL_FAILED`를 보내고 이전 Redis 상태를 유지한다.
+- 담당 교사 관전자가 resume으로 publish 권한을 잃으면 성공한 권한 회수 직후 해당 교사의 track registry를 삭제한다. 다음 pause에서 새로 publish된 track만 다시 registry에 기록한다.
 - 토론 시작 전 미접속 참가자는 시작 실패로 처리한다. 진행 중 브라우저 종료 등으로 LiveKit 방에서 이탈한 참가자는 3회 확인 후 제어 대상에서 제외하고 단계 전환을 계속한다.
-- 프론트는 최초 연결과 LiveKit 재연결 때 `/livekit/activate`로 publish 권한을 다시 받은 뒤 muted audio/video track을 준비하고 `/livekit/reconcile`을 호출한다. 서버는 해당 참가자의 새 track SID를 확인하고 현재 Redis 상태의 mute 정책을 즉시 다시 적용하며, 실패하면 연결을 종료해 비발언자 track이 그대로 송출되지 않게 한다.
+- 프론트는 일반 참가자·교사 참여자의 최초 연결과 LiveKit 재연결 때 `/livekit/activate`로 publish 권한을 다시 받은 뒤 muted audio/video track을 준비하고 `/livekit/reconcile`을 호출한다. 담당 교사 관전자는 일시정지 상태 변화에 맞춰 토큰을 다시 받고 audio/video track을 준비하거나 정리한다.
 - 대기실에서 참가자가 관전자로 전환되면 Backend가 현재 LiveKit 연결의 publish 권한을 회수한 뒤 Redis 역할 변경을 저장한다. Frontend는 바뀐 관전자 토큰으로 다시 연결한다.
 
 따라서 프론트는 단계마다 카메라를 끊었다가 다시 publish하지 않는다. LiveKit의 track muted/unmuted 이벤트를 받아 미디어 UI만 갱신한다.
@@ -146,10 +149,10 @@ WAITING
 1. STOMP 연결 후 상태 topic을 구독한다.
 2. `GET /participants`로 초기 snapshot을 조회한다.
 3. LiveKit 토큰을 발급받고 방에 연결한다. 토론 시작 전에 연결해 두는 것을 권장한다.
-4. 참가자는 `POST /livekit/activate` 성공과 LiveKit permission 반영을 확인한 뒤 local audio/video track을 muted 상태로 publish하고 `POST /livekit/reconcile`을 호출한다. 관전자는 이 과정을 건너뛴다.
+4. 일반 참가자·교사 참여자는 `POST /livekit/activate` 성공과 LiveKit permission 반영을 확인한 뒤 local audio/video track을 muted 상태로 publish하고 `POST /livekit/reconcile`을 호출한다. 일반 관전자는 이 과정을 건너뛰고, 담당 교사 관전자는 일시정지 중에만 local track을 publish한다.
 5. 수신 이벤트의 `stateVersion`을 비교해 최신 snapshot만 반영한다.
 6. STOMP가 재연결되면 `GET /participants`를 다시 호출한다.
 7. LiveKit이 재연결되면 참가자는 `/livekit/activate` → 누락 track publish → `/livekit/reconcile` 순서를 다시 수행한다.
-8. 대기방을 나가거나 진행 중 관전자가 화면을 떠날 때 `DELETE /leave`를 호출한다. 진행 중인 참여자는 녹음·전사 보존을 위해 세션에서 제거하지 않는다.
+8. 대기방을 나가거나 진행 중 관전자·교사가 화면을 떠날 때 `DELETE /leave`를 호출한다. 일반 참여자는 녹음·전사 보존을 위해 진행 중 세션에서 제거하지 않으며, 현재 발언 대상인 교사 참여자는 발언을 마친 뒤 퇴장할 수 있다.
 
 Backend 재시작 중 토론 상태 복구는 현재 범위에 포함하지 않는다.

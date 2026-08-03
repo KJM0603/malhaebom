@@ -35,8 +35,10 @@ public class LiveKitRoomAccessService {
       throw new BusinessException(ErrorCode.FORBIDDEN);
     }
     ParticipantType participantType = resolveParticipantType(session, userId);
+    boolean canPublish = participantType == ParticipantType.TEACHER
+        && session.isTeacherSpectatorMediaEnabled(userId);
     String token = tokenService.createJoinToken(
-        debateRoomId, userId, participantType, participantType == ParticipantType.TEACHER);
+        debateRoomId, userId, participantType, canPublish);
 
     return new LiveKitTokenResponse(
         properties.serverUrl(),
@@ -47,17 +49,19 @@ public class LiveKitRoomAccessService {
   }
 
   private ParticipantType resolveParticipantType(DebateRoomSession session, Long userId) {
-    if (userId.equals(session.getTeacherUserId())) {
-      return ParticipantType.TEACHER;
-    }
-
     Optional<DebateRoomSession.Member> member = session.getMembers().stream()
         .filter(candidate -> userId.equals(candidate.getUserId()))
         .findFirst();
     if (member.isPresent()) {
-      return DebateRoomSession.ROLE_PARTICIPANT.equals(member.get().getRole())
+        return DebateRoomSession.ROLE_PARTICIPANT.equals(member.get().getRole())
           ? ParticipantType.PARTICIPANT
-          : ParticipantType.SPECTATOR;
+          : userId.equals(session.getTeacherUserId())
+              ? ParticipantType.TEACHER
+              : ParticipantType.SPECTATOR;
+    }
+
+    if (userId.equals(session.getTeacherUserId())) {
+      return ParticipantType.TEACHER;
     }
 
     return ParticipantType.SPECTATOR;

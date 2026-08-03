@@ -18,11 +18,17 @@ export function DebateRoomRuntimeProvider() {
   const isParticipant =
     stateRuntime.state?.participants.some((participant) => participant.userId === currentUserId) ??
     false;
-  const isTeacherPublisher =
-    user.role === 'teacher' && stateRuntime.state?.teacherUserId === currentUserId;
+  const isTeacherSpectator =
+    user.role === 'teacher' &&
+    stateRuntime.state?.teacherUserId === currentUserId &&
+    !isParticipant;
+  const canTeacherSpectatorPublish =
+    isTeacherSpectator &&
+    stateRuntime.state?.paused === true &&
+    (stateRuntime.state.status === 'PREPARING' || stateRuntime.state.status === 'IN_PROGRESS');
   const liveKit = useDebateRoomLiveKit(debateRoomId, {
     enabled: !!stateRuntime.state && stateRuntime.state.status !== 'FINISHED',
-    canPublish: isParticipant || isTeacherPublisher,
+    canPublish: isParticipant || canTeacherSpectatorPublish,
     requiresActivation: isParticipant,
   });
   const value = useMemo<DebateRoomRuntimeValue>(
