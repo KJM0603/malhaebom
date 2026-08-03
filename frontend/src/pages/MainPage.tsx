@@ -170,6 +170,15 @@ const RoomCard = styled(Card)`
   flex-direction: column;
 `;
 
+const ViewResultButton = styled(Button)`
+  background: #a9997f;
+  box-shadow: 0 3px 0 #8a7c66;
+
+  &:hover:not(:disabled) {
+    background: #b6a88f;
+  }
+`;
+
 const DeleteRoomBadge = styled.button`
   position: absolute;
   top: -9px;
@@ -940,6 +949,14 @@ function GroupSwitcher({
   );
 }
 
+const lastGroupIdStorageKey = (userId: string) => `mainpage:lastGroupId:${userId}`;
+
+function readStoredGroupId(userId: string): number | undefined {
+  const raw = window.localStorage.getItem(lastGroupIdStorageKey(userId));
+  const parsed = raw ? Number(raw) : NaN;
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
 export function MainPage() {
   const navigate = useNavigate();
   const { user } = useCurrentUser();
@@ -969,15 +986,25 @@ export function MainPage() {
         icon: ['📊', '📖', '🗞️'][index % 3],
       }));
       setGroups(nextGroups);
-      setSelectedGroupId((current) =>
-        current && nextGroups.some((group) => group.id === current) ? current : nextGroups[0]?.id,
-      );
+      setSelectedGroupId((current) => {
+        if (current && nextGroups.some((group) => group.id === current)) return current;
+        const storedGroupId = readStoredGroupId(user.id);
+        if (storedGroupId && nextGroups.some((group) => group.id === storedGroupId)) {
+          return storedGroupId;
+        }
+        return nextGroups[0]?.id;
+      });
     } catch (error) {
       setGroupsError(error instanceof Error ? error.message : '그룹을 불러오지 못했어요.');
     } finally {
       setIsGroupsLoading(false);
     }
-  }, [isTeacher]);
+  }, [isTeacher, user.id]);
+
+  useEffect(() => {
+    if (!selectedGroupId) return;
+    window.localStorage.setItem(lastGroupIdStorageKey(user.id), String(selectedGroupId));
+  }, [selectedGroupId, user.id]);
 
   useEffect(() => {
     void loadGroups();
@@ -1011,7 +1038,12 @@ export function MainPage() {
             title: room.roomName,
             topic: room.debateTopic,
             formatName: DEBATE_FORMAT_NAMES[room.debateType] ?? room.debateType,
-            status: room.endedAt ? ('completed' as const) : ('waiting' as const),
+            status:
+              room.status === 'FINISHED'
+                ? ('completed' as const)
+                : room.inProgress
+                  ? ('inProgress' as const)
+                  : ('waiting' as const),
             hostUserName: room.hostUserName,
             participantCount: room.participantCount,
             spectatorCount: room.spectatorCount,
@@ -1214,6 +1246,13 @@ export function MainPage() {
           {filteredRooms.map((room) => {
             const canEnter = room.status === 'waiting';
             const isCompleted = room.status === 'completed';
+            const roomNavigationState = { roomName: room.title, debateTopic: room.topic };
+            const rememberRoomMeta = () => {
+              window.sessionStorage.setItem(
+                `room:${room.id}:meta`,
+                JSON.stringify(roomNavigationState),
+              );
+            };
             const roomActionPath = canEnter
               ? `/rooms/${room.id}/device-check`
               : isCompleted
@@ -1253,13 +1292,40 @@ export function MainPage() {
                   <Button
                     variant="secondary"
                     fullWidth
-                    onClick={() => navigate(`/rooms/${room.id}/device-check`)}
+                    onClick={() => {
+                      rememberRoomMeta();
+                      navigate(`/rooms/${room.id}/device-check`, {
+                        state: roomNavigationState,
+                      });
+                    }}
                   >
                     입장하기
                   </Button>
+                ) : isCompleted ? (
+                  <ViewResultButton
+                    variant="primary"
+                    fullWidth
+                    onClick={() => {
+                      rememberRoomMeta();
+                      navigate(roomActionPath, {
+                        state: roomNavigationState,
+                      });
+                    }}
+                  >
+                    결과 보기
+                  </ViewResultButton>
                 ) : (
-                  <Button variant="primary" fullWidth onClick={() => navigate(roomActionPath)}>
-                    {isCompleted ? '결과 보기' : '관전하기'}
+                  <Button
+                    variant="primary"
+                    fullWidth
+                    onClick={() => {
+                      rememberRoomMeta();
+                      navigate(roomActionPath, {
+                        state: roomNavigationState,
+                      });
+                    }}
+                  >
+                    관전하기
                   </Button>
                 )}
               </RoomCard>

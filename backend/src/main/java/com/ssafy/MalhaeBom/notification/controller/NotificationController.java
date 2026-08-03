@@ -44,6 +44,12 @@ public class NotificationController {
     return ResponseEntity.ok(notificationService.markRead(notificationId));
   }
 
+  @PatchMapping("/read-all")
+  public ResponseEntity<Void> markAllRead() {
+    notificationService.markAllRead();
+    return ResponseEntity.noContent().build();
+  }
+
   @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter stream() {
     return notificationStreamService.subscribe(notificationService.currentTeacherId());

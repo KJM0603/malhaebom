@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import {
   leaveWaitingRoom,
+  releaseWaitingRoomRole,
   resetWaitingRoomRoles,
   selectWaitingRoomRole,
   setWaitingRoomReady,
@@ -115,26 +116,40 @@ const Chip = styled.span<{ $tone?: 'green' | 'orange' }>`
     `}
 `;
 
-const LeaveRoomChip = styled.button`
+const LeaveRoomButton = styled.button`
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 34px;
   border: none;
   border-radius: ${({ theme }) => theme.radii.md};
-  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
-  font-family: inherit;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.lg};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
   color: ${({ theme }) => theme.colors.white};
-  background: ${({ theme }) => theme.colors.primary};
+  background: ${({ theme }) => theme.colors.borderStrong};
+  box-shadow: 0 3px 0 ${({ theme }) => theme.colors.textMuted};
   cursor: pointer;
+  transition:
+    background ${({ theme }) => theme.transitions.fast},
+    box-shadow ${({ theme }) => theme.transitions.fast},
+    transform ${({ theme }) => theme.transitions.fast},
+    opacity ${({ theme }) => theme.transitions.fast};
 
   &:hover:not(:disabled) {
-    background: ${({ theme }) => theme.colors.primaryHover};
+    background: ${({ theme }) => theme.colors.textMuted};
+  }
+
+  &:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: none;
   }
 
   &:disabled {
     cursor: not-allowed;
     opacity: ${({ theme }) => theme.opacity.disabled};
+    box-shadow: none;
   }
 `;
 
@@ -275,7 +290,7 @@ const PersonName = styled.span`
   white-space: nowrap;
 `;
 
-const MyTag = styled.span`
+const HostTag = styled.span`
   flex: none;
   border-radius: ${({ theme }) => theme.radii.sm};
   padding: 3px 7px;
@@ -481,8 +496,7 @@ const RoleButton = styled.button<{
     $highlighted &&
     css`
       border-color: ${theme.colors.danger};
-      background: ${theme.colors.dangerLight};
-      box-shadow: 0 0 0 3px ${theme.colors.danger};
+      box-shadow: 0 0 0 1px ${theme.colors.danger};
     `}
 `;
 
@@ -537,7 +551,16 @@ const RoleAvatar = styled.img`
   background: ${({ theme }) => theme.colors.surfaceMuted};
 `;
 
+const AssigneeLine = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.xs};
+  min-width: 0;
+`;
+
 const AssigneeName = styled.div`
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   color: ${({ theme }) => theme.colors.text};
   font-size: ${({ theme }) => theme.fontSizes.sm};
@@ -623,6 +646,7 @@ const ChatBubble = styled.div<{ $mine: boolean; $masked: boolean }>`
   border: 1px solid
     ${({ $masked, theme }) => ($masked ? theme.colors.accent : theme.colors.borderMuted)};
   background: ${({ $mine, theme }) => ($mine ? theme.colors.secondaryLight : theme.colors.backwhite)};
+  text-align: left;
 `;
 
 const ChatWho = styled.div`
@@ -632,6 +656,7 @@ const ChatWho = styled.div`
   margin-bottom: ${({ theme }) => theme.spacing['2xs']};
   color: ${({ theme }) => theme.colors.textSubtle};
   font-size: 11px;
+  text-align: left;
 `;
 
 const ChatText = styled.div`
@@ -656,7 +681,7 @@ const ChatForm = styled.form`
 const ChatInput = styled.input`
   flex: 1;
   min-width: 0;
-  border: 2px solid ${({ theme }) => theme.colors.border};
+  border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.md};
   padding: 0 ${({ theme }) => theme.spacing.md};
   background: ${({ theme }) => theme.colors.backwhite};
@@ -671,6 +696,7 @@ const ChatInput = styled.input`
 
   &:focus {
     border-color: ${({ theme }) => theme.colors.primary};
+    box-shadow: none;
   }
 `;
 
@@ -708,7 +734,7 @@ const FooterInner = styled.div`
   }
 `;
 
-const DeviceStatusGroup = styled.div`
+const FooterLeftActions = styled.div`
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -767,13 +793,28 @@ function sideEmoji(side: TeamSide) {
 
 export function DiscussionLobbyPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { roomId = '' } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
-  const deviceCheckComplete =
-    window.sessionStorage.getItem(`room:${roomId}:device-check`) === 'complete';
-  const currentUserId = user.id;
+  const routeState = location.state as {
+    roomName?: string | null;
+    debateTopic?: string | null;
+  } | null;
+  const storedRoomMeta = useMemo(() => {
+    const raw = window.sessionStorage.getItem(`room:${roomId}:meta`);
+    if (!raw) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(raw) as { roomName?: string | null; debateTopic?: string | null };
+    } catch {
+      return null;
+    }
+  }, [roomId]);
   const {
     debateRoomId,
+    currentUserId,
     state: waitingState,
     error: stateError,
     connected: stateConnected,
@@ -840,8 +881,17 @@ export function DiscussionLobbyPage() {
   );
   const isSpectating = lobbyMode === 'spectator';
   const isHost = currentUserId === waitingState?.hostUserId;
+  const hostUserId = waitingState?.hostUserId;
   const participants = apiParticipants;
   const spectators = apiSpectators;
+  const currentUserIdCandidates = useMemo(
+    () =>
+      new Set(
+        [currentUserId, user.id, user.id.replace(/^u/, '')].map((id) => id.trim()).filter(Boolean),
+      ),
+    [currentUserId, user.id],
+  );
+  const currentUserName = user.name.trim();
 
   const selectedSlots = useMemo(
     () =>
@@ -853,21 +903,26 @@ export function DiscussionLobbyPage() {
     [currentUserId, releasedRoleIds, roleSlots, selectedRoleIds],
   );
   const selectedSide = selectedSlots[0]?.side;
-  const selectedTeamLabel = selectedSide ? sideLabel(selectedSide) : undefined;
-  const selectedSummary =
-    selectedSlots.length > 0
-      ? `${selectedTeamLabel} ${selectedSlots.map((slot) => slot.title).join(', ')} 선택됨`
-      : '아직 선택한 역할이 없어요. 한 팀의 역할을 골라 주세요.';
   const assignedCount = roleSlots.filter(
     (slot) =>
       selectedRoleIds.includes(slot.id) ||
       (!!slot.assignedUserId && !releasedRoleIds.includes(slot.id)),
   ).length;
+  const unassignedRoleIds = roleSlots
+    .filter(
+      (slot) =>
+        !selectedRoleIds.includes(slot.id) &&
+        (!slot.assignedUserId || releasedRoleIds.includes(slot.id)),
+    )
+    .map((slot) => slot.id);
+  const allRolesAssigned = roleSlots.length > 0 && unassignedRoleIds.length === 0;
   const footerSummary = isSpectating
     ? '관전 중입니다. 관전을 취소하면 토론 역할을 다시 선택할 수 있어요.'
     : isHost
-      ? `${selectedSummary} 방장은 모두 준비되면 토론을 시작할 수 있어요.`
-      : selectedSummary;
+      ? '방장은 모두 준비되면 토론을 시작할 수 있어요.'
+      : selectedSlots.length > 0
+        ? '준비가 끝나면 준비 완료를 눌러 주세요.'
+        : '한 팀의 역할을 골라 주세요.';
   const participantSeatFull =
     lobbyMode === 'spectator' && participants.length >= (waitingState?.participantCount ?? 0);
   const spectatorButtonDisabled =
@@ -891,12 +946,21 @@ export function DiscussionLobbyPage() {
     lobbyLiveKit.localTracks.some((track) => track.kind === 'video');
   const startBlockedReason = !isHost
     ? '방장만 토론을 시작할 수 있어요.'
-    : !waitingState?.canStart
-      ? '모든 참여자가 역할을 선택하고 모든 발언 역할을 배정해야 해요.'
-      : undefined;
+    : !allRolesAssigned
+      ? '모든 발언 역할을 배정해야 해요.'
+      : !waitingState?.canStart
+        ? '모든 참여자가 역할을 선택하고 모든 발언 역할을 배정해야 해요.'
+        : undefined;
   const startButtonDisabled = isWaitingActionPending;
   const chatInputDisabled = waitingState?.status !== 'WAITING' || !stateConnected;
   const chatPlaceholder = stateConnected ? '메시지를 입력해 주세요' : '채팅 연결 중이에요';
+  const roomTitle =
+    waitingState?.debateTopic?.trim() ||
+    routeState?.debateTopic?.trim() ||
+    storedRoomMeta?.debateTopic?.trim() ||
+    waitingState?.roomName?.trim() ||
+    routeState?.roomName?.trim() ||
+    storedRoomMeta?.roomName?.trim();
   const waitingStatusMessage =
     waitingError || lobbyLiveKit.error || '토론방 상태를 불러오는 중입니다.';
 
@@ -998,14 +1062,21 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    if (selectedByMe) return;
-
     setIsWaitingActionPending(true);
     setWaitingError('');
     try {
-      applyState(await selectWaitingRoomRole(debateRoomId, slot.order, slot.side));
+      const nextState = selectedByMe
+        ? await releaseWaitingRoomRole(debateRoomId, slot.order, slot.side)
+        : await selectWaitingRoomRole(debateRoomId, slot.order, slot.side);
+      applyState(nextState);
     } catch (error) {
-      setWaitingError(error instanceof Error ? error.message : '역할을 선택하지 못했어요.');
+      setWaitingError(
+        error instanceof Error
+          ? error.message
+          : selectedByMe
+            ? '역할을 해제하지 못했어요.'
+            : '역할을 선택하지 못했어요.',
+      );
     } finally {
       setIsWaitingActionPending(false);
     }
@@ -1097,14 +1168,11 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    if (!waitingState?.canStart) {
-      const unassignedRoleIds = roleSlots
-        .filter((slot) => !slot.assignedUserId)
-        .map((slot) => slot.id);
+    if (!allRolesAssigned || !waitingState?.canStart) {
       setHighlightedRoleIds(unassignedRoleIds);
-      setWaitingError(
+      alert(
         unassignedRoleIds.length > 0
-          ? '미배정된 역할을 먼저 배정해 주세요.'
+          ? '모든 발언 역할을 먼저 배정해 주세요.'
           : '모든 참여자가 역할을 하나 이상 선택해야 해요.',
       );
       return;
@@ -1167,13 +1235,10 @@ export function DiscussionLobbyPage() {
       <RoomHeader>
         <RoomHeaderInner>
           <RoomTitleGroup>
-            <RoomTitle>토론방 #{roomId}</RoomTitle>
+            <RoomTitle>{roomTitle || `토론방 #${roomId}`}</RoomTitle>
             <RoomMeta>역할을 선택하고 준비 상태를 확인해 주세요.</RoomMeta>
           </RoomTitleGroup>
           <HeaderChips>
-            <LeaveRoomChip disabled={isWaitingActionPending} onClick={() => void leaveRoom()}>
-              토론방 나가기
-            </LeaveRoomChip>
             <StatusBadge status="waiting" tone="solid" />
             <Chip $tone={stateConnected ? 'green' : 'orange'}>
               {stateConnected ? '실시간 연결' : '연결 중'}
@@ -1184,10 +1249,9 @@ export function DiscussionLobbyPage() {
                   ? '미디어 관전 연결'
                   : '미디어 연결 중'
                 : participantMediaReady
-                  ? '카메라·마이크 연결'
-                  : '미디어 연결 중'}
+                  ? '마이크 카메라 연결 확인'
+                  : '마이크 카메라 연결 확인 중'}
             </Chip>
-            {isHost && <Chip $tone="orange">방장</Chip>}
             <Chip $tone="orange">
               {assignedCount}/{waitingState?.slots.length ?? 0} 역할 선택
             </Chip>
@@ -1229,6 +1293,7 @@ export function DiscussionLobbyPage() {
                     const tagTone = getParticipantTagTone(participant, participantRoles);
                     const roleTitle = participantRoles.map((role) => role.title).join(', ');
                     const isCurrent = participant.id === currentUserId;
+                    const isParticipantHost = participant.id === hostUserId;
 
                     return (
                       <PersonRow
@@ -1238,7 +1303,7 @@ export function DiscussionLobbyPage() {
                       >
                         <PersonAvatar src={getAvatarSrc(participant.avatarId)} alt="" />
                         <PersonName>{participant.name}</PersonName>
-                        {isCurrent && <MyTag>나</MyTag>}
+                        {isParticipantHost && <HostTag>방장</HostTag>}
                         <ReadyMark $tone={tagTone}>{tag}</ReadyMark>
                       </PersonRow>
                     );
@@ -1271,12 +1336,13 @@ export function DiscussionLobbyPage() {
                 ) : (
                   spectators.map((spectator) => {
                     const isCurrent = spectator.id === currentUserId;
+                    const isSpectatorHost = spectator.id === hostUserId;
 
                     return (
                       <PersonRow key={spectator.id} $current={isCurrent}>
                         <PersonAvatar src={getAvatarSrc(spectator.avatarId)} alt="" />
                         <PersonName>{spectator.name}</PersonName>
-                        {isCurrent && <MyTag>나</MyTag>}
+                        {isSpectatorHost && <HostTag>방장</HostTag>}
                         <ReadyMark $tone="neutral">관전</ReadyMark>
                       </PersonRow>
                     );
@@ -1333,8 +1399,8 @@ export function DiscussionLobbyPage() {
                     const assignee = assignedUserId
                       ? participantById.get(assignedUserId)
                       : undefined;
-                    const assigneeLabel =
-                      assignedUserId === currentUserId ? '나' : (assignee?.name ?? '');
+                    const assigneeLabel = assignee?.name ?? '';
+                    const isAssigneeHost = assignedUserId === hostUserId;
                     const occupiedByOther =
                       !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
                     const disabled =
@@ -1362,7 +1428,12 @@ export function DiscussionLobbyPage() {
                           {assignee && <RoleAvatar src={getAvatarSrc(assignee.avatarId)} alt="" />}
                         </RoleAvatarSlot>
                         <RoleContent>
-                          {assignee && <AssigneeName>{assigneeLabel}</AssigneeName>}
+                          {assignee && (
+                            <AssigneeLine>
+                              <AssigneeName>{assigneeLabel}</AssigneeName>
+                              {isAssigneeHost && <HostTag>방장</HostTag>}
+                            </AssigneeLine>
+                          )}
                           <RoleName>{slot.title}</RoleName>
                           {slot.description && (
                             <RoleDescription>{slot.description}</RoleDescription>
@@ -1392,19 +1463,21 @@ export function DiscussionLobbyPage() {
               <CountText>{chatMessages.length}개</CountText>
             </PanelTitleRow>
             <ChatList ref={chatListRef} aria-live="polite">
-              {chatMessages.map((message) => (
-                <ChatBubble
-                  key={message.id}
-                  $mine={message.senderId === currentUserId}
-                  $masked={false}
-                >
-                  <ChatWho>
-                    <span>{message.senderId === currentUserId ? '나' : message.senderName}</span>
-                    <ChatMeta>{formatChatTime(message.sentAt)}</ChatMeta>
-                  </ChatWho>
-                  <ChatText>{message.content}</ChatText>
-                </ChatBubble>
-              ))}
+              {chatMessages.map((message) => {
+                const isMine =
+                  currentUserIdCandidates.has(message.senderId.trim()) ||
+                  (currentUserName.length > 0 && message.senderName.trim() === currentUserName);
+
+                return (
+                  <ChatBubble key={message.id} $mine={isMine} $masked={false}>
+                    <ChatWho>
+                      <span>{message.senderName}</span>
+                      <ChatMeta>{formatChatTime(message.sentAt)}</ChatMeta>
+                    </ChatWho>
+                    <ChatText>{message.content}</ChatText>
+                  </ChatBubble>
+                );
+              })}
             </ChatList>
             <ChatForm onSubmit={handleChatSubmit}>
               <ChatInput
@@ -1435,11 +1508,11 @@ export function DiscussionLobbyPage() {
 
       <FooterBar>
         <FooterInner>
-          <DeviceStatusGroup>
-            <Chip $tone={deviceCheckComplete ? 'green' : 'orange'}>
-              {deviceCheckComplete ? '장치 확인 완료' : '장치 확인 전'}
-            </Chip>
-          </DeviceStatusGroup>
+          <FooterLeftActions>
+            <LeaveRoomButton disabled={isWaitingActionPending} onClick={() => void leaveRoom()}>
+              토론방 나가기
+            </LeaveRoomButton>
+          </FooterLeftActions>
           <FooterStatus>
             {footerSummary}
             {!isSpectating &&

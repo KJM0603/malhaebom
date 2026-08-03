@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import styled, { css, keyframes } from 'styled-components';
+import styled, { css } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
+import { Card } from '../components/Card';
 import { findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
@@ -303,33 +304,92 @@ const EmptyState = styled.div`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-const spin = keyframes`
-  to {
-    transform: rotate(360deg);
-  }
+const LoadingPage = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  background: ${({ theme }) => theme.colors.background};
 `;
 
-const LoadingState = styled.div`
+const LoadingWrap = styled(Card)`
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing.md};
-  padding: ${({ theme }) => theme.spacing['4xl']} ${({ theme }) => theme.spacing.xl};
+  gap: ${({ theme }) => theme.spacing.xl};
+  width: 100%;
+  max-width: 560px;
+  padding: ${({ theme }) => theme.spacing['4xl']} ${({ theme }) => theme.spacing['3xl']};
+  text-align: center;
 `;
 
-const Spinner = styled.div`
-  width: 32px;
-  height: 32px;
-  border-radius: ${({ theme }) => theme.radii.full};
-  border: 3px solid ${({ theme }) => theme.colors.surfaceMuted};
-  border-top-color: ${({ theme }) => theme.colors.primary};
-  animation: ${spin} 0.7s linear infinite;
+const LoadingTitle = styled.h2`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.text};
+  font-size: 24px;
 `;
 
-const LoadingText = styled.div`
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+const LoadingSubtitle = styled.p`
+  margin: 0;
   color: ${({ theme }) => theme.colors.textMuted};
+  font-size: 18px;
+  line-height: ${({ theme }) => theme.lineHeights.base};
 `;
+
+const ProgressTrack = styled.div`
+  width: 100%;
+  height: 10px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.colors.surfaceMuted};
+  overflow: hidden;
+`;
+
+const ProgressFill = styled.div<{ $percent: number }>`
+  width: ${({ $percent }) => $percent}%;
+  height: 100%;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.colors.primary};
+  transition: width 0.4s ease;
+`;
+
+const ProgressLabel = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: 16px;
+  color: ${({ theme }) => theme.colors.primary};
+`;
+
+function TeamResultLoadingScreen() {
+  const [percent, setPercent] = useState(0);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      // 실제 진행률을 알 수 없어서 92%까지는 점점 느려지며 채우고, 응답이 오면 화면이 바로 결과로 전환된다.
+      setPercent((current) => {
+        if (current >= 92) return current;
+        const step = Math.max(0.5, (92 - current) / 18);
+        return Math.min(92, current + step);
+      });
+    }, 200);
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <LoadingPage>
+      <LoadingWrap size="lg">
+        <LoadingTitle>AI가 토론 결과를 분석하고 있어요</LoadingTitle>
+        <LoadingSubtitle>
+          발언 내용을 살펴보고 팀 평가를 정리하는 중이에요.
+          <br />
+          잠시만 기다려 주세요.
+        </LoadingSubtitle>
+        <ProgressTrack>
+          <ProgressFill $percent={percent} />
+        </ProgressTrack>
+        <ProgressLabel>{Math.round(percent)}%</ProgressLabel>
+      </LoadingWrap>
+    </LoadingPage>
+  );
+}
 
 type LoadStatus = 'loading' | 'notFound' | 'ready';
 
@@ -356,9 +416,14 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
   useEffect(() => {
     // TODO: 백엔드 연동 시 이 부분을 GET 요청(예: /api/debate-rooms/{roomId}/team-report)으로 교체
     setStatus('loading');
-    const result = roomId ? TEAM_RESULT_DATA[roomId] : undefined;
-    setData(result);
-    setStatus(result ? 'ready' : 'notFound');
+    // 목업 조회는 동기라 즉시 끝나버려서, 로딩 화면이 최소한은 보이도록 지연을 둔다.
+    // 실제 API로 교체되면 네트워크 지연이 이 역할을 대신하므로 지워도 된다.
+    const timer = setTimeout(() => {
+      const result = roomId ? TEAM_RESULT_DATA[roomId] : undefined;
+      setData(result);
+      setStatus(result ? 'ready' : 'notFound');
+    }, 1200);
+    return () => clearTimeout(timer);
   }, [roomId]);
 
   const toggleCriterion = (key: string) => {
@@ -383,10 +448,7 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
           avatarAlt={studentAvatar.label}
         />
         <Content>
-          <LoadingState>
-            <Spinner role="status" aria-label="불러오는 중" />
-            <LoadingText>팀 평가 결과를 불러오고 있어요…</LoadingText>
-          </LoadingState>
+          <TeamResultLoadingScreen />
         </Content>
       </>
     );

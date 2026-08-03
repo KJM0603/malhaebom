@@ -1169,7 +1169,11 @@ export function DiscussionLivePage() {
 
   useEffect(() => {
     if (liveRoomState?.status !== 'FINISHED') return;
-    navigate(isParticipant && user.role === 'student' ? `/rooms/${roomId}/result` : '/');
+    if (user.role === 'teacher') {
+      navigate(`/teacher/rooms/${roomId}/result?spectator=1`);
+      return;
+    }
+    navigate(`/rooms/${roomId}/result${isParticipant ? '' : '?spectator=1'}`);
   }, [isParticipant, liveRoomState?.status, navigate, roomId, user.role]);
 
   const passTurn = async () => {

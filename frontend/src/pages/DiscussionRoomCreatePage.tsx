@@ -1363,7 +1363,19 @@ export function DiscussionRoomCreatePage() {
               variant="primary"
               fullWidth
               onClick={() => {
-                if (createdRoomId) navigate(`/rooms/${createdRoomId}/lobby`);
+                if (createdRoomId) {
+                  const roomNavigationState = {
+                    roomName: createdPayload.title,
+                    debateTopic: createdPayload.topic,
+                  };
+                  window.sessionStorage.setItem(
+                    `room:${createdRoomId}:meta`,
+                    JSON.stringify(roomNavigationState),
+                  );
+                  navigate(`/rooms/${createdRoomId}/lobby`, {
+                    state: roomNavigationState,
+                  });
+                }
               }}
             >
               대기방으로 이동하기

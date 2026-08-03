@@ -28,6 +28,8 @@ export type WaitingRoomStatus = 'WAITING' | 'PREPARING' | 'IN_PROGRESS' | 'FINIS
 
 export interface WaitingRoomState {
   debateRoomId: number;
+  roomName?: string | null;
+  debateTopic?: string | null;
   status: WaitingRoomStatus;
   paused: boolean;
   stateVersion: number;
@@ -74,6 +76,18 @@ export function selectWaitingRoomRole(
   side: 'pro' | 'con',
 ): Promise<WaitingRoomState> {
   return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/role'), {
+    method: 'POST',
+    auth: true,
+    body: { stepOrder, side },
+  });
+}
+
+export function releaseWaitingRoomRole(
+  debateRoomId: number,
+  stepOrder: number,
+  side: 'pro' | 'con',
+): Promise<WaitingRoomState> {
+  return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/role/release'), {
     method: 'POST',
     auth: true,
     body: { stepOrder, side },

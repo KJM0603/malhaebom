@@ -93,6 +93,14 @@ public class WaitingRoomService {
             session -> session.selectSlot(user.getId(), stepOrder, side));
     }
 
+    public WaitingRoomStateRes releaseRole(Long debateRoomId, int stepOrder, String side) {
+        User user = getCurrentUser();
+        return update(
+            debateRoomId,
+            user,
+            session -> session.releaseSlot(user.getId(), stepOrder, side));
+    }
+
     public WaitingRoomStateRes resetSelection(Long debateRoomId) {
         User user = getCurrentUser();
         return update(debateRoomId, user, session -> session.resetSelection(user.getId()));
