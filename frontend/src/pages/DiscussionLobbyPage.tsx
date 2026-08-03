@@ -925,15 +925,19 @@ export function DiscussionLobbyPage() {
         : '한 팀의 역할을 골라 주세요.';
   const participantSeatFull =
     lobbyMode === 'spectator' && participants.length >= (waitingState?.participantCount ?? 0);
+  const isTeacherViewer = user.role === 'teacher';
   const spectatorButtonDisabled =
+    (isTeacherViewer && isSpectating) ||
     (lobbyMode === 'participant' && selectedSlots.length > 0) ||
     (lobbyMode === 'spectator' && participantSeatFull);
   const spectatorButtonHint =
-    lobbyMode === 'participant' && selectedSlots.length > 0
-      ? '역할 선택을 해제하면 관전할 수 있어요.'
-      : lobbyMode === 'spectator' && participantSeatFull
-        ? '참여자 정원이 가득 차서 돌아갈 수 없어요.'
-        : undefined;
+    isTeacherViewer && isSpectating
+      ? '그룹 관리자는 관전만 할 수 있어요.'
+      : lobbyMode === 'participant' && selectedSlots.length > 0
+        ? '역할 선택을 해제하면 관전할 수 있어요.'
+        : lobbyMode === 'spectator' && participantSeatFull
+          ? '참여자 정원이 가득 차서 돌아갈 수 없어요.'
+          : undefined;
   const readyButtonDisabled = isSpectating || selectedSlots.length === 0;
   const readyButtonHint = isSpectating
     ? '관전자는 준비할 수 없어요.'
@@ -1109,7 +1113,7 @@ export function DiscussionLobbyPage() {
   };
 
   const toggleSpectatorMode = async () => {
-    if (participantSeatFull) {
+    if (participantSeatFull || (isTeacherViewer && isSpectating)) {
       return;
     }
 

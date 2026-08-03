@@ -33,6 +33,8 @@ interface ChatMessageResponse {
 interface UseDebateRoomStateOptions {
   ensureEntered?: boolean;
   currentUserId?: string;
+  /** true면 대기방 상태와 무관하게 항상 관전자로만 입장시킨다(예: 그룹 관리자). */
+  forceSpectator?: boolean;
 }
 
 function toChatMessage(raw: ChatMessageResponse): DebateRoomChatMessage {
@@ -47,7 +49,11 @@ function toChatMessage(raw: ChatMessageResponse): DebateRoomChatMessage {
 
 export function useDebateRoomState(
   debateRoomId: number,
-  { ensureEntered = false, currentUserId = '' }: UseDebateRoomStateOptions = {},
+  {
+    ensureEntered = false,
+    currentUserId = '',
+    forceSpectator = false,
+  }: UseDebateRoomStateOptions = {},
 ) {
   const [state, setState] = useState<WaitingRoomState | null>(null);
   const [error, setError] = useState('');
@@ -57,12 +63,14 @@ export function useDebateRoomState(
   const clientRef = useRef<Client | null>(null);
   const stateVersionRef = useRef(-1);
   const ensureEnteredRef = useRef(ensureEntered);
+  const forceSpectatorRef = useRef(forceSpectator);
   const pendingLeaveRef = useRef<{
     debateRoomId: number;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
   const explicitLeaveRef = useRef(false);
   ensureEnteredRef.current = ensureEntered;
+  forceSpectatorRef.current = forceSpectator;
 
   const applyState = useCallback((nextState: WaitingRoomState) => {
     if (nextState.stateVersion <= stateVersionRef.current) {
@@ -164,7 +172,9 @@ export function useDebateRoomState(
           !nextState.spectators.some((item) => item.userId === currentUserId)
         ) {
           if (nextState.status === 'WAITING') {
-            nextState = await enterWaitingRoom(debateRoomId);
+            nextState = forceSpectatorRef.current
+              ? await spectateWaitingRoom(debateRoomId)
+              : await enterWaitingRoom(debateRoomId);
           } else if (nextState.status === 'PREPARING' || nextState.status === 'IN_PROGRESS') {
             nextState = await spectateWaitingRoom(debateRoomId);
           }
