@@ -4,6 +4,7 @@ import styled, { css } from 'styled-components';
 import {
   enterWaitingRoom,
   fetchWaitingRoomState,
+  leaveWaitingRoom,
   resetWaitingRoomRoles,
   selectWaitingRoomRole,
   setWaitingRoomReady,
@@ -1304,6 +1305,20 @@ export function DiscussionLobbyPage() {
     }
   };
 
+  const leaveRoom = async () => {
+    if (isWaitingActionPending) return;
+
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      await leaveWaitingRoom(debateRoomId);
+      navigate('/');
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '토론방을 나가지 못했어요.');
+      setIsWaitingActionPending(false);
+    }
+  };
+
   const handleStartCountdown = async () => {
     if (startButtonDisabled) {
       return;
@@ -1372,6 +1387,15 @@ export function DiscussionLobbyPage() {
             <RoomMeta>역할을 선택하고 준비 상태를 확인해 주세요.</RoomMeta>
           </RoomTitleGroup>
           <HeaderChips>
+            {!countdownActive && (
+              <Button
+                variant="outline"
+                disabled={isWaitingActionPending}
+                onClick={() => void leaveRoom()}
+              >
+                토론방 나가기
+              </Button>
+            )}
             <StatusBadge status={countdownActive ? 'inProgress' : 'waiting'} tone="solid" />
             {isHost && <Chip $tone="orange">방장</Chip>}
             <Chip $tone="orange">

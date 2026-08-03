@@ -30,6 +30,13 @@ public class WaitingRoomService {
         return persist(session);
     }
 
+    public WaitingRoomStateRes leave(Long debateRoomId) {
+        User user = getCurrentUser();
+        DebateRoomSession session = findSession(debateRoomId);
+        session.leave(user.getId());
+        return persist(session);
+    }
+
     public WaitingRoomStateRes toggleSpectator(Long debateRoomId) {
         User user = getCurrentUser();
         DebateRoomSession session = findSession(debateRoomId);

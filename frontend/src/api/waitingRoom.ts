@@ -46,6 +46,13 @@ export function enterWaitingRoom(debateRoomId: number): Promise<WaitingRoomState
   });
 }
 
+export function leaveWaitingRoom(debateRoomId: number): Promise<WaitingRoomState> {
+  return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/leave'), {
+    method: 'POST',
+    auth: true,
+  });
+}
+
 export function selectWaitingRoomRole(
   debateRoomId: number,
   stepOrder: number,

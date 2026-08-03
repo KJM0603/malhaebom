@@ -174,6 +174,13 @@ public class DebateRoomSession {
         return roleAssignments.stream().anyMatch(slot -> userId.equals(slot.getUserId()));
     }
 
+    /** 대기방 나가기. 맡은 발언 순서를 반납하고 구성원 목록에서 제거한다. */
+    public void leave(Long userId) {
+        requireMember(userId);
+        releaseSlots(userId);
+        members.removeIf(m -> userId.equals(m.getUserId()));
+    }
+
     private void releaseSlots(Long userId) {
         roleAssignments.stream()
             .filter(slot -> userId.equals(slot.getUserId()))
