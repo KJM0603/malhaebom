@@ -112,9 +112,21 @@ const PageTitle = styled.h2`
 `;
 
 const SearchRow = styled.div`
+  position: relative;
   flex: 1;
   min-width: 180px;
   max-width: 320px;
+`;
+
+const SearchNoResultText = styled.span`
+  position: absolute;
+  left: calc(100% + ${({ theme }) => theme.spacing.sm});
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
 `;
 
 const FilterTabs = styled.div`
@@ -206,6 +218,8 @@ const RoomTopic = styled.p`
 const RoomTags = styled.div`
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: ${({ theme }) => theme.spacing['2xs']};
   margin-bottom: ${({ theme }) => theme.spacing.md};
 `;
@@ -216,6 +230,12 @@ const RoomTag = styled.span`
   background: ${({ theme }) => theme.colors.accentLight};
   font-size: ${({ theme }) => theme.fontSizes.xs};
   color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const RoomCountTags = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing['2xs']};
 `;
 
 const CreateRoomCard = styled.button`
@@ -992,6 +1012,9 @@ export function MainPage() {
             topic: room.debateTopic,
             formatName: DEBATE_FORMAT_NAMES[room.debateType] ?? room.debateType,
             status: room.endedAt ? ('completed' as const) : ('waiting' as const),
+            hostUserName: room.hostUserName,
+            participantCount: room.participantCount,
+            spectatorCount: room.spectatorCount,
           }));
         setRoomsByGroup((current) => ({ ...current, [selectedGroupId]: nextRooms }));
       } catch (error) {
@@ -1151,6 +1174,9 @@ export function MainPage() {
               onChange={(event) => setSearchQuery(event.target.value)}
               aria-label="토론방 검색"
             />
+            {rooms.length > 0 && filteredRooms.length === 0 && (
+              <SearchNoResultText>검색·필터 조건에 맞는 토론방이 없어요.</SearchNoResultText>
+            )}
           </SearchRow>
           <FilterTabs>
             {STATUS_FILTERS.map((filter) => (
@@ -1166,9 +1192,6 @@ export function MainPage() {
           </FilterTabs>
         </TitleRow>
 
-        {rooms.length > 0 && filteredRooms.length === 0 && (
-          <NoResultText>검색·필터 조건에 맞는 토론방이 없어요.</NoResultText>
-        )}
         {roomsError && <NoResultText>{roomsError}</NoResultText>}
 
         <RoomGrid>
@@ -1214,10 +1237,17 @@ export function MainPage() {
                 <RoomCardHeader>
                   <StatusBadge status={room.status} tone="solid" />
                 </RoomCardHeader>
-                <RoomTitle>{room.title}</RoomTitle>
+                <RoomTitle>
+                  {room.title}
+                  {room.hostUserName && ` (${room.hostUserName})`}
+                </RoomTitle>
                 <RoomTopic>{room.topic}</RoomTopic>
                 <RoomTags>
                   <RoomTag>{room.formatName}</RoomTag>
+                  <RoomCountTags>
+                    <RoomTag>참여자 {room.participantCount}</RoomTag>
+                    <RoomTag>관전자 {room.spectatorCount}</RoomTag>
+                  </RoomCountTags>
                 </RoomTags>
                 {canEnter ? (
                   <Button
@@ -1228,11 +1258,7 @@ export function MainPage() {
                     입장하기
                   </Button>
                 ) : (
-                  <Button
-                    variant="primary"
-                    fullWidth
-                    onClick={() => navigate(roomActionPath)}
-                  >
+                  <Button variant="primary" fullWidth onClick={() => navigate(roomActionPath)}>
                     {isCompleted ? '결과 보기' : '관전하기'}
                   </Button>
                 )}

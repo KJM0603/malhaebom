@@ -1,9 +1,7 @@
 package com.ssafy.MalhaeBom.debate.dto.response;
 
-import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
-import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -32,12 +30,7 @@ public class DebateRoomListRes {
     @Schema(description = "다음 페이지 존재 여부")
     private boolean hasNext;
 
-    public static DebateRoomListRes of(Page<DebateRoom> page) {
-
-        List<DebateRoomDetailRes> details =
-            page.getContent().stream()
-                .map(DebateRoomDetailRes::from)
-                .collect(Collectors.toList());
+    public static DebateRoomListRes of(Page<?> page, List<DebateRoomDetailRes> details) {
 
         return DebateRoomListRes.builder()
             .debateRooms(details)

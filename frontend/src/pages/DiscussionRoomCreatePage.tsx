@@ -632,11 +632,6 @@ const CompleteCard = styled(Card)`
   text-align: center;
 `;
 
-const CompleteIcon = styled.div`
-  margin-bottom: ${({ theme }) => theme.spacing.sm};
-  font-size: 52px;
-`;
-
 const CompleteTitle = styled.h1`
   margin-bottom: ${({ theme }) => theme.spacing.xs};
   font-size: ${({ theme }) => theme.fontSizes['2xl']};
@@ -644,26 +639,25 @@ const CompleteTitle = styled.h1`
 
 const CompleteSummary = styled.div`
   margin-top: ${({ theme }) => theme.spacing.lg};
+  margin-bottom: ${({ theme }) => theme.spacing.lg};
   border-radius: ${({ theme }) => theme.radii.md};
   background: #fcf6ea;
   padding: ${({ theme }) => theme.spacing.lg};
   color: ${({ theme }) => theme.colors.text};
   text-align: left;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
   line-height: ${({ theme }) => theme.lineHeights.loose};
 `;
 
-const PayloadPreview = styled.pre`
-  max-height: 180px;
-  overflow: auto;
-  margin-top: ${({ theme }) => theme.spacing.md};
-  border-radius: ${({ theme }) => theme.radii.sm};
-  background: ${({ theme }) => theme.colors.surface};
-  padding: ${({ theme }) => theme.spacing.md};
-  color: ${({ theme }) => theme.colors.textMuted};
-  text-align: left;
-  font-size: ${({ theme }) => theme.fontSizes.xs};
-  line-height: ${({ theme }) => theme.lineHeights.base};
+const SummaryTitleRow = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+`;
+
+const SummaryTopicRow = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.lg};
+`;
+
+const SummaryMetaRow = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.md};
 `;
 
 const toCustomSteps = (format: DebateFormat): CustomDebateStep[] =>
@@ -1354,22 +1348,17 @@ export function DiscussionRoomCreatePage() {
       {view === 'complete' && createdPayload && (
         <NarrowMain>
           <CompleteCard size="lg">
-            <CompleteIcon>🎉</CompleteIcon>
             <CompleteTitle>토론방이 만들어졌어요!</CompleteTitle>
-            <MutedText>
-              그룹 친구들이 <strong>코드 없이 바로 입장</strong>할 수 있어요
-            </MutedText>
             <CompleteSummary>
-              <div>
-                📌 <strong>{createdPayload.title}</strong>
-              </div>
-              <div>💬 {createdPayload.topic}</div>
-              <div>
-                📐 {createdPayload.formatName} · 총 {formatSeconds(createdPayload.totalSeconds)} ·{' '}
+              <SummaryTitleRow>
+                <strong>{createdPayload.title}</strong>
+              </SummaryTitleRow>
+              <SummaryTopicRow>{createdPayload.topic}</SummaryTopicRow>
+              <SummaryMetaRow>
+                {createdPayload.formatName} · 총 {formatSeconds(createdPayload.totalSeconds)} ·{' '}
                 {createdPayload.participantCount}명 · {createdPayload.steps.length}단계
-              </div>
+              </SummaryMetaRow>
             </CompleteSummary>
-            <PayloadPreview>{JSON.stringify(createdPayload, null, 2)}</PayloadPreview>
             <Button
               variant="primary"
               fullWidth
