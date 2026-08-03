@@ -170,6 +170,15 @@ const RoomCard = styled(Card)`
   flex-direction: column;
 `;
 
+const ViewResultButton = styled(Button)`
+  background: #a9997f;
+  box-shadow: 0 3px 0 #8a7c66;
+
+  &:hover:not(:disabled) {
+    background: #b6a88f;
+  }
+`;
+
 const DeleteRoomBadge = styled.button`
   position: absolute;
   top: -9px;
@@ -1274,6 +1283,19 @@ export function MainPage() {
                   >
                     입장하기
                   </Button>
+                ) : isCompleted ? (
+                  <ViewResultButton
+                    variant="primary"
+                    fullWidth
+                    onClick={() => {
+                      rememberRoomMeta();
+                      navigate(roomActionPath, {
+                        state: roomNavigationState,
+                      });
+                    }}
+                  >
+                    결과 보기
+                  </ViewResultButton>
                 ) : (
                   <Button
                     variant="primary"
@@ -1285,7 +1307,7 @@ export function MainPage() {
                       });
                     }}
                   >
-                    {isCompleted ? '결과 보기' : '관전하기'}
+                    관전하기
                   </Button>
                 )}
               </RoomCard>
