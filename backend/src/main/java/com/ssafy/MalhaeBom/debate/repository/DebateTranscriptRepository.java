@@ -16,6 +16,12 @@ public interface DebateTranscriptRepository extends JpaRepository<DebateTranscri
 
   List<DebateTranscript> findAllByDebateRoomRoleIdIn(java.util.Collection<Long> debateRoomRoleIds);
 
+  @Query("select transcript from DebateTranscript transcript "
+      + "join fetch transcript.debateRoomRole roomRole "
+      + "where roomRole.debateRoomId = :debateRoomId")
+  List<DebateTranscript> findAllByDebateRoomId(
+      @Param("debateRoomId") Long debateRoomId);
+
   @Query(
       "select transcript from DebateTranscript transcript "
           + "join transcript.debateRoomRole roomRole "

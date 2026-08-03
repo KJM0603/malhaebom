@@ -21,14 +21,26 @@ public class WaitingRoomStateRes {
     @Schema(description = "토론방 식별 번호")
     private Long debateRoomId;
 
+    @Schema(description = "토론방 이름")
+    private String roomName;
+
+    @Schema(description = "토론 주제")
+    private String debateTopic;
+
     @Schema(description = "상태 (WAITING/IN_PROGRESS)")
     private String status;
+
+    @Schema(description = "Whether the current debate stage is paused")
+    private boolean paused;
 
     @Schema(description = "토론방 상태 버전")
     private long stateVersion;
 
     @Schema(description = "방장 유저 식별 번호. JavaScript 정밀도 손실 방지를 위해 문자열로 전달")
     private String hostUserId;
+
+    @Schema(description = "그룹 담당 교사 유저 식별 번호. JavaScript 정밀도 손실 방지를 위해 문자열로 전달")
+    private String teacherUserId;
 
     @Schema(description = "총 인원")
     private int participantCount;
@@ -95,6 +107,8 @@ public class WaitingRoomStateRes {
                             .userName(m.getUserName())
                             .team(m.getTeam())
                             .ready(m.isReady())
+                            .audioEnabled(session.isAudioEnabled(m.getUserId()))
+                            .videoEnabled(session.isVideoEnabled(m.getUserId()))
                             .slotOrders(slotsByUser.getOrDefault(m.getUserId(), List.of()))
                             .build())
                 .collect(Collectors.toList());
@@ -122,9 +136,13 @@ public class WaitingRoomStateRes {
 
         return WaitingRoomStateRes.builder()
             .debateRoomId(session.getDebateRoomId())
+            .roomName(session.getRoomName())
+            .debateTopic(session.getDebateTopic())
             .status(session.getStatus())
+            .paused(session.isPaused())
             .stateVersion(session.getStateVersion())
             .hostUserId(toUserId(session.getHostUserId()))
+            .teacherUserId(toUserId(session.getTeacherUserId()))
             .participantCount(session.getParticipantCount())
             .canStart(session.canStart())
             .currentStageOrder(session.getCurrentStageOrder())
@@ -161,6 +179,8 @@ public class WaitingRoomStateRes {
         private String userName;
         private String team;
         private boolean ready;
+        private boolean audioEnabled;
+        private boolean videoEnabled;
         private List<Integer> slotOrders;
     }
 

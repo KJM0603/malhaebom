@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.schemas.recorder import (
     ActivateRequest,
     CancelRequest,
+    ControlRequest,
     RecorderResponse,
     RecorderStatus,
     TransitionRequest,
@@ -80,6 +81,73 @@ def test_open_writer_is_idempotent(tmp_path: Path):
         second = manager.open_writer("same")
         assert first is second
         await manager.close()
+    asyncio.run(run())
+
+
+def test_global_pause_drops_audio_until_resume(tmp_path: Path):
+    async def run():
+        manager = RecorderManager(Settings(recorder_temp_dir=str(tmp_path)))
+        turn = recorder_turn(
+            transcriptId="t",
+            recordingId="r",
+            userId="u",
+            participantIdentity="u",
+            stageOrder=1,
+        )
+        manager.sessions["s"] = RecorderSession(
+            session_id="s",
+            expected={"u"},
+            status=RecorderStatus.RECORDING,
+            state_version=1,
+            active={"u": turn},
+            manifest={"r": turn},
+        )
+        manager.open_writer("r")
+
+        await manager.pause(
+            ControlRequest(
+                eventId="pause",
+                sessionId="s",
+                debateRoomId="d",
+                stateVersion=2,
+                effectiveAt=datetime.now(timezone.utc),
+            )
+        )
+        await manager._on_audio("s", "u", AudioChunk(time.time(), b"\x01\x00"))
+        assert manager._writers["r"].queue.qsize() == 0
+
+        transition = await manager.transition(
+            TransitionRequest(
+                eventId="transition-while-paused",
+                sessionId="s",
+                stateVersion=3,
+                effectiveAt=datetime.now(timezone.utc),
+                activeTurns=[turn],
+            )
+        )
+        assert transition.status == RecorderStatus.PAUSED
+        assert manager.sessions["s"].paused is True
+        assert manager.sessions["s"].active["u"] == turn
+
+        await manager.resume(
+            ControlRequest(
+                eventId="resume",
+                sessionId="s",
+                debateRoomId="d",
+                stateVersion=4,
+                effectiveAt=datetime.now(timezone.utc),
+            )
+        )
+        await manager._on_audio("s", "u", AudioChunk(time.time() - 1, b"\x02\x00"))
+        assert manager._writers["r"].queue.qsize() == 1
+        assert manager.sessions["s"].active["u"].recording_id == "r"
+
+        await manager.cancel(
+            "s",
+            CancelRequest(eventId="cancel", debateRoomId="d", reason="test"),
+        )
+        await manager.close()
+
     asyncio.run(run())
 
 

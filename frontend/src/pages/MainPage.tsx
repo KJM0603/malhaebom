@@ -1214,6 +1214,13 @@ export function MainPage() {
           {filteredRooms.map((room) => {
             const canEnter = room.status === 'waiting';
             const isCompleted = room.status === 'completed';
+            const roomNavigationState = { roomName: room.title, debateTopic: room.topic };
+            const rememberRoomMeta = () => {
+              window.sessionStorage.setItem(
+                `room:${room.id}:meta`,
+                JSON.stringify(roomNavigationState),
+              );
+            };
             const roomActionPath = canEnter
               ? `/rooms/${room.id}/device-check`
               : isCompleted
@@ -1253,12 +1260,26 @@ export function MainPage() {
                   <Button
                     variant="secondary"
                     fullWidth
-                    onClick={() => navigate(`/rooms/${room.id}/device-check`)}
+                    onClick={() => {
+                      rememberRoomMeta();
+                      navigate(`/rooms/${room.id}/device-check`, {
+                        state: roomNavigationState,
+                      });
+                    }}
                   >
                     입장하기
                   </Button>
                 ) : (
-                  <Button variant="primary" fullWidth onClick={() => navigate(roomActionPath)}>
+                  <Button
+                    variant="primary"
+                    fullWidth
+                    onClick={() => {
+                      rememberRoomMeta();
+                      navigate(roomActionPath, {
+                        state: roomNavigationState,
+                      });
+                    }}
+                  >
                     {isCompleted ? '결과 보기' : '관전하기'}
                   </Button>
                 )}

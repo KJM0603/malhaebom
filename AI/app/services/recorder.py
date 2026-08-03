@@ -19,6 +19,7 @@ from app.core.config import Settings
 from app.schemas.recorder import (
     ActivateRequest,
     CancelRequest,
+    ControlRequest,
     PrepareRequest,
     RecorderResponse,
     RecorderStatus,
@@ -238,6 +239,8 @@ class RecorderSession:
     # short reconnect).  Keep the turn and its writer alive so subsequent
     # audio for the same identity continues the same recording.
     paused_identities: set[str] = field(default_factory=set)
+    paused: bool = False
+    paused_at: float | None = None
     manifest: dict[str, TurnManifest] = field(default_factory=dict)
     room: Any = None
 
@@ -337,6 +340,10 @@ class RecorderManager:
     async def _on_audio(self, session_id: str, identity: str, chunk: AudioChunk) -> None:
         session = self.sessions.get(session_id)
         if not session or identity not in session.expected:
+            return
+        if session.paused and (
+            session.paused_at is None or chunk.timestamp >= session.paused_at
+        ):
             return
         # The first frame after a track is subscribed again resumes the
         # existing turn.  This marker is informational; it must not block
@@ -557,6 +564,7 @@ class RecorderManager:
             if session.status not in {
                 RecorderStatus.ARMED,
                 RecorderStatus.RECORDING,
+                RecorderStatus.PAUSED,
             }:
                 raise ValueError("RECORDER_SESSION_NOT_ARMED")
             if request.finished and request.active_turns:
@@ -737,8 +745,72 @@ class RecorderManager:
                     request.session_id, session.state_version
                 )
             else:
-                session.status = RecorderStatus.RECORDING if session.active else RecorderStatus.ARMED
+                session.status = (
+                    RecorderStatus.PAUSED
+                    if session.paused
+                    else RecorderStatus.RECORDING if session.active else RecorderStatus.ARMED
+                )
             response = RecorderResponse(event_id=request.event_id, status=session.status, state_version=session.state_version)
+            self._responses[request.event_id] = response
+            return response
+
+    async def pause(self, request: ControlRequest) -> RecorderResponse:
+        return await self._set_paused(request, True)
+
+    async def resume(self, request: ControlRequest) -> RecorderResponse:
+        return await self._set_paused(request, False)
+
+    async def _set_paused(self, request: ControlRequest, paused: bool) -> RecorderResponse:
+        async with self._lock(request.session_id):
+            self._require_event_owner(request.event_id, request.session_id)
+            fingerprint = self._fingerprint(request)
+            prior = self._events.get(request.event_id)
+            if prior is not None and prior != fingerprint:
+                raise ValueError("EVENT_PAYLOAD_CONFLICT")
+            if request.event_id in self._responses:
+                return self._responses[request.event_id]
+
+            session = self.sessions.get(request.session_id)
+            if session is None:
+                raise ValueError("RECORDER_SESSION_NOT_FOUND")
+            if session.status in {RecorderStatus.DEGRADED, RecorderStatus.STOPPED}:
+                raise ValueError("RECORDER_SESSION_NOT_ACTIVE")
+            if session.debate_id is not None and session.debate_id != request.debate_room_id:
+                raise ValueError("RECORDER_DEBATE_ROOM_MISMATCH")
+            if session.state_version is not None and request.state_version < session.state_version:
+                response = RecorderResponse(
+                    event_id=request.event_id,
+                    status=session.status,
+                    state_version=session.state_version,
+                )
+                self._responses[request.event_id] = response
+                self._events[request.event_id] = fingerprint
+                self._event_sessions[request.event_id] = request.session_id
+                return response
+
+            if paused:
+                if session.status != RecorderStatus.PAUSED:
+                    if session.status not in {RecorderStatus.ARMED, RecorderStatus.RECORDING}:
+                        raise ValueError("RECORDER_SESSION_NOT_ACTIVE")
+                    session.status = RecorderStatus.PAUSED
+                session.paused = True
+                session.paused_at = request.effective_at.timestamp()
+            else:
+                if session.paused:
+                    session.paused = False
+                    session.status = (
+                        RecorderStatus.RECORDING if session.active else RecorderStatus.ARMED
+                    )
+                    session.paused_at = None
+
+            session.state_version = max(session.state_version or 0, request.state_version)
+            self._events[request.event_id] = fingerprint
+            self._event_sessions[request.event_id] = request.session_id
+            response = RecorderResponse(
+                event_id=request.event_id,
+                status=session.status,
+                state_version=session.state_version,
+            )
             self._responses[request.event_id] = response
             return response
 

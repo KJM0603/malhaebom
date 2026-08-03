@@ -35,7 +35,8 @@ public class LiveKitRoomAccessService {
       throw new BusinessException(ErrorCode.FORBIDDEN);
     }
     ParticipantType participantType = resolveParticipantType(session, userId);
-    String token = tokenService.createJoinToken(debateRoomId, userId, participantType, false);
+    String token = tokenService.createJoinToken(
+        debateRoomId, userId, participantType, participantType == ParticipantType.TEACHER);
 
     return new LiveKitTokenResponse(
         properties.serverUrl(),
@@ -46,6 +47,10 @@ public class LiveKitRoomAccessService {
   }
 
   private ParticipantType resolveParticipantType(DebateRoomSession session, Long userId) {
+    if (userId.equals(session.getTeacherUserId())) {
+      return ParticipantType.TEACHER;
+    }
+
     Optional<DebateRoomSession.Member> member = session.getMembers().stream()
         .filter(candidate -> userId.equals(candidate.getUserId()))
         .findFirst();

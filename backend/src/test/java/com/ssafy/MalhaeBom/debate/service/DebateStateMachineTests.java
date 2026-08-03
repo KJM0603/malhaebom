@@ -69,6 +69,31 @@ class DebateStateMachineTests {
     }
 
     @Test
+    void doesNotAdvanceAPausedSession() {
+        DebateRoomSession session = session();
+        session.beginPreparing(1, stateMachine.speakerIds(session, 1), 0, 0L);
+        stateMachine.advance(session, Instant.ofEpochMilli(0L));
+        session.pause(1_000L);
+
+        DebateStateMachine.Transition transition =
+            stateMachine.advance(session, Instant.ofEpochMilli(30_000L));
+
+        assertThat(transition.changed()).isFalse();
+        assertThat(session.isPaused()).isTrue();
+    }
+
+    @Test
+    void doesNotAllowManualAdvanceWhilePaused() {
+        DebateRoomSession session = session();
+        session.beginPreparing(1, stateMachine.speakerIds(session, 1), 0, 0L);
+        stateMachine.advance(session, Instant.ofEpochMilli(0L));
+        session.pause(1_000L);
+
+        assertThat(stateMachine.advanceManually(session, Instant.ofEpochMilli(2_000L)).changed())
+            .isFalse();
+    }
+
+    @Test
     void usesFinalPreparationBeforeTheLastStage() {
         DebateRoomSession session = sessionWithFinalPreparation(4L);
         session.beginPreparing(1, stateMachine.speakerIds(session, 1), 0, 0L);

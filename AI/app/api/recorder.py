@@ -4,6 +4,7 @@ from app.api.dependencies import require_recorder_token
 from app.schemas.recorder import (
     ActivateRequest,
     CancelRequest,
+    ControlRequest,
     PrepareRequest,
     RecorderResponse,
     TransitionRequest,
@@ -41,6 +42,26 @@ async def transition(session_id: str, payload: TransitionRequest, request: Reque
         raise HTTPException(status_code=409, detail="session_id mismatch")
     try:
         return await manager(request).transition(payload.model_copy(update={"session_id": session_id}))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/recording-sessions/{session_id}/pause", response_model=RecorderResponse)
+async def pause(session_id: str, payload: ControlRequest, request: Request) -> RecorderResponse:
+    if payload.session_id is not None and payload.session_id != session_id:
+        raise HTTPException(status_code=409, detail="session_id mismatch")
+    try:
+        return await manager(request).pause(payload.model_copy(update={"session_id": session_id}))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/recording-sessions/{session_id}/resume", response_model=RecorderResponse)
+async def resume(session_id: str, payload: ControlRequest, request: Request) -> RecorderResponse:
+    if payload.session_id is not None and payload.session_id != session_id:
+        raise HTTPException(status_code=409, detail="session_id mismatch")
+    try:
+        return await manager(request).resume(payload.model_copy(update={"session_id": session_id}))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

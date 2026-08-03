@@ -17,6 +17,7 @@ import com.ssafy.MalhaeBom.debate.dto.request.DebateStepReq;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
+import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
@@ -94,6 +95,8 @@ class DebateRoomServiceTests {
     when(currentUserIdProvider.currentUserId()).thenReturn(2L);
     when(userRepository.findById(2L)).thenReturn(Optional.of(student));
     when(groupRepository.existsById(30L)).thenReturn(true);
+    when(groupRepository.findById(30L))
+        .thenReturn(Optional.of(new LearningGroup("ABC123", "그룹", "", 1L)));
     when(groupRepository.existsByGroupIdAndOwnerUserId(30L, 2L)).thenReturn(false);
     when(groupMemberRepository.existsById(new GroupMemberId(2L, 30L))).thenReturn(true);
     DebateRoom savedRoom = mock(DebateRoom.class);

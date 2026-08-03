@@ -18,9 +18,12 @@ export function DebateRoomRuntimeProvider() {
   const isParticipant =
     stateRuntime.state?.participants.some((participant) => participant.userId === currentUserId) ??
     false;
+  const isTeacherPublisher =
+    user.role === 'teacher' && stateRuntime.state?.teacherUserId === currentUserId;
   const liveKit = useDebateRoomLiveKit(debateRoomId, {
     enabled: !!stateRuntime.state && stateRuntime.state.status !== 'FINISHED',
-    canPublish: isParticipant,
+    canPublish: isParticipant || isTeacherPublisher,
+    requiresActivation: isParticipant,
   });
   const value = useMemo<DebateRoomRuntimeValue>(
     () => ({

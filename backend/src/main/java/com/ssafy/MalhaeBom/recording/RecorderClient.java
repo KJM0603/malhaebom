@@ -42,6 +42,20 @@ public class RecorderClient {
         .body(request).retrieve().body(EventResponse.class);
   }
 
+  public EventResponse pause(String sessionId, ControlRequest request) {
+    return transitionClient.post()
+        .uri("/internal/ai/v1/recording-sessions/{sessionId}/pause", sessionId)
+        .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
+        .body(request).retrieve().body(EventResponse.class);
+  }
+
+  public EventResponse resume(String sessionId, ControlRequest request) {
+    return transitionClient.post()
+        .uri("/internal/ai/v1/recording-sessions/{sessionId}/resume", sessionId)
+        .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
+        .body(request).retrieve().body(EventResponse.class);
+  }
+
   public EventResponse cancel(String sessionId, CancelRequest request) {
     return client.post().uri("/internal/ai/v1/recording-sessions/{sessionId}/cancel", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
@@ -70,6 +84,8 @@ public class RecorderClient {
       List<Turn> turns) {}
   public record TransitionRequest(String eventId, Long debateRoomId, long stateVersion,
       Instant effectiveAt, List<Turn> activeTurns, boolean finished) {}
+  public record ControlRequest(String eventId, Long debateRoomId, long stateVersion,
+      Instant effectiveAt) {}
   public record CancelRequest(String eventId, Long debateRoomId, String reason) {}
   public record Turn(Long transcriptId, Long userId, String participantIdentity,
       int stageOrder, String recordingId, String team, String role) {}

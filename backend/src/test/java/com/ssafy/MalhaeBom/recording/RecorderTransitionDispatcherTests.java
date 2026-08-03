@@ -41,4 +41,18 @@ class RecorderTransitionDispatcherTests {
     verify(client, times(1)).cancelAfterTransitionFailure(any(), any());
     verify(client, never()).cancel(any(), any());
   }
+
+  @Test
+  void treatsPausedRecorderTransitionAsAppliedWithoutCancellingTheSession() {
+    RecorderTransitionDispatcher dispatcher =
+        new RecorderTransitionDispatcher(client, properties, repository);
+    when(client.transition(any(), any()))
+        .thenReturn(new RecorderClient.EventResponse("PAUSED", "transition", null));
+
+    assertThat(dispatcher.dispatch(10L, "session", 3L, Instant.now(), List.of()))
+        .isTrue();
+
+    verify(client, never()).cancelAfterTransitionFailure(any(), any());
+    verify(repository, never()).findAllByRecordingIdStartingWith(any());
+  }
 }

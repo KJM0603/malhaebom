@@ -72,12 +72,47 @@ public class RecorderTransitionDispatcher {
     }
   }
 
+  public boolean pause(Long roomId, String sessionId, long stateVersion, Instant effectiveAt) {
+    return dispatchControl(roomId, sessionId, stateVersion, effectiveAt, true);
+  }
+
+  public boolean resume(Long roomId, String sessionId, long stateVersion, Instant effectiveAt) {
+    return dispatchControl(roomId, sessionId, stateVersion, effectiveAt, false);
+  }
+
+  private boolean dispatchControl(Long roomId, String sessionId, long stateVersion,
+      Instant effectiveAt, boolean pause) {
+    if (sessionId == null || sessionId.isBlank()) {
+      return true;
+    }
+    Object roomLock = roomLocks.computeIfAbsent(roomId, ignored -> new Object());
+    synchronized (roomLock) {
+      RecorderClient.ControlRequest request = new RecorderClient.ControlRequest(
+          (pause ? "pause-" : "resume-") + sessionId + "-" + stateVersion,
+          roomId, stateVersion, effectiveAt);
+      int attempts = Math.max(1, properties.transitionMaxRetries() + 1);
+      for (int attempt = 0; attempt < attempts; attempt++) {
+        try {
+          RecorderClient.EventResponse response = pause
+              ? client.pause(sessionId, request)
+              : client.resume(sessionId, request);
+          if (isApplied(response)) {
+            return true;
+          }
+        } catch (RuntimeException ignored) {
+          // Retry the same event id so the worker can replay its prior response.
+        }
+      }
+      return false;
+    }
+  }
+
   private boolean isApplied(RecorderClient.EventResponse response) {
     if (response == null || response.status() == null) {
       return false;
     }
     return switch (response.status().toUpperCase(java.util.Locale.ROOT)) {
-      case "ACCEPTED", "APPLIED", "RECORDING", "ARMED", "STOPPED" -> true;
+      case "ACCEPTED", "APPLIED", "PAUSED", "RECORDING", "ARMED", "STOPPED" -> true;
       default -> false;
     };
   }
