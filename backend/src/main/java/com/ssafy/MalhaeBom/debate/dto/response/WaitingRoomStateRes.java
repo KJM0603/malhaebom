@@ -33,7 +33,7 @@ public class WaitingRoomStateRes {
     @Schema(description = "총 인원")
     private int participantCount;
 
-    @Schema(description = "방장 시작 가능 여부(모든 참여자 역할 선택 완료)")
+    @Schema(description = "방장 시작 가능 여부(모든 참여자 역할 선택 및 모든 발언 역할 배정 완료)")
     private boolean canStart;
 
     @Schema(description = "현재 발언 단계 순서")

@@ -64,7 +64,7 @@ public interface WaitingRoomApiSpec {
     ResponseEntity<WaitingRoomStateRes> ready(
         @PathVariable Long debateRoomId, @RequestBody @Valid ReadyReq request);
 
-    @Operation(summary = "토론 시작 API", description = "방장만 호출 가능하며, 모든 참여자가 역할을 선택했을 때 토론을 시작한다.")
+    @Operation(summary = "토론 시작 API", description = "방장만 호출 가능하며, 모든 참여자가 역할을 선택하고 모든 발언 역할이 배정되었을 때 토론을 시작한다.")
     @ApiResponse(useReturnTypeSchema = true)
     @PostMapping("/api/debate-rooms/{debateRoomId}/start")
     ResponseEntity<WaitingRoomStateRes> start(@PathVariable Long debateRoomId);

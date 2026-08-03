@@ -25,7 +25,7 @@ public enum ErrorCode {
   DEBATE_SLOT_ALREADY_TAKEN(HttpStatus.CONFLICT, "이미 다른 사용자가 선택한 슬롯입니다."),
   DEBATE_TEAM_CONFLICT(HttpStatus.BAD_REQUEST, "이미 다른 팀을 선택했습니다."),
   DEBATE_ROLE_REQUIRED(HttpStatus.BAD_REQUEST, "역할을 먼저 선택해야 합니다."),
-  DEBATE_START_NOT_READY(HttpStatus.BAD_REQUEST, "모든 참여자가 역할을 선택해야 시작할 수 있습니다."),
+  DEBATE_START_NOT_READY(HttpStatus.BAD_REQUEST, "모든 참여자가 역할을 선택하고 모든 발언 역할이 배정되어야 시작할 수 있습니다."),
   DEBATE_RECORDER_MANIFEST_INVALID(HttpStatus.CONFLICT, "STT 전사 manifest를 구성할 수 없습니다."),
   DEBATE_START_SNAPSHOT_CONFLICT(HttpStatus.CONFLICT, "기존 토론 시작 스냅샷이 현재 선택과 일치하지 않습니다."),
   DEBATE_ALREADY_STARTED(HttpStatus.CONFLICT, "이미 시작된 토론입니다."),

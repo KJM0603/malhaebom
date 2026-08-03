@@ -87,6 +87,30 @@ class DebateStartServiceTests {
   }
 
   @Test
+  void rejectsStartWhenAnyRoleAssignmentIsUnassignedBeforeSideEffects() {
+    PlatformTransactionManager transactionManager = successfulTransactionManager();
+    DebateStartService service = service(transactionManager);
+    DebateRoomSession session = stubReadyRoom();
+    session.getRoleAssignments().add(
+        DebateRoomSession.RoleAssignment.builder()
+            .stepOrder(1)
+            .side(DebateRoomSession.SIDE_CON)
+            .roleLabel("unassigned")
+            .build());
+
+    assertThatThrownBy(() -> service.start(10L))
+        .isInstanceOf(com.ssafy.MalhaeBom.common.exception.BusinessException.class)
+        .extracting(exception -> ((com.ssafy.MalhaeBom.common.exception.BusinessException) exception)
+            .errorCode())
+        .isEqualTo(com.ssafy.MalhaeBom.common.exception.ErrorCode.DEBATE_START_NOT_READY);
+
+    verify(recorderSessionService, never()).prepare(any(), any(), any());
+    verify(transactionManager, never()).getTransaction(any());
+    verify(sessionRepository, never()).save(any());
+    verify(statePublisher, never()).publish(any(), any());
+  }
+
+  @Test
   void restoresMediaAndLeavesRedisWaitingWhenRelationalCommitFails() {
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     TransactionStatus transactionStatus = mock(TransactionStatus.class);
@@ -301,13 +325,13 @@ class DebateStartServiceTests {
                         .seconds(60)
                         .build()))
             .roleAssignments(
-                List.of(
+                new ArrayList<>(List.of(
                     DebateRoomSession.RoleAssignment.builder()
                         .stepOrder(1)
                         .side("pro")
                         .roleLabel("찬성 입론")
                         .userId(1L)
-                        .build()))
+                        .build())))
             .members(
                 new ArrayList<>(List.of(
                     DebateRoomSession.Member.builder()

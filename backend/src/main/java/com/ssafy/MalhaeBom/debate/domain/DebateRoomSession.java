@@ -248,7 +248,7 @@ public class DebateRoomSession {
         member.setReady(ready);
     }
 
-    /** 방장만 시작 가능하며, 모든 참여자가 역할을 선택했어야 한다. */
+    /** 방장만 시작 가능하며, 모든 참여자가 역할을 선택하고 모든 발언 역할이 배정되어야 한다. */
     public void start(Long requesterUserId) {
         validateStart(requesterUserId);
         this.status = STATUS_IN_PROGRESS;
@@ -411,7 +411,7 @@ public class DebateRoomSession {
         return result;
     }
 
-    /** 참여자가 1명 이상 있고, 모든 참여자가 발언 순서를 하나 이상 맡은 경우 true. */
+    /** 참여자가 1명 이상이고, 방장이 방에 있으며, 모든 참여자와 발언 역할이 배정된 경우 true. */
     public boolean canStart() {
         if (!STATUS_WAITING.equals(status)) {
             return false;
@@ -420,6 +420,8 @@ public class DebateRoomSession {
             members.stream().filter(m -> ROLE_PARTICIPANT.equals(m.getRole())).toList();
         return !participants.isEmpty()
             && members.stream().anyMatch(member -> Objects.equals(hostUserId, member.getUserId()))
+            && !roleAssignments.isEmpty()
+            && roleAssignments.stream().allMatch(slot -> slot.getUserId() != null)
             && participants.stream().allMatch(m -> ownsSlot(m.getUserId()));
     }
 
