@@ -29,11 +29,6 @@ public interface WaitingRoomApiSpec {
     @PostMapping("/api/debate-rooms/{debateRoomId}/enter")
     ResponseEntity<WaitingRoomStateRes> enter(@PathVariable Long debateRoomId);
 
-    @Operation(summary = "토론방 나가기 API", description = "현재 유저를 대기방에서 내보낸다. 맡은 발언 순서는 반납된다.")
-    @ApiResponse(useReturnTypeSchema = true)
-    @PostMapping("/api/debate-rooms/{debateRoomId}/leave")
-    ResponseEntity<WaitingRoomStateRes> leave(@PathVariable Long debateRoomId);
-
     @Operation(
         summary = "역할 선택 API",
         description = "발언 순서를 선택한다(찬성/반대). 같은 팀 발언 순서는 여러 개 선택 가능하고, 다른 팀 발언 순서는 선택할 수 없다.")

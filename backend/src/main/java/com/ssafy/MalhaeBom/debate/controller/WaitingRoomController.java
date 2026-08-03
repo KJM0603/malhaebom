@@ -35,11 +35,6 @@ public class WaitingRoomController implements WaitingRoomApiSpec {
     }
 
     @Override
-    public ResponseEntity<WaitingRoomStateRes> leave(Long debateRoomId) {
-        return ResponseEntity.ok(broadcast(debateRoomId, waitingRoomService.leave(debateRoomId)));
-    }
-
-    @Override
     public ResponseEntity<WaitingRoomStateRes> becomeSpectator(Long debateRoomId) {
         return ResponseEntity.ok(
             broadcast(debateRoomId, waitingRoomService.becomeSpectator(debateRoomId)));
