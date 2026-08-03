@@ -10,9 +10,28 @@ export type AppHeaderProps = Omit<
 >;
 
 const NotificationHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.sm};
   padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
   border-bottom: 1px solid ${({ theme }) => theme.colors.borderMuted};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
+`;
+
+const MarkAllReadButton = styled.button`
+  border: none;
+  background: transparent;
+  color: ${({ theme }) => theme.colors.primary};
+  font-family: ${({ theme }) => theme.fonts.body};
+  font-weight: ${({ theme }) => theme.fontWeights.regular};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  cursor: pointer;
+
+  &:disabled {
+    color: ${({ theme }) => theme.colors.textSubtle};
+    cursor: not-allowed;
+  }
 `;
 
 const NotificationList = styled.div`
@@ -127,8 +146,15 @@ export function AppHeader(props: AppHeaderProps) {
   const navigate = useNavigate();
   const { logout } = useCurrentUser();
   const myPagePath = props.role === 'teacher' ? '/teacher/mypage' : '/mypage';
-  const { notifications, unreadCount, error, markRead, helpRequestToasts, dismissToast } =
-    useNotifications(props.role === 'teacher');
+  const {
+    notifications,
+    unreadCount,
+    error,
+    markRead,
+    markAllRead,
+    helpRequestToasts,
+    dismissToast,
+  } = useNotifications(props.role === 'teacher');
 
   const handleLogout = async () => {
     await logout();
@@ -136,7 +162,16 @@ export function AppHeader(props: AppHeaderProps) {
   };
   const defaultNotificationPanel = () => (
     <>
-      <NotificationHeader>알림</NotificationHeader>
+      <NotificationHeader>
+        알림
+        <MarkAllReadButton
+          type="button"
+          disabled={unreadCount === 0}
+          onClick={() => void markAllRead()}
+        >
+          모두 읽음
+        </MarkAllReadButton>
+      </NotificationHeader>
       {error ? (
         <NotificationEmpty>{error}</NotificationEmpty>
       ) : notifications.length === 0 ? (

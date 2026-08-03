@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   fetchNotifications,
   fetchUnreadNotificationCount,
+  markAllNotificationsRead,
   markNotificationRead,
   subscribeToNotifications,
   type HelpRequestNotificationEvent,
@@ -82,5 +83,19 @@ export function useNotifications(enabled: boolean) {
     [notifications],
   );
 
-  return { notifications, unreadCount, error, markRead, helpRequestToasts, dismissToast };
+  const markAllRead = useCallback(async () => {
+    await markAllNotificationsRead();
+    setNotifications((current) => current.map((item) => ({ ...item, read: true })));
+    setUnreadCount(0);
+  }, []);
+
+  return {
+    notifications,
+    unreadCount,
+    error,
+    markRead,
+    markAllRead,
+    helpRequestToasts,
+    dismissToast,
+  };
 }
