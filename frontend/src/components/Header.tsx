@@ -110,14 +110,19 @@ const NotificationButton = styled.button`
   border-radius: ${({ theme }) => theme.radii.full};
   border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
   background: ${({ theme }) => theme.colors.surface};
-  font-size: ${({ theme }) => theme.fontSizes.lg};
-  line-height: 1;
+  color: ${({ theme }) => theme.colors.textMuted};
   cursor: pointer;
   transition: background ${({ theme }) => theme.transitions.fast};
 
   &:hover {
     background: ${({ theme }) => theme.colors.accentLight};
   }
+`;
+
+const BellImg = styled.img`
+  width: 19px;
+  height: 19px;
+  object-fit: contain;
 `;
 
 const NotificationDropdown = styled.div`
@@ -300,7 +305,7 @@ export function Header({
               aria-label="호출 알림"
               aria-expanded={isBellOpen}
             >
-              🔔
+              <BellImg src="/bell.png" alt="" />
               {!!notificationCount && <Badge>{notificationCount}</Badge>}
             </NotificationButton>
             {isBellOpen && notificationPanel && (
