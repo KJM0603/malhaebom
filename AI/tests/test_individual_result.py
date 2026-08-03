@@ -125,6 +125,37 @@ def _batch() -> IndividualEvaluationBatchResult:
                         ),
                         _criterion("P4"),
                     ],
+                    "utterance_feedbacks": [
+                        {
+                            "transcript_id": 11,
+                            "feedbacks": [
+                                {
+                                    "criterion_code": "P2",
+                                    "quoted_text": (
+                                        "사회적 비용을 줄여야 합니다."
+                                    ),
+                                    "observation": "P2 발언 관찰",
+                                    "improvement": "P2 발언 개선",
+                                    "suggested_phrase": "P2 발언 제안",
+                                }
+                            ],
+                        },
+                        {
+                            "transcript_id": 12,
+                            "feedbacks": [
+                                {
+                                    "criterion_code": code,
+                                    "quoted_text": (
+                                        "벌점은 습관을 바꾸는 보조 수단입니다."
+                                    ),
+                                    "observation": f"{code} 발언 관찰",
+                                    "improvement": f"{code} 발언 개선",
+                                    "suggested_phrase": f"{code} 발언 제안",
+                                }
+                                for code in ("P1", "P3")
+                            ],
+                        },
+                    ],
                 },
                 {
                     "user_id": 201,
@@ -138,6 +169,22 @@ def _batch() -> IndividualEvaluationBatchResult:
                         _criterion("P2"),
                         _criterion("P3"),
                         _criterion("P4"),
+                    ],
+                    "utterance_feedbacks": [
+                        {
+                            "transcript_id": 21,
+                            "feedbacks": [
+                                {
+                                    "criterion_code": "P1",
+                                    "quoted_text": (
+                                        "벌점보다 교육이 먼저입니다."
+                                    ),
+                                    "observation": "P1 발언 관찰",
+                                    "improvement": "P1 발언 개선",
+                                    "suggested_phrase": "P1 발언 제안",
+                                }
+                            ],
+                        }
                     ],
                 },
             ],
@@ -157,8 +204,8 @@ def test_assembler_groups_criteria_by_transcript_in_debate_order() -> None:
     assert [
         feedback.criterion_code for feedback in transcript_12.feedbacks
     ] == ["P1", "P3"]
-    assert transcript_12.feedbacks[0].observation == "P1 관찰"
-    assert transcript_12.feedbacks[0].suggested_phrase == "P1 제안"
+    assert transcript_12.feedbacks[0].observation == "P1 발언 관찰"
+    assert transcript_12.feedbacks[0].suggested_phrase == "P1 발언 제안"
 
 
 def test_assembler_preserves_individual_reports() -> None:
@@ -206,17 +253,46 @@ def test_assembler_rejects_feedback_owned_by_other_user() -> None:
         assemble_individual_result(_request(), invalid_ownership)
 
 
-def test_assembler_returns_empty_mapping_when_no_evidence_exists() -> None:
-    """모든 기준에 근거 발언이 없으면 발언별 목록을 비워 둔다."""
+def test_assembler_stores_assessment_limitation_in_observation() -> None:
+    """평가 불가 발언도 누락하지 않고 observation에 사유를 저장한다."""
 
     reports = []
-    for user_id in (101, 201):
+    transcript_ids_by_user = {101: [11, 12], 201: [21]}
+    quotes_by_transcript = {
+        11: "사회적 비용을 줄여야 합니다.",
+        12: "벌점은 습관을 바꾸는 보조 수단입니다.",
+        21: "벌점보다 교육이 먼저입니다.",
+    }
+    for user_id, transcript_ids in transcript_ids_by_user.items():
         reports.append(
             {
                 "user_id": user_id,
                 "priority_improvement": "평가 자료를 확인합니다.",
                 "criteria": [
                     _criterion(f"P{number}") for number in range(1, 5)
+                ],
+                "utterance_feedbacks": [
+                    {
+                        "transcript_id": transcript_id,
+                        "feedbacks": [
+                            {
+                                "criterion_code": "P4",
+                                "quoted_text": quotes_by_transcript[
+                                    transcript_id
+                                ],
+                                "observation": (
+                                    "발언이 너무 짧아 수행을 판단하기 "
+                                    "어렵습니다."
+                                ),
+                                "improvement": (
+                                    "평가 가능한 발언이 확보된 뒤 안내할 "
+                                    "수 있습니다."
+                                ),
+                                "suggested_phrase": None,
+                            }
+                        ],
+                    }
+                    for transcript_id in transcript_ids
                 ],
             }
         )
@@ -229,4 +305,10 @@ def test_assembler_returns_empty_mapping_when_no_evidence_exists() -> None:
 
     result = assemble_individual_result(_request(), batch)
 
-    assert result.transcript_feedbacks == []
+    assert [
+        feedback.transcript_id for feedback in result.transcript_feedbacks
+    ] == [11, 12, 21]
+    assert all(
+        "판단하기 어렵습니다" in feedback.feedbacks[0].observation
+        for feedback in result.transcript_feedbacks
+    )

@@ -13,7 +13,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 public class AiCallbackTokenFilter extends OncePerRequestFilter {
-  private static final String PATH_PREFIX = "/internal/backend/v1/debate-transcripts/";
+  private static final String PATH_PREFIX = "/internal/backend/v1/";
   private final ObjectProvider<RecorderProperties> properties;
 
   public AiCallbackTokenFilter(ObjectProvider<RecorderProperties> properties) {

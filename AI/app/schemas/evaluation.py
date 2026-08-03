@@ -7,6 +7,11 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.growth_observation import (
+    GrowthObservation,
+    empty_growth_observation,
+)
+
 
 class TeamSide(StrEnum):
     """평가 대상 토론 진영."""
@@ -198,6 +203,35 @@ class IndividualCriterionResult(BaseModel):
         return self
 
 
+class UtteranceCriterionFeedback(BaseModel):
+    """개별 발언에서 관찰한 한 가지 개인 평가 기준 피드백."""
+
+    criterion_code: IndividualCriterionCode
+    quoted_text: str = Field(min_length=1)
+    observation: str = Field(min_length=1)
+    improvement: str = Field(min_length=1)
+    suggested_phrase: str | None = Field(default=None, min_length=1)
+
+
+class IndividualUtteranceFeedback(BaseModel):
+    """대상 학생의 완료 발언 하나에 대한 다시보기 피드백."""
+
+    transcript_id: int = Field(gt=0)
+    feedbacks: list[UtteranceCriterionFeedback] = Field(
+        min_length=1,
+        max_length=4,
+    )
+
+    @model_validator(mode="after")
+    def validate_criterion_codes(self) -> IndividualUtteranceFeedback:
+        codes = [feedback.criterion_code for feedback in self.feedbacks]
+        if len(codes) != len(set(codes)):
+            raise ValueError(
+                "utterance feedback criterion codes must be unique"
+            )
+        return self
+
+
 class TeamEvaluationResult(BaseModel):
     """한 팀의 전략 요약과 T1~T4 결과."""
 
@@ -241,6 +275,12 @@ class IndividualEvaluationResult(BaseModel):
     user_id: int = Field(gt=0)
     priority_improvement: str = Field(min_length=1)
     criteria: list[IndividualCriterionResult] = Field(min_length=4, max_length=4)
+    utterance_feedbacks: list[IndividualUtteranceFeedback] = Field(
+        default_factory=list
+    )
+    growth_observation: GrowthObservation = Field(
+        default_factory=empty_growth_observation
+    )
 
     @model_validator(mode="after")
     def validate_criteria(self) -> IndividualEvaluationResult:
@@ -251,6 +291,13 @@ class IndividualEvaluationResult(BaseModel):
             set(codes)
         ):
             raise ValueError("individual criteria must contain P1-P4 exactly once")
+        transcript_ids = [
+            feedback.transcript_id for feedback in self.utterance_feedbacks
+        ]
+        if len(transcript_ids) != len(set(transcript_ids)):
+            raise ValueError(
+                "individual utterance feedback transcript ids must be unique"
+            )
         return self
 
 

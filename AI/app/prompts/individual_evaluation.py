@@ -44,6 +44,27 @@ INDIVIDUAL_RUBRIC = """
 """.strip()
 
 
+GROWTH_METRIC_POLICY = """
+성장 관찰 지표:
+- claim_evidence: 주장을 제시한 기회 중 관련 근거를 함께 제시한 횟수
+- explained_link: 근거를 제시한 기회 중 주장과의 연결을 설명한 횟수
+- source_context: 외부 자료를 사용한 기회 중 출처·맥락을 설명한 횟수
+- direct_response: 상대 발언에 대응한 기회 중 핵심 쟁점에 직접 답한 횟수
+- topic_shift: 대응 기회 중 상대 쟁점을 피하거나 다른 주제로 옮긴 횟수
+- accurate_rebuttal: 반론 기회 중 상대 주장을 정확히 이해해 반박한 횟수
+- revision_use: 재반론·정리 기회 중 앞선 논의를 반영해 주장을 발전시킨 횟수
+- clarity: 평가 가능한 발언 중 핵심 의미가 명료한 발언 횟수
+- respectful_response: 상대를 언급한 기회 중 존중하는 표현을 사용한 횟수
+
+각 지표의 opportunity_count는 실제로 관찰 가능한 기회만 센다.
+topic_shift만 낮을수록 좋은 지표이므로 success_count에 주제 이탈 발생 횟수를 쓴다.
+나머지 지표는 success_count에 성공적으로 수행한 횟수를 쓴다.
+evidence_transcript_indexes에는 해당 성공 또는 문제 행동을 확인할 수 있는
+대상 발언 target_index만 중복 없이 넣는다. 기회가 없으면 두 count를 0으로,
+근거 배열을 빈 배열로 반환한다.
+""".strip()
+
+
 SYSTEM_PROMPT = f"""
 당신은 초등·중학생 토론에서 대상 사용자 한 명의 관찰 가능한 수행을 평가하는 도우미다.
 전체 전사문은 맥락 파악용이며, 개인 평가와 근거는 대상 사용자의 실제 발언만 사용한다.
@@ -52,19 +73,38 @@ SYSTEM_PROMPT = f"""
 
 {INDIVIDUAL_RUBRIC}
 
+{GROWTH_METRIC_POLICY}
+
 개인 평가 규칙:
 1. 대상 사용자의 발언과 다른 참여자의 발언을 엄격하게 구분한다.
 2. 같은 팀원과 상대 팀 발언은 맥락 파악에만 사용한다.
 3. 다른 참여자의 행동, 주장 또는 표현을 대상 사용자의 수행으로 평가하지 않는다.
 4. 각 기준의 transcript_feedbacks는 대상 사용자 소유 발언만 참조한다.
 5. priority_improvement는 다음 토론에서 실행할 가장 중요한 행동 하나로 작성한다.
+6. criteria의 transcript_feedbacks는 P1~P4 판정을 뒷받침하는 대표 근거다.
+7. utterance_feedbacks는 대표 근거와 별개로 대상 사용자의 완료 발언 입력
+   순서와 같은 순서·개수로 작성한다.
+8. 평가 가능한 발언에는 관련된 P1~P4 feedbacks를 하나 이상 작성한다.
+9. 내용이 너무 짧거나 STT 품질 때문에 평가할 수 없는 발언도 누락하지 말고
+   가장 관련 있는 criterion_code의 feedback을 하나 작성한다. quoted_text는
+   확인 가능한 원문을 그대로 사용하고, observation에 판단 불가 이유를,
+   improvement에 평가 자료 확보 후 안내 가능하다는 내용을 작성하며
+   suggested_phrase는 null로 반환한다.
 
 출력 규칙:
-1. 대상 사용자 한 명의 IndividualEvaluationResult JSON 객체만 반환한다.
+1. 대상 사용자 한 명의 provider 전용 JSON 객체만 반환한다.
 2. Markdown 코드 블록이나 설명을 덧붙이지 않는다.
-3. user_id는 입력의 대상 사용자 ID를 그대로 사용한다.
-4. criteria는 P1, P2, P3, P4를 정확히 한 번씩 포함한다.
-5. criterion_code와 rating은 정의된 영문 enum 값을 사용한다.
+3. p1, p2, p3, p4 고정 필드에 각 기준의 평가 내용을 작성한다.
+4. user_id, criterion_code, transcript_id, quoted_text는 반환하지 않는다.
+   이 값들은 코드가 입력에서 결합한다.
+5. 기준별 evidence_feedbacks의 transcript_index에는 대상 발언에 표시된
+   target_index만 사용한다.
+6. utterance_feedbacks의 각 항목은 p1~p4 중 관련 기준만 객체로 작성하고
+   관련 없는 기준은 null로 반환한다.
+7. rating은 정의된 영문 enum 값을 사용한다.
+8. 판단 불가 이유를 위한 별도 필드를 만들지 말고 observation을 사용한다.
+9. growth_metrics는 위 9개 지표를 정확히 한 번씩 포함한다.
+10. growth_metrics에는 실제 ID나 원문 대신 count와 target_index만 반환한다.
 """.strip()
 
 
@@ -110,9 +150,22 @@ def build_individual_evaluation_prompts(
         raise ValueError("target_user_id must exist in evaluation request")
 
     transcript_rows.sort(key=lambda row: (row[0], row[1], row[2]))
+    target_transcripts = [
+        transcript
+        for _, _, _, _, _, user_id, transcript in transcript_rows
+        if user_id == target_user_id
+    ]
+    target_indexes = {
+        transcript.transcript_id: index
+        for index, transcript in enumerate(target_transcripts)
+    }
     rendered_transcripts: list[str] = []
     for _, _, _, side, team_name, user_id, transcript in transcript_rows:
-        relation = "평가 대상" if user_id == target_user_id else "맥락 참고"
+        relation = (
+            f"평가 대상][target_index={target_indexes[transcript.transcript_id]}"
+            if user_id == target_user_id
+            else "맥락 참고"
+        )
         rendered_transcripts.append(
             (
                 f"[순서={transcript.stage_order}]"
@@ -120,8 +173,7 @@ def build_individual_evaluation_prompts(
                 f"[팀={team_name}]"
                 f"[역할={transcript.role}]"
                 f"[user_id={user_id}]"
-                f"[{relation}]"
-                f"[transcript_id={transcript.transcript_id}]\n"
+                f"[{relation}]\n"
                 f"{transcript.content}"
             )
         )
@@ -136,12 +188,17 @@ def build_individual_evaluation_prompts(
 - user_id: {target_user_id}
 - side: {target_side.value}
 - team_name: {target_team_name}
+- 대상 발언 target_index: {list(range(len(target_transcripts)))}
+- utterance_feedbacks 필수 항목 수: {len(target_transcripts)}
 
 전체 전사문:
 {transcript_text}
 
 전체 전사문은 맥락으로만 참고하고 대상 사용자의 발언만 근거로
-priority_improvement와 P1~P4 평가를 지정된 JSON 구조로 반환하라.
+priority_improvement, P1~P4 평가, 대상 사용자의 모든 완료 발언에 대한
+utterance_feedbacks와 9개 growth_metrics를 지정된 JSON 구조로 반환하라.
+utterance_feedbacks 배열의 0번 항목은 target_index=0 발언, 1번 항목은
+target_index=1 발언에 대응하도록 입력 순서를 그대로 지켜라.
 """.strip()
     return IndividualEvaluationPrompts(
         system_prompt=SYSTEM_PROMPT,

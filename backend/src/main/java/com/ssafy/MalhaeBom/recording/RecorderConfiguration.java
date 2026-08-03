@@ -28,4 +28,14 @@ public class RecorderConfiguration {
         .baseUrl(properties.aiBaseUrl() == null ? "http://localhost:8000" : properties.aiBaseUrl())
         .build();
   }
+
+  @Bean("evaluationRestClient")
+  RestClient evaluationRestClient(RecorderProperties properties) {
+    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+    factory.setConnectTimeout(properties.connectTimeoutMillis());
+    factory.setReadTimeout(properties.resultTimeoutSeconds() * 1_000);
+    return RestClient.builder().requestFactory(factory)
+        .baseUrl(properties.aiBaseUrl() == null ? "http://localhost:8000" : properties.aiBaseUrl())
+        .build();
+  }
 }

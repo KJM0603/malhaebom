@@ -6,8 +6,10 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import require_recorder_token
 from app.api.jobs import (
     get_evaluation_job_runner,
+    get_growth_feedback_service,
     get_transcription_job_runner,
 )
 from app.main import app
@@ -75,6 +77,7 @@ def isolate_contract_jobs():
     app.dependency_overrides[get_evaluation_job_runner] = (
         lambda: record_evaluation_runner
     )
+    app.dependency_overrides[require_recorder_token] = lambda: None
     yield
     app.dependency_overrides.clear()
     job_store.clear()
@@ -93,6 +96,32 @@ def test_health() -> None:
         "service": "malhaebom-ai",
         "version": "0.1.0",
     }
+
+
+def test_growth_evaluation_endpoint_uses_internal_contract() -> None:
+    class FakeGrowthService:
+        async def generate(self, payload):
+            return {
+                "status": "not_eligible",
+                "current_session_count": len(payload.sessions),
+                "required_session_count": 3,
+                "source_individual_report_ids": [],
+                "public_report": None,
+                "audit": {},
+                "input_fingerprint": None,
+            }
+
+    app.dependency_overrides[get_growth_feedback_service] = (
+        lambda: FakeGrowthService()
+    )
+
+    response = client.post(
+        "/internal/ai/v1/growth-evaluations",
+        json={"user_id": 101, "sessions": []},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["status"] == "not_eligible"
 
 
 def test_debate_context_contract_precreates_utterance() -> None:

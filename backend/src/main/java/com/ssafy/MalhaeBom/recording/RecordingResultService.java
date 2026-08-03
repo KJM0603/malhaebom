@@ -6,6 +6,7 @@ import com.ssafy.MalhaeBom.common.exception.RecordingCallbackConflictException;
 import com.ssafy.MalhaeBom.common.exception.RecordingTerminalImmutableException;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 
@@ -14,6 +15,7 @@ import java.time.LocalDateTime;
 public class RecordingResultService {
   private final DebateTranscriptRepository transcriptRepository;
   private final RecorderProperties properties;
+  private final ApplicationEventPublisher eventPublisher;
 
   @Transactional
   public Result apply(Result result) {
@@ -53,8 +55,14 @@ public class RecordingResultService {
     }
     transcript.recordResult(result.attempt(), result.jobId(), result.status(), result.text(),
         result.failureCode(), result.language(), result.model());
+    if (result.status().equals("COMPLETED")) {
+      eventPublisher.publishEvent(
+          new TranscriptCompletedEvent(transcript.getId()));
+    }
     return result;
   }
+
+  public record TranscriptCompletedEvent(Long transcriptId) {}
 
   public record Result(Long transcriptId, String recordingId, int attempt, String jobId,
       String status, String text, String failureCode, String language, String model) {}

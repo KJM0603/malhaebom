@@ -28,16 +28,71 @@ Backend state event → LiveKit audio subscription → transcript별 private WAV
 
 `TeamEvaluationService`는 전체 전사문에서 AFF·NEG 팀의 서술형 `strategy_summary`와 T1~T4 평가를 한 번에 생성한다. 결과는 `TeamEvaluationBatchResult`로 검증하며, 기준별 대표 근거는 최대 2개, 근거 발언과 인용문은 입력 전사문에 실제로 존재해야 한다.
 
-`IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. `assemble_individual_result`는 기준별 근거를 새로 생성하지 않고 `transcript_id` 기준으로 재배열해 다시보기용 피드백을 만든다. 별도 개인 전체 총평·잘한 점·판단 불가 사유 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 기존 발언 피드백 계약을 사용한다.
+`IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. 기준별 `transcript_feedbacks`는 판정을 설명하는 대표 근거를 최대 2개 유지하고, 별도 `utterance_feedbacks`는 대상 사용자의 완료 발언을 정확히 한 번씩 포함한다. 평가할 수 없는 발언도 누락하지 않고 가장 관련 있는 기준의 `observation`에 판단 불가 이유를 기록한다. 별도 판단 불가 사유 필드는 사용하지 않는다. `assemble_individual_result`는 검증된 발언별 결과를 토론 순서로 재배열해 다시보기 결과를 만든다. 별도 개인 전체 총평·잘한 점 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 발언별 피드백 계약을 사용한다.
 
-`GmsEvaluationLlmClient`는 `gpt-5.4`와 strict JSON Schema를 사용한다. `StructuredLlmExecutor`는 평가 모델 호출에 시도별·전체 timeout을 적용하고, JSON·Pydantic 스키마·발언 관계 검증 실패를 최대 시도 횟수 안에서 재시도한다. provider 응답 원문과 전사문은 오류나 로그에 기록하지 않는다. 내부 `process_evaluation_job`은 팀·개인·발언별 결과가 모두 검증된 뒤에만 결과를 완료 상태로 저장하며, 한 단계라도 실패하면 부분 결과 없이 고정 실패 코드만 남긴다.
+각 `IndividualEvaluationResult`는 ERD v1.7의
+`individual_report.growth_observation_json`에 저장할 `growth_observation`도
+포함한다. LLM은 9개 행동 지표의 성공·기회 횟수와 대상 발언 순번만
+반환하고, AI 서비스가 순번을 실제 `transcript_id`로 결합한다. 루브릭·관찰
+스키마 버전, 역할 목록과 P1~P4 평가 가능 비율 기반 세션 신뢰도도 코드가
+확정한다. 과거 리포트나 완료 발언이 없는 경우에는 모든 지표가 0인 유효한
+기본 관찰값을 사용한다.
+
+`GmsEvaluationLlmClient`는 `gpt-5.4-nano`와 strict JSON Schema를 사용한다. `StructuredLlmExecutor`는 평가 모델 호출에 시도별·전체 timeout을 적용하고, JSON·Pydantic 스키마·발언 관계 검증 실패를 최대 시도 횟수 안에서 재시도한다. provider 응답 원문과 전사문은 오류나 로그에 기록하지 않는다. 내부 `process_evaluation_job`은 팀·개인·발언별 결과가 모두 검증된 뒤에만 결과를 완료 상태로 저장하며, 한 단계라도 실패하면 부분 결과 없이 고정 실패 코드만 남긴다.
+
+## 개인 누적 성장 리포트
+
+AI-017은 완료된 `individual_report`의
+`growth_observation_json`을 `GrowthEvaluationRequest`로 전달받는 내부
+서비스로 구현한다. 한 토론의 관찰값은 지표별 성공 횟수, 기회 횟수,
+근거 발언 ID와 세션 신뢰도를 포함한다.
+
+- 완료 토론 3건 미만: `not_eligible`을 반환하고 LLM을 호출하지 않는다.
+- 3~4건: 모든 기록을 사용한다.
+- 5건 이상: 완료 시각 기준 최신 5건만 사용한다.
+- 지표별 기회가 있는 세션 3건, 최소 누적 기회 수, 중앙 신뢰도 0.70을
+  모두 만족해야 변화 상태와 현재 단계(`current_band`)를 계산한다.
+- 루브릭 버전이 섞이거나 자료가 부족하면
+  `insufficient_evidence`로 분리하고 단계는 `null`로 둔다.
+- `improving`, `consistently_strong`, `stable`, `needs_focus`,
+  `declining` 판정은 `growth_policy.py`에서만 계산한다.
+- LLM은 확정된 P1~P4 상태를 학생용 문장으로 표현하며 상태를 바꿀 수
+  없다. P4는 전사 텍스트의 명료성·존중 표현만 다룬다.
+
+최종 `GrowthEvaluationResult`는 화면용 `public_report`, 계산 근거인
+`audit`, 입력 개인 리포트 ID와 중복 생성 방지용 `input_fingerprint`를
+함께 반환한다. 이번 AI 티켓에는 Backend endpoint와 DB 저장 연결이
+포함되지 않는다.
+
+`public_report`의 상단 문장은 누적 리포트 와이어프레임에 맞춰
+`consistent_strengths_summary`(꾸준히 잘하는 점),
+`notable_growth_summary`(눈에 띄게 성장한 점),
+`priority_next_action`(앞으로 더 해볼 점), `overall_summary`(종합 총평)로
+분리한다. P1~P4의 `current_band`와 기준별 서술은 별도로 유지하며 전체
+구조는 ERD v1.7의 `user_ai_report.result_json`에 저장한다.
+
+Backend가 조회한 완료 개인 리포트는 `IndividualReportHistoryItem`의
+`individual_report_id`, `debate_room_id`, `completed_at`, `report`로
+전달한다. `GrowthFeedbackService.generate_from_reports`는 같은 사용자의
+리포트인지 확인한 뒤 저장된 `growth_observation`을 누적 요청으로 변환한다.
+다른 사용자의 리포트가 하나라도 섞이면 LLM을 호출하지 않고 거부한다.
+
+동일 학생의 합성 개인 리포트 3건으로 연결을 확인하려면 다음 명령을 쓴다.
+
+```text
+python AI/scripts/smoke_growth_feedback.py --validate-only
+python AI/scripts/smoke_growth_feedback.py
+```
+
+첫 번째 명령은 GMS를 호출하지 않고 3건·9개 지표 계약만 검증한다. 두 번째
+명령은 로컬 `.env`의 GMS 설정으로 학생용 누적 성장 문장을 한 번 생성한다.
 
 평가 연결에 사용하는 환경변수는 다음과 같다. 실제 key는 `.env`에만 둔다.
 
 ```text
 GMS_KEY=<로컬 전용 GMS key>
 GMS_EVALUATION_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/chat/completions
-GMS_EVALUATION_MODEL=gpt-5.4
+GMS_EVALUATION_MODEL=gpt-5.4-nano
 GMS_EVALUATION_MAX_COMPLETION_TOKENS=8192
 AI_EVALUATION_ATTEMPT_TIMEOUT_SECONDS=60
 AI_EVALUATION_TOTAL_TIMEOUT_SECONDS=300

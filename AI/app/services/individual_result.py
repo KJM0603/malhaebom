@@ -59,10 +59,7 @@ def assemble_individual_result(
         for user in team.users
         for transcript in user.transcripts
     }
-    feedbacks_by_transcript: dict[
-        int,
-        list[CriterionTranscriptFeedback],
-    ] = {}
+    utterance_feedbacks_by_transcript = {}
 
     for report in evaluations.individual_reports:
         try:
@@ -74,31 +71,30 @@ def assemble_individual_result(
         except IndividualEvaluationResponseError as exc:
             raise IndividualResultError(str(exc)) from exc
 
-        for criterion in report.criteria:
-            for feedback in criterion.transcript_feedbacks:
-                feedbacks_by_transcript.setdefault(
-                    feedback.transcript_id,
-                    [],
-                ).append(
+        for utterance_feedback in report.utterance_feedbacks:
+            utterance_feedbacks_by_transcript[
+                utterance_feedback.transcript_id
+            ] = TranscriptFeedbackResult(
+                transcript_id=utterance_feedback.transcript_id,
+                feedbacks=[
                     CriterionTranscriptFeedback(
-                        criterion_code=criterion.criterion_code,
+                        criterion_code=feedback.criterion_code,
                         quoted_text=feedback.quoted_text,
                         observation=feedback.observation,
                         improvement=feedback.improvement,
                         suggested_phrase=feedback.suggested_phrase,
                     )
-                )
+                    for feedback in sorted(
+                        utterance_feedback.feedbacks,
+                        key=lambda item: item.criterion_code.value,
+                    )
+                ],
+            )
 
     transcript_feedbacks = [
-        TranscriptFeedbackResult(
-            transcript_id=transcript_id,
-            feedbacks=sorted(
-                feedbacks,
-                key=lambda feedback: feedback.criterion_code.value,
-            ),
-        )
-        for transcript_id, feedbacks in sorted(
-            feedbacks_by_transcript.items(),
+        feedback
+        for _, feedback in sorted(
+            utterance_feedbacks_by_transcript.items(),
             key=lambda item: transcript_sort_keys[item[0]],
         )
     ]

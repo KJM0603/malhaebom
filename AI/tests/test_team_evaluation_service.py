@@ -107,18 +107,17 @@ def _request(*, empty_side: str | None = None) -> EvaluationRequest:
     )
 
 
-def _criterion(code: str, transcript_id: int, quote: str) -> dict:
+def _criterion(transcript_index: int = 0) -> dict:
     return {
-        "criterion_code": code,
         "rating": "partial",
         "observation": "핵심 행동을 일부 수행했습니다.",
         "improvement": "주장과 근거의 연결을 더 구체적으로 설명해 보세요.",
-        "transcript_feedbacks": [
+        "evidence_feedbacks": [
             {
-                "transcript_id": transcript_id,
-                "quoted_text": quote,
+                "transcript_index": transcript_index,
                 "observation": "대표 행동이 확인됩니다.",
                 "improvement": "연결 설명을 보완해 보세요.",
+                "suggested_phrase": None,
             }
         ],
     }
@@ -126,37 +125,16 @@ def _criterion(code: str, transcript_id: int, quote: str) -> dict:
 
 def _valid_payload() -> dict:
     return {
-        "debate_room_id": 17,
-        "team_reports": [
-            {
-                "team_name": "찬성팀",
-                "side": "AFF",
-                "strategy_summary": "사회적 비용을 중심으로 제한 필요성을 설명했습니다.",
-                "priority_improvement": "대표 근거와 주장의 연결을 강화해 보세요.",
-                "criteria": [
-                    _criterion(
-                        f"T{number}",
-                        11,
-                        "사회적 비용을 줄이기 위해 사용을 제한해야 합니다.",
-                    )
-                    for number in range(1, 5)
-                ],
-            },
-            {
-                "team_name": "반대팀",
-                "side": "NEG",
-                "strategy_summary": "교육을 우선하는 단계적 접근을 주장했습니다.",
-                "priority_improvement": "교육 효과를 보여 주는 사례를 보완해 보세요.",
-                "criteria": [
-                    _criterion(
-                        f"T{number}",
-                        21,
-                        "벌점보다 교육을 먼저 시행해야 합니다.",
-                    )
-                    for number in range(1, 5)
-                ],
-            },
-        ],
+        "aff": {
+            "strategy_summary": "사회적 비용을 중심으로 제한 필요성을 설명했습니다.",
+            "priority_improvement": "대표 근거와 주장의 연결을 강화해 보세요.",
+            **{f"t{number}": _criterion() for number in range(1, 5)},
+        },
+        "neg": {
+            "strategy_summary": "교육을 우선하는 단계적 접근을 주장했습니다.",
+            "priority_improvement": "교육 효과를 보여 주는 사례를 보완해 보세요.",
+            **{f"t{number}": _criterion() for number in range(1, 5)},
+        },
     }
 
 
@@ -168,18 +146,20 @@ def test_service_returns_validated_team_evaluation() -> None:
 
     assert [report.side for report in result.team_reports] == ["AFF", "NEG"]
     assert all(len(report.criteria) == 4 for report in result.team_reports)
+    assert (
+        result.team_reports[0].criteria[0]
+        .transcript_feedbacks[0]
+        .quoted_text
+        == "사회적 비용을 줄이기 위해 사용을 제한해야 합니다."
+    )
     assert len(client.calls) == 1
 
 
-def test_service_rejects_feedback_owned_by_opposing_team() -> None:
-    """다른 팀 발언을 대상 팀의 수행 근거로 연결하지 못하게 한다."""
+def test_service_rejects_evidence_index_outside_team_transcripts() -> None:
+    """해당 팀 발언 배열 범위를 벗어난 근거 순번을 거부한다."""
 
     payload = _valid_payload()
-    payload["team_reports"][0]["criteria"][0] = _criterion(
-        "T1",
-        21,
-        "벌점보다 교육을 먼저 시행해야 합니다.",
-    )
+    payload["aff"]["t1"] = _criterion(transcript_index=1)
     client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
 
     with pytest.raises(
@@ -187,23 +167,6 @@ def test_service_rejects_feedback_owned_by_opposing_team() -> None:
     ) as raised:
         asyncio.run(_service(client).evaluate(_request()))
     assert raised.value.last_error_code == "INVALID_LLM_RESPONSE"
-
-
-def test_service_rejects_quote_not_found_in_transcript() -> None:
-    """모델이 고쳐 쓴 문장을 실제 인용처럼 반환하면 거부한다."""
-
-    payload = _valid_payload()
-    payload["team_reports"][0]["criteria"][0] = _criterion(
-        "T1",
-        11,
-        "입력에는 존재하지 않는 인용문",
-    )
-    client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
-
-    with pytest.raises(
-        EvaluationRetryExhaustedError,
-    ):
-        asyncio.run(_service(client).evaluate(_request()))
 
 
 def test_service_rejects_invalid_json() -> None:
@@ -263,11 +226,7 @@ def test_service_retries_semantic_failure_then_succeeds() -> None:
     """상대 팀 근거 혼입 응답 다음의 정상 결과를 다시 검증한다."""
 
     invalid_payload = _valid_payload()
-    invalid_payload["team_reports"][0]["criteria"][0] = _criterion(
-        "T1",
-        21,
-        "벌점보다 교육을 먼저 시행해야 합니다.",
-    )
+    invalid_payload["aff"]["t1"] = _criterion(transcript_index=1)
     client = MockEvaluationClient(
         [
             json.dumps(invalid_payload, ensure_ascii=False),

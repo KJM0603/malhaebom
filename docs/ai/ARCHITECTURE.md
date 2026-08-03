@@ -163,8 +163,18 @@ AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 - `GET /internal/ai/v1/debate-contexts/{debate_id}`
 - `PATCH /internal/ai/v1/debate-contexts/{debate_id}/status`
 - `POST /internal/ai/v1/evaluations`
+- `POST /internal/ai/v1/growth-evaluations`
 - `GET /internal/ai/v1/jobs/{jobId}`
 - `POST /internal/ai/v1/jobs/{jobId}/retry`
+
+평가 생성은 공개 화면 API가 아니라 Backend와 AI 사이의 내부 처리다. 각 STT 완료
+callback이 커밋된 뒤 Backend가 해당 토론방의 모든 발언이 `COMPLETED`인지 확인하고,
+단일 평가 executor에서 AI 평가 job을 생성·조회한다. 검증을 마친 결과만
+`team_report`, `individual_report`, `ai_report_criterion`,
+`transcript_ai_report`, `final_report`에 저장한다. 개인 리포트가 3건 이상인 학생은
+최근 5건까지를 `/growth-evaluations`에 전달하고 `user_ai_report`에 공개 문단과 내부
+감사 JSON을 함께 저장한다. 운영용 durable queue와 실패 job 재구동은 아직 추가
+논의가 필요하다.
 
 전사 요청은 다음 GMS endpoint로 전달된다.
 
@@ -192,7 +202,7 @@ GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·오디오 원�
 - FE에는 `/dev/livekit` 개발 테스트 페이지와 `/rooms/:roomId/debate` 실제 토론 화면이 있으며, 실제 화면은 `/api/debate-rooms/{id}/livekit/token`·`activate`·`reconcile`과 STOMP 상태 snapshot을 사용한다.
 - AI requirements에 Whisper와 WebRTC 의존성이 없다.
 - 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
-- Backend-AI API 계약은 AI-001 범위에서 정의되어 있으나 Backend의 실제 HTTP client 연동은 별도 확인이 필요하다.
+- Backend-AI 평가 HTTP client는 내부 서비스 토큰과 JSON 문자열 경계를 사용해 연결되어 있다. AI job store와 Backend 평가 executor는 아직 process-local이므로 운영 재시작 복구는 별도 확인이 필요하다.
 
 ## 개발용 Docker Compose 토폴로지
 
@@ -237,7 +247,8 @@ OAuth 도입 시 이 구현만 인증 Principal 기반 구현으로 교체한다
 
 ## Backend ERD 도메인 구조 (2026-07-29)
 
-Backend JPA 모델과 `docs/DB_SCHEMA_GUIDE.md`는 ERD v1.5 스냅샷을 기준으로 한다.
+Backend의 평가·누적 리포트 JPA 모델은 ERD v1.7을 기준으로 하며, 그 밖의 기존
+테이블 설명은 `docs/DB_SCHEMA_GUIDE.md`의 v1.5 기준을 유지한다.
 
 - `user`, `onboarding`, `group`: 사용자, 교사 인증 코드, 학습 그룹과 그룹 구성원
 - `debate`: 토론방, 토론 역할 정의·배정, 발언 기록

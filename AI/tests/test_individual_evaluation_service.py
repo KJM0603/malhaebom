@@ -112,26 +112,59 @@ def _request(*, empty_user_id: int | None = None) -> EvaluationRequest:
     )
 
 
-def _report(user_id: int, transcript_id: int, quote: str) -> dict:
+def _criterion(transcript_index: int = 0) -> dict:
     return {
-        "user_id": user_id,
-        "priority_improvement": "근거와 주장의 연결을 더 설명해 보세요.",
-        "criteria": [
+        "rating": "partial",
+        "observation": "핵심 행동을 일부 수행했습니다.",
+        "improvement": "연결 설명을 구체화해 보세요.",
+        "evidence_feedbacks": [
             {
-                "criterion_code": f"P{number}",
-                "rating": "partial",
-                "observation": "핵심 행동을 일부 수행했습니다.",
-                "improvement": "연결 설명을 구체화해 보세요.",
-                "transcript_feedbacks": [
-                    {
-                        "transcript_id": transcript_id,
-                        "quoted_text": quote,
-                        "observation": "대표 행동이 확인됩니다.",
-                        "improvement": "한 문장 더 설명해 보세요.",
-                    }
-                ],
+                "transcript_index": transcript_index,
+                "observation": "대표 행동이 확인됩니다.",
+                "improvement": "한 문장 더 설명해 보세요.",
+                "suggested_phrase": None,
             }
+        ],
+    }
+
+
+def _report(*, evidence_index: int = 0) -> dict:
+    return {
+        "priority_improvement": "근거와 주장의 연결을 더 설명해 보세요.",
+        **{
+            f"p{number}": _criterion(evidence_index)
             for number in range(1, 5)
+        },
+        "utterance_feedbacks": [
+            {
+                "p1": {
+                    "observation": "이 발언에서 주장이 확인됩니다.",
+                    "improvement": "근거와의 연결을 덧붙여 보세요.",
+                    "suggested_phrase": "그 이유는 다음과 같습니다.",
+                },
+                "p2": None,
+                "p3": None,
+                "p4": None,
+            }
+        ],
+        "growth_metrics": [
+            {
+                "metric_code": metric_code,
+                "success_count": 1,
+                "opportunity_count": 1,
+                "evidence_transcript_indexes": [evidence_index],
+            }
+            for metric_code in (
+                "claim_evidence",
+                "explained_link",
+                "source_context",
+                "direct_response",
+                "topic_shift",
+                "accurate_rebuttal",
+                "revision_use",
+                "clarity",
+                "respectful_response",
+            )
         ],
     }
 
@@ -141,22 +174,9 @@ def test_service_evaluates_each_user_independently() -> None:
 
     client = MockIndividualEvaluationClient(
         [
-            json.dumps(
-                _report(
-                    101,
-                    11,
-                    "사회적 비용을 줄이기 위해 제한해야 합니다.",
-                ),
-                ensure_ascii=False,
-            ),
-            json.dumps(
-                _report(102, 12, "쓰레기 발생량을 줄일 수 있습니다."),
-                ensure_ascii=False,
-            ),
-            json.dumps(
-                _report(201, 21, "벌점보다 교육을 먼저 시행해야 합니다."),
-                ensure_ascii=False,
-            ),
+            json.dumps(_report(), ensure_ascii=False),
+            json.dumps(_report(), ensure_ascii=False),
+            json.dumps(_report(), ensure_ascii=False),
         ]
     )
 
@@ -168,72 +188,24 @@ def test_service_evaluates_each_user_independently() -> None:
         201,
     ]
     assert len(client.calls) == 3
-
-
-def test_service_rejects_feedback_owned_by_teammate() -> None:
-    """같은 팀원 발언도 대상 사용자의 개인 근거로 사용할 수 없다."""
-
-    client = MockIndividualEvaluationClient(
-        [
-            json.dumps(
-                _report(101, 12, "쓰레기 발생량을 줄일 수 있습니다."),
-                ensure_ascii=False,
-            )
-        ]
+    assert (
+        result.individual_reports[0].utterance_feedbacks[0]
+        .feedbacks[0]
+        .quoted_text
+        == "사회적 비용을 줄이기 위해 제한해야 합니다."
     )
-
-    with pytest.raises(
-        EvaluationRetryExhaustedError,
-    ):
-        asyncio.run(_service(client).evaluate_user(_request(), 101))
-
-
-def test_service_rejects_feedback_owned_by_opponent() -> None:
-    """상대 팀 발언을 대상 사용자의 개인 근거로 사용할 수 없다."""
-
-    client = MockIndividualEvaluationClient(
-        [
-            json.dumps(
-                _report(101, 21, "벌점보다 교육을 먼저 시행해야 합니다."),
-                ensure_ascii=False,
-            )
-        ]
-    )
-
-    with pytest.raises(
-        EvaluationRetryExhaustedError,
-    ):
-        asyncio.run(_service(client).evaluate_user(_request(), 101))
+    observation = result.individual_reports[0].growth_observation
+    assert observation is not None
+    assert observation.session_reliability == 1
+    assert observation.role_codes == ["입론"]
+    assert observation.metrics[0].evidence_transcript_ids == [11]
 
 
-def test_service_rejects_user_id_mismatch() -> None:
-    """요청 대상과 다른 사용자의 결과를 거부한다."""
+def test_service_rejects_evidence_index_outside_target_transcripts() -> None:
+    """대상 발언 배열 범위를 벗어난 대표 근거 순번을 거부한다."""
 
     client = MockIndividualEvaluationClient(
-        [
-            json.dumps(
-                _report(102, 12, "쓰레기 발생량을 줄일 수 있습니다."),
-                ensure_ascii=False,
-            )
-        ]
-    )
-
-    with pytest.raises(
-        EvaluationRetryExhaustedError,
-    ):
-        asyncio.run(_service(client).evaluate_user(_request(), 101))
-
-
-def test_service_rejects_quote_not_found_in_owned_transcript() -> None:
-    """대상 사용자 발언이라도 실제로 없는 인용문은 거부한다."""
-
-    client = MockIndividualEvaluationClient(
-        [
-            json.dumps(
-                _report(101, 11, "입력에는 없는 인용문"),
-                ensure_ascii=False,
-            )
-        ]
+        [json.dumps(_report(evidence_index=1), ensure_ascii=False)]
     )
 
     with pytest.raises(
@@ -273,23 +245,52 @@ def test_service_rejects_invalid_json() -> None:
         asyncio.run(_service(client).evaluate_user(_request(), 101))
 
 
-def test_service_retries_foreign_feedback_then_succeeds() -> None:
-    """타인 발언 혼입 응답 이후 대상 사용자 근거만 든 결과로 복구한다."""
+def test_service_rejects_missing_utterance_feedback() -> None:
+    """대상 사용자의 완료 발언이 하나라도 누락되면 결과를 거부한다."""
+
+    payload = _report()
+    payload["utterance_feedbacks"] = []
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_rejects_growth_evidence_index_outside_target() -> None:
+    """성장 관찰 근거 순번도 대상 사용자 발언 범위 안에 있어야 한다."""
+
+    payload = _report()
+    payload["growth_metrics"][0]["evidence_transcript_indexes"] = [1]
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_rejects_missing_growth_metric() -> None:
+    """누적 비교를 위해 성장 관찰 지표 9개가 모두 필요하다."""
+
+    payload = _report()
+    payload["growth_metrics"] = payload["growth_metrics"][:-1]
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_retries_invalid_index_then_succeeds() -> None:
+    """범위를 벗어난 근거 순번 이후 정상 결과로 복구한다."""
 
     client = MockIndividualEvaluationClient(
         [
-            json.dumps(
-                _report(101, 12, "쓰레기 발생량을 줄일 수 있습니다."),
-                ensure_ascii=False,
-            ),
-            json.dumps(
-                _report(
-                    101,
-                    11,
-                    "사회적 비용을 줄이기 위해 제한해야 합니다.",
-                ),
-                ensure_ascii=False,
-            ),
+            json.dumps(_report(evidence_index=1), ensure_ascii=False),
+            json.dumps(_report(), ensure_ascii=False),
         ]
     )
 

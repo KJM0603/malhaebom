@@ -63,7 +63,7 @@ public class SecurityConfig {
                       "/swagger-ui/**",
                       "/swagger-ui.html",
                       "/ws/**",
-                      "/internal/backend/v1/debate-transcripts/**")
+                      "/internal/backend/v1/**")
                   .permitAll()
                   .requestMatchers(HttpMethod.POST, "/api/auth/kakao/login", "/api/auth/refresh")
                   .permitAll();

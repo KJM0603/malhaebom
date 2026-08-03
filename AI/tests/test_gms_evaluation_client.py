@@ -78,7 +78,7 @@ def test_team_request_uses_gms_auth_and_strict_schema() -> None:
     assert captured["authorization"] == "Bearer test-gms-key"
     body = captured["body"]
     assert isinstance(body, dict)
-    assert body["model"] == "gpt-5.4"
+    assert body["model"] == "gpt-5.4-nano"
     assert body["messages"] == [
         {"role": "developer", "content": "system rules"},
         {"role": "user", "content": "debate input"},
@@ -151,6 +151,36 @@ def test_individual_request_uses_individual_schema() -> None:
     response_format = captured["response_format"]
     assert isinstance(response_format, dict)
     assert response_format["json_schema"]["name"] == "individual_evaluation"
+
+
+def test_growth_request_uses_growth_narrative_schema() -> None:
+    """누적 피드백은 계산 결과가 아닌 표현 전용 strict schema를 사용한다."""
+
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return completion_response('{"headline":"최근 관찰"}')
+
+    client = GmsEvaluationLlmClient(
+        evaluation_settings(),
+        transport=httpx.MockTransport(handler),
+    )
+
+    asyncio.run(
+        client.generate_growth_feedback(
+            system_prompt="계산 결과를 바꾸지 마세요.",
+            user_prompt='{"status":"ready"}',
+        )
+    )
+
+    response_format = captured["response_format"]
+    assert isinstance(response_format, dict)
+    assert (
+        response_format["json_schema"]["name"]
+        == "individual_growth_feedback"
+    )
+    assert response_format["json_schema"]["strict"] is True
 
 
 @pytest.mark.parametrize(

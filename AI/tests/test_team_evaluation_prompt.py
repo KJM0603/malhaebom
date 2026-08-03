@@ -62,16 +62,22 @@ def test_prompt_renders_transcripts_in_stage_order_with_ownership() -> None:
 
     prompts = build_team_evaluation_prompts(_request())
 
-    neg_position = prompts.user_prompt.index("[transcript_id=21]")
-    aff_position = prompts.user_prompt.index("[transcript_id=11]")
+    neg_position = prompts.user_prompt.index(
+        "[진영=NEG][팀=반대팀][역할=반대 입론]"
+    )
+    aff_position = prompts.user_prompt.index(
+        "[진영=AFF][팀=찬성팀][역할=찬성 반론]"
+    )
     assert neg_position < aff_position
-    assert "[진영=AFF][팀=찬성팀][역할=찬성 반론][user_id=101]" in (
+    assert "[진영=AFF][팀=찬성팀][역할=찬성 반론][근거순번=0]" in (
         prompts.user_prompt
     )
-    assert "[진영=NEG][팀=반대팀][역할=반대 입론][user_id=201]" in (
+    assert "[진영=NEG][팀=반대팀][역할=반대 입론][근거순번=0]" in (
         prompts.user_prompt
     )
     assert "가장 대표적인 근거만 최대 2개" in prompts.system_prompt
     assert "상대 팀 주장을 대상 팀의 주장처럼 쓰지 않는다" in (
         prompts.system_prompt
     )
+    assert "AFF 근거순번: [0]" in prompts.user_prompt
+    assert "NEG 근거순번: [0]" in prompts.user_prompt

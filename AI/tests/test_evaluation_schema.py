@@ -7,6 +7,7 @@ from app.schemas.evaluation import (
     EvaluationResult,
     IndividualCriterionResult,
     IndividualEvaluationBatchResult,
+    IndividualUtteranceFeedback,
     TeamCriterionResult,
 )
 
@@ -190,5 +191,20 @@ def test_individual_batch_rejects_duplicate_user() -> None:
             {
                 "debate_room_id": 1,
                 "individual_reports": [report, report],
+            }
+        )
+
+
+def test_utterance_feedback_requires_at_least_one_feedback() -> None:
+    """판단 불가 발언도 observation을 가진 피드백 한 건이 필요하다."""
+
+    with pytest.raises(
+        ValidationError,
+        match="at least 1 item",
+    ):
+        IndividualUtteranceFeedback.model_validate(
+            {
+                "transcript_id": 11,
+                "feedbacks": [],
             }
         )

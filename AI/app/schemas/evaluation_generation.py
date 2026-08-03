@@ -1,0 +1,137 @@
+"""LLM이 판단 내용만 반환하도록 제한한 provider 전용 평가 스키마."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.schemas.evaluation import Rating
+from app.schemas.growth_observation import GrowthMetricCode
+
+
+class GeneratedEvidenceFeedback(BaseModel):
+    """입력 배열의 근거 순번과 해당 근거에 대한 피드백."""
+
+    transcript_index: int = Field(ge=0)
+    observation: str = Field(min_length=1)
+    improvement: str = Field(min_length=1)
+    suggested_phrase: str | None = Field(default=None, min_length=1)
+
+
+class GeneratedCriterion(BaseModel):
+    """코드가 T1~T4 또는 P1~P4에 결합할 기준 평가 내용."""
+
+    rating: Rating
+    observation: str = Field(min_length=1)
+    improvement: str = Field(min_length=1)
+    evidence_feedbacks: list[GeneratedEvidenceFeedback] = Field(
+        default_factory=list,
+        max_length=2,
+    )
+
+    @model_validator(mode="after")
+    def validate_evidence(self) -> GeneratedCriterion:
+        indexes = [
+            feedback.transcript_index
+            for feedback in self.evidence_feedbacks
+        ]
+        if len(indexes) != len(set(indexes)):
+            raise ValueError("evidence transcript indexes must be unique")
+        if self.rating == Rating.NOT_ASSESSABLE and self.evidence_feedbacks:
+            raise ValueError(
+                "not assessable criterion must not contain evidence"
+            )
+        return self
+
+
+class GeneratedTeamReport(BaseModel):
+    strategy_summary: str = Field(min_length=1)
+    priority_improvement: str = Field(min_length=1)
+    t1: GeneratedCriterion
+    t2: GeneratedCriterion
+    t3: GeneratedCriterion
+    t4: GeneratedCriterion
+
+
+class TeamEvaluationGenerationResult(BaseModel):
+    """AFF·NEG의 확정 식별자를 제외한 팀 평가 생성 결과."""
+
+    aff: GeneratedTeamReport
+    neg: GeneratedTeamReport
+
+
+class GeneratedUtteranceCriterionFeedback(BaseModel):
+    observation: str = Field(min_length=1)
+    improvement: str = Field(min_length=1)
+    suggested_phrase: str | None = Field(default=None, min_length=1)
+
+
+class GeneratedUtteranceFeedback(BaseModel):
+    """코드가 입력 발언 순서와 P1~P4에 결합할 발언 피드백."""
+
+    p1: GeneratedUtteranceCriterionFeedback | None
+    p2: GeneratedUtteranceCriterionFeedback | None
+    p3: GeneratedUtteranceCriterionFeedback | None
+    p4: GeneratedUtteranceCriterionFeedback | None
+
+    @model_validator(mode="after")
+    def validate_at_least_one_feedback(
+        self,
+    ) -> GeneratedUtteranceFeedback:
+        if all(
+            feedback is None
+            for feedback in (self.p1, self.p2, self.p3, self.p4)
+        ):
+            raise ValueError(
+                "utterance must contain at least one criterion feedback"
+            )
+        return self
+
+
+class GeneratedGrowthMetricObservation(BaseModel):
+    """Provider counts and target transcript indexes for one metric."""
+
+    metric_code: GrowthMetricCode
+    success_count: int = Field(ge=0)
+    opportunity_count: int = Field(ge=0)
+    evidence_transcript_indexes: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_counts_and_indexes(
+        self,
+    ) -> GeneratedGrowthMetricObservation:
+        if self.success_count > self.opportunity_count:
+            raise ValueError("success_count must not exceed opportunity_count")
+        if any(index < 0 for index in self.evidence_transcript_indexes):
+            raise ValueError("evidence transcript indexes must be non-negative")
+        if len(self.evidence_transcript_indexes) != len(
+            set(self.evidence_transcript_indexes)
+        ):
+            raise ValueError("growth evidence transcript indexes must be unique")
+        if self.opportunity_count == 0 and self.evidence_transcript_indexes:
+            raise ValueError(
+                "metric without opportunities must not contain evidence"
+            )
+        return self
+
+
+class IndividualEvaluationGenerationResult(BaseModel):
+    """사용자·기준·발언 식별자를 제외한 개인 평가 생성 결과."""
+
+    priority_improvement: str = Field(min_length=1)
+    p1: GeneratedCriterion
+    p2: GeneratedCriterion
+    p3: GeneratedCriterion
+    p4: GeneratedCriterion
+    utterance_feedbacks: list[GeneratedUtteranceFeedback]
+    growth_metrics: list[GeneratedGrowthMetricObservation]
+
+    @model_validator(mode="after")
+    def validate_growth_metrics(
+        self,
+    ) -> IndividualEvaluationGenerationResult:
+        codes = [metric.metric_code for metric in self.growth_metrics]
+        if set(codes) != set(GrowthMetricCode) or len(codes) != len(set(codes)):
+            raise ValueError(
+                "growth_metrics must contain every metric exactly once"
+            )
+        return self

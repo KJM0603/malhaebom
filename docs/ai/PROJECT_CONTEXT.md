@@ -4,7 +4,7 @@
 
 현재 저장소의 공통 설명에 따르면 초등학생·중학생의 온라인 토론 수업을 지원하는 서비스를 목표로 한다. 교사는 그룹과 토론을 관리하고, 학생은 화상 토론에 참여하며, 토론 기록을 바탕으로 AI 피드백과 성장 분석을 제공하는 방향이다.
 
-현재 저장소에는 인증·그룹·토론방 상태 관리, LiveKit 기반 화상 토론, Python recorder worker 기반 발언별 STT 흐름이 구현되어 있다. AI 평가·피드백 생성과 운영 배포는 아직 별도 범위다.
+현재 저장소에는 인증·그룹·토론방 상태 관리, LiveKit 기반 화상 토론, Python recorder worker 기반 발언별 STT 흐름과 팀·개인·누적 AI 평가 생성·저장 흐름이 구현되어 있다. durable 평가 queue와 운영 배포는 아직 별도 범위다.
 
 ## 주요 사용자와 문제
 
@@ -40,7 +40,7 @@
 ## 아직 구현되지 않은 기능
 
 - durable 작업 큐와 실시간 STT pipeline
-- Backend의 실제 AI HTTP client와 durable 작업 처리
+- durable 평가 작업 처리와 재시작 복구
 - 운영 토론 화면의 실시간 자막·녹음 업로드 연동
 - 운영용 User 회원가입·저장 흐름과 migration
 - 운영 환경에서는 카카오 로그인과 Bearer JWT를 사용하며, 개발·테스트 호환을 위해 `X-Dummy-User-Id`를 설정으로 유지한다.
@@ -57,7 +57,7 @@ Backend가 recorder를 activate할 때 토론 주제·형식과 전체 transcrip
 - 운영용 FE·Backend·AI 배포 구조
 - DBMS와 데이터 보관 정책
 - STT 운영 모델과 평가 기준
-- Backend의 실제 AI HTTP client 연동 방식
+- Backend 평가 작업의 durable queue·재시도 운영 방식
 - 인증·권한 정책
 - 동시 사용자 20명 처리 가능 여부
 
@@ -65,7 +65,7 @@ Backend가 recorder를 activate할 때 토론 주제·형식과 전체 transcrip
 
 ## 현재 개발 상태
 
-AI는 AI-001 작업 계약, in-memory job/context store, LiveKit Python SDK recorder, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, LiveKit, pydantic-settings, multipart parser가 있고 로컬 Whisper 모델은 사용하지 않는다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 ERD v1.5 기반 토론·리포트 Entity·Repository가 있다.
+AI는 AI-001 작업 계약, in-memory job/context store, LiveKit Python SDK recorder, GMS Whisper background 전사와 provider mock 테스트를 포함한다. `AI/requirements.txt`에는 FastAPI, Uvicorn, HTTPX, LiveKit, pydantic-settings, multipart parser가 있고 로컬 Whisper 모델은 사용하지 않는다. Backend에는 개발용 `X-Dummy-User-Id`, 그룹·온보딩과 토론 Entity·Repository가 있으며 평가·누적 리포트 모델은 ERD v1.7을 반영한다.
 
 ## 주요 용어
 
@@ -104,11 +104,15 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - 개발용 더미 데이터가 활성화되면 `user_id=1` 교사와 `user_id=2` 학생을 온보딩 완료 상태로 자동 생성한다. 교사코드는 `TCH01`이고 환경변수로 더미 기능과 더미 데이터 생성을 각각 비활성화할 수 있다.
 - `ROLE_ADMIN`은 온보딩 요청으로 선택할 수 없으며, 관리자 계정의 온보딩 상태 조회 응답에서만 `ADMIN`으로 표현한다.
 
-## ERD 및 JPA 모델 상태 (2026-07-29)
+## ERD 및 JPA 모델 상태 (2026-08-02)
 
-- Backend JPA 모델과 `docs/DB_SCHEMA_GUIDE.md`는 ERD v1.5 스냅샷의 18개 테이블 구조를 기준으로 한다.
+- 평가·누적 리포트 JPA 모델은 사용자 검토가 끝난 ERD v1.7을 기준으로 한다.
 - v1.5에서 `individual_report`의 학생 참조는 `debate_room_role_id` 대신 필수 `user_id`를 사용한다.
 - `final_report.debate_room_id`는 `debate_room` FK이자 공유 PK로 사용해 토론방당 최종 리포트가 최대 1개만 존재하도록 한다.
+- `individual_report.growth_observation_json`은 개인 토론 한 건의 누적 계산 입력을
+  저장한다. `user_ai_report`는 최근 3~5건의 source ID, 기간, 결과 JSON, 감사 JSON,
+  입력 fingerprint와 정책 버전을 저장하며 기존 `content`에는 화면용 종합 문단을
+  유지한다.
 - `debate_room`에는 중간·최종 준비시간 활성화 여부와 초 단위 설정 컬럼이 추가되었다.
 - Backend에는 기존 User·온보딩·그룹 모델과 함께 토론, AI 리포트, 알림, 도움 요청, 금칙어 JPA Entity·Repository 패키지가 추가되었다.
 - 모듈 간 참조는 기존 그룹 모델과 동일하게 FK 식별자 값을 저장하며, 실제 참조 무결성은 PostgreSQL FK로 보장한다.

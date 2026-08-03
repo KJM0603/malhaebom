@@ -13,6 +13,8 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Getter
@@ -30,6 +32,10 @@ public class IndividualReport {
   @Column(name = "priority_improvement", columnDefinition = "TEXT")
   private String priorityImprovement;
 
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "growth_observation_json", columnDefinition = "JSON")
+  private String growthObservationJson;
+
   @OneToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(
       name = "report_id",
@@ -45,4 +51,17 @@ public class IndividualReport {
       updatable = false,
       foreignKey = @ForeignKey(name = "fk_individual_report_user"))
   private User user;
+
+  public static IndividualReport create(
+      Long reportId,
+      Long userId,
+      String priorityImprovement,
+      String growthObservationJson) {
+    IndividualReport report = new IndividualReport();
+    report.reportId = reportId;
+    report.userId = userId;
+    report.priorityImprovement = priorityImprovement;
+    report.growthObservationJson = growthObservationJson;
+    return report;
+  }
 }

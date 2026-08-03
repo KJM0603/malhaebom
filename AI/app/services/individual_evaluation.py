@@ -16,7 +16,22 @@ from app.schemas.evaluation import (
     IndividualCriterionResult,
     IndividualEvaluationBatchResult,
     IndividualEvaluationResult,
+    IndividualUtteranceFeedback,
     Rating,
+    TranscriptFeedback,
+    UtteranceCriterionFeedback,
+)
+from app.schemas.evaluation_generation import (
+    GeneratedCriterion,
+    IndividualEvaluationGenerationResult,
+)
+from app.schemas.growth_observation import (
+    GROWTH_OBSERVATION_SCHEMA_VERSION,
+    RUBRIC_VERSION,
+    GrowthMetricCode,
+    GrowthObservation,
+    SessionMetricObservation,
+    empty_growth_observation,
 )
 from app.services.structured_llm import StructuredLlmExecutor
 
@@ -65,6 +80,8 @@ def _insufficient_individual_report(
             "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어렵습니다."
         ),
         criteria=criteria,
+        utterance_feedbacks=[],
+        growth_observation=empty_growth_observation(),
     )
 
 
@@ -81,6 +98,155 @@ def _user_transcripts(
         for team in request.teams
         for user in team.users
     }
+
+
+def _ordered_user_transcripts(
+    request: EvaluationRequest,
+) -> dict[int, list[EvaluationTranscript]]:
+    return {
+        user.user_id: sorted(
+            user.transcripts,
+            key=lambda transcript: (
+                transcript.stage_order,
+                transcript.spoken_at,
+                transcript.transcript_id,
+            ),
+        )
+        for team in request.teams
+        for user in team.users
+    }
+
+
+def _validate_generated_individual_result(
+    generated: IndividualEvaluationGenerationResult,
+    transcript_count: int,
+) -> None:
+    for field_name in ("p1", "p2", "p3", "p4"):
+        criterion = getattr(generated, field_name)
+        if any(
+            evidence.transcript_index >= transcript_count
+            for evidence in criterion.evidence_feedbacks
+        ):
+            raise IndividualEvaluationResponseError(
+                "individual evidence index is outside the target transcript "
+                "list"
+            )
+    if len(generated.utterance_feedbacks) != transcript_count:
+        raise IndividualEvaluationResponseError(
+            "utterance feedback count must match target transcript count"
+        )
+    if any(
+        index >= transcript_count
+        for metric in generated.growth_metrics
+        for index in metric.evidence_transcript_indexes
+    ):
+        raise IndividualEvaluationResponseError(
+            "growth evidence index is outside the target transcript list"
+        )
+
+
+def _assemble_generated_criterion(
+    *,
+    criterion_code: IndividualCriterionCode,
+    generated: GeneratedCriterion,
+    transcripts: list[EvaluationTranscript],
+) -> IndividualCriterionResult:
+    return IndividualCriterionResult(
+        criterion_code=criterion_code,
+        rating=generated.rating,
+        observation=generated.observation,
+        improvement=generated.improvement,
+        transcript_feedbacks=[
+            TranscriptFeedback(
+                transcript_id=transcripts[item.transcript_index].transcript_id,
+                quoted_text=transcripts[item.transcript_index].content,
+                observation=item.observation,
+                improvement=item.improvement,
+                suggested_phrase=item.suggested_phrase,
+            )
+            for item in generated.evidence_feedbacks
+        ],
+    )
+
+
+def _assemble_generated_individual_result(
+    *,
+    target_user_id: int,
+    generated: IndividualEvaluationGenerationResult,
+    transcripts: list[EvaluationTranscript],
+) -> IndividualEvaluationResult:
+    criteria = [
+        _assemble_generated_criterion(
+            criterion_code=criterion_code,
+            generated=getattr(generated, field_name),
+            transcripts=transcripts,
+        )
+        for criterion_code, field_name in (
+            (IndividualCriterionCode.P1, "p1"),
+            (IndividualCriterionCode.P2, "p2"),
+            (IndividualCriterionCode.P3, "p3"),
+            (IndividualCriterionCode.P4, "p4"),
+        )
+    ]
+    utterance_feedbacks = []
+    for transcript, generated_feedback in zip(
+        transcripts,
+        generated.utterance_feedbacks,
+    ):
+        feedbacks = []
+        for criterion_code, field_name in (
+            (IndividualCriterionCode.P1, "p1"),
+            (IndividualCriterionCode.P2, "p2"),
+            (IndividualCriterionCode.P3, "p3"),
+            (IndividualCriterionCode.P4, "p4"),
+        ):
+            item = getattr(generated_feedback, field_name)
+            if item is None:
+                continue
+            feedbacks.append(
+                UtteranceCriterionFeedback(
+                    criterion_code=criterion_code,
+                    quoted_text=transcript.content,
+                    observation=item.observation,
+                    improvement=item.improvement,
+                    suggested_phrase=item.suggested_phrase,
+                )
+            )
+        utterance_feedbacks.append(
+            IndividualUtteranceFeedback(
+                transcript_id=transcript.transcript_id,
+                feedbacks=feedbacks,
+            )
+        )
+    assessable_count = sum(
+        criterion.rating != Rating.NOT_ASSESSABLE for criterion in criteria
+    )
+    role_codes = list(dict.fromkeys(transcript.role for transcript in transcripts))
+    growth_observation = GrowthObservation(
+        rubric_version=RUBRIC_VERSION,
+        observation_schema_version=GROWTH_OBSERVATION_SCHEMA_VERSION,
+        session_reliability=assessable_count / len(IndividualCriterionCode),
+        role_codes=role_codes,
+        metrics=[
+            SessionMetricObservation(
+                metric_code=metric.metric_code,
+                success_count=metric.success_count,
+                opportunity_count=metric.opportunity_count,
+                evidence_transcript_ids=[
+                    transcripts[index].transcript_id
+                    for index in metric.evidence_transcript_indexes
+                ],
+            )
+            for metric in generated.growth_metrics
+        ],
+    )
+    return IndividualEvaluationResult(
+        user_id=target_user_id,
+        priority_improvement=generated.priority_improvement,
+        criteria=criteria,
+        utterance_feedbacks=utterance_feedbacks,
+        growth_observation=growth_observation,
+    )
 
 
 def validate_individual_evaluation_result(
@@ -111,6 +277,37 @@ def validate_individual_evaluation_result(
                     "quoted_text must appear in the referenced transcript"
                 )
 
+    expected_transcript_ids = set(transcripts)
+    actual_transcript_ids = {
+        feedback.transcript_id for feedback in result.utterance_feedbacks
+    }
+    if actual_transcript_ids != expected_transcript_ids:
+        raise IndividualEvaluationResponseError(
+            "utterance feedbacks must contain every transcript owned by the "
+            "evaluated user exactly once"
+        )
+
+    for utterance_feedback in result.utterance_feedbacks:
+        transcript = transcripts[utterance_feedback.transcript_id]
+        for feedback in utterance_feedback.feedbacks:
+            if _normalize_text(feedback.quoted_text) not in _normalize_text(
+                transcript.content
+            ):
+                raise IndividualEvaluationResponseError(
+                    "utterance feedback quoted_text must appear in the "
+                    "referenced transcript"
+                )
+
+    for metric in result.growth_observation.metrics:
+        if any(
+            transcript_id not in transcripts
+            for transcript_id in metric.evidence_transcript_ids
+        ):
+            raise IndividualEvaluationResponseError(
+                "growth evidence must reference a transcript owned by the "
+                "evaluated user"
+            )
+
 
 class IndividualEvaluationService:
     """참여자를 한 명씩 평가하고 토론 전체 개인 결과를 조립한다."""
@@ -131,6 +328,7 @@ class IndividualEvaluationService:
         """대상 사용자 한 명을 평가하고 자기 발언 근거만 허용한다."""
 
         transcripts_by_user = _user_transcripts(request)
+        ordered_transcripts_by_user = _ordered_user_transcripts(request)
         if target_user_id not in transcripts_by_user:
             raise ValueError("target_user_id must exist in evaluation request")
 
@@ -139,21 +337,32 @@ class IndividualEvaluationService:
             return _insufficient_individual_report(target_user_id)
 
         prompts = build_individual_evaluation_prompts(request, target_user_id)
-        return await self._executor.execute(
+        ordered_target_transcripts = ordered_transcripts_by_user[target_user_id]
+        generated = await self._executor.execute(
             operation=lambda: self._client.generate_individual_evaluation(
                 system_prompt=prompts.system_prompt,
                 user_prompt=prompts.user_prompt,
             ),
-            result_schema=IndividualEvaluationResult,
-            semantic_validator=lambda generated: (
-                validate_individual_evaluation_result(
-                    target_user_id=target_user_id,
-                    transcripts=target_transcripts,
-                    result=generated,
+            result_schema=IndividualEvaluationGenerationResult,
+            semantic_validator=lambda value: (
+                _validate_generated_individual_result(
+                    value,
+                    len(ordered_target_transcripts),
                 )
             ),
             operation_name="individual_evaluation",
         )
+        result = _assemble_generated_individual_result(
+            target_user_id=target_user_id,
+            generated=generated,
+            transcripts=ordered_target_transcripts,
+        )
+        validate_individual_evaluation_result(
+            target_user_id=target_user_id,
+            transcripts=target_transcripts,
+            result=result,
+        )
+        return result
 
     async def evaluate_all(
         self,

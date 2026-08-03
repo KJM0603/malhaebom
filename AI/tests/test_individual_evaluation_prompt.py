@@ -64,10 +64,17 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
 
     prompts = build_individual_evaluation_prompts(_request(), 101)
 
-    assert "[user_id=101][평가 대상][transcript_id=11]" in prompts.user_prompt
-    assert "[user_id=201][맥락 참고][transcript_id=21]" in prompts.user_prompt
-    assert prompts.user_prompt.index("[transcript_id=21]") < (
-        prompts.user_prompt.index("[transcript_id=11]")
+    assert "[user_id=101][평가 대상][target_index=0]" in prompts.user_prompt
+    assert "[user_id=201][맥락 참고]" in prompts.user_prompt
+    assert prompts.user_prompt.index("[user_id=201]") < (
+        prompts.user_prompt.index("[user_id=101]")
     )
     assert "다른 참여자의 행동" in prompts.system_prompt
-    assert "P1, P2, P3, P4를 정확히 한 번씩" in prompts.system_prompt
+    assert "p1, p2, p3, p4 고정 필드" in prompts.system_prompt
+    assert "대상 발언 target_index: [0]" in prompts.user_prompt
+    assert "필수 항목 수: 1" in prompts.user_prompt
+    assert "growth_metrics는 위 9개 지표를 정확히 한 번씩" in (
+        prompts.system_prompt
+    )
+    assert "topic_shift만 낮을수록 좋은 지표" in prompts.system_prompt
+    assert "9개 growth_metrics" in prompts.user_prompt

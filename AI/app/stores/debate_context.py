@@ -76,7 +76,6 @@ class CriterionReport(BaseModel):
     observation: str = ""
     evidence_utterance_ids: list[str] = Field(default_factory=list)
     improvement: str = ""
-    not_assessable_reason: str | None = None
 
 
 def _team_criteria() -> list[CriterionReport]:

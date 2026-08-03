@@ -1,0 +1,392 @@
+"""AI-017 누적 성장 지표를 LLM 없이 동일하게 판정하는 정책 엔진."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from statistics import median
+
+from app.schemas.evaluation import IndividualCriterionCode
+from app.schemas.growth import (
+    GrowthAnalysis,
+    GrowthEvaluationRequest,
+    GrowthMetricAnalysis,
+    GrowthMetricCode,
+    GrowthReportStatus,
+    GrowthSessionAudit,
+    GrowthSessionInput,
+    GrowthStatus,
+    MetricDirection,
+    MetricSessionValue,
+)
+
+
+GROWTH_POLICY_VERSION = "growth-policy-v1"
+MINIMUM_SESSIONS = 3
+MAXIMUM_SESSIONS = 5
+MINIMUM_RELIABILITY = 0.70
+
+
+@dataclass(frozen=True)
+class MetricPolicy:
+    criterion_code: IndividualCriterionCode
+    direction: MetricDirection
+    minimum_opportunities: int
+
+
+METRIC_POLICIES: dict[GrowthMetricCode, MetricPolicy] = {
+    GrowthMetricCode.CLAIM_EVIDENCE: MetricPolicy(
+        IndividualCriterionCode.P1,
+        MetricDirection.HIGHER_IS_BETTER,
+        3,
+    ),
+    GrowthMetricCode.EXPLAINED_LINK: MetricPolicy(
+        IndividualCriterionCode.P1,
+        MetricDirection.HIGHER_IS_BETTER,
+        3,
+    ),
+    GrowthMetricCode.SOURCE_CONTEXT: MetricPolicy(
+        IndividualCriterionCode.P1,
+        MetricDirection.HIGHER_IS_BETTER,
+        3,
+    ),
+    GrowthMetricCode.DIRECT_RESPONSE: MetricPolicy(
+        IndividualCriterionCode.P2,
+        MetricDirection.HIGHER_IS_BETTER,
+        4,
+    ),
+    GrowthMetricCode.TOPIC_SHIFT: MetricPolicy(
+        IndividualCriterionCode.P2,
+        MetricDirection.LOWER_IS_BETTER,
+        4,
+    ),
+    GrowthMetricCode.ACCURATE_REBUTTAL: MetricPolicy(
+        IndividualCriterionCode.P3,
+        MetricDirection.HIGHER_IS_BETTER,
+        3,
+    ),
+    GrowthMetricCode.REVISION_USE: MetricPolicy(
+        IndividualCriterionCode.P3,
+        MetricDirection.HIGHER_IS_BETTER,
+        2,
+    ),
+    GrowthMetricCode.CLARITY: MetricPolicy(
+        IndividualCriterionCode.P4,
+        MetricDirection.HIGHER_IS_BETTER,
+        4,
+    ),
+    GrowthMetricCode.RESPECTFUL_RESPONSE: MetricPolicy(
+        IndividualCriterionCode.P4,
+        MetricDirection.HIGHER_IS_BETTER,
+        3,
+    ),
+}
+
+
+def select_growth_window(
+    request: GrowthEvaluationRequest,
+) -> list[GrowthSessionInput]:
+    """완료 시각과 ID로 정렬한 최신 최대 5건을 선택한다."""
+
+    ordered = sorted(
+        request.sessions,
+        key=lambda session: (
+            session.completed_at,
+            session.debate_room_id,
+            session.individual_report_id,
+        ),
+    )
+    return ordered[-MAXIMUM_SESSIONS:]
+
+
+def analyze_growth(request: GrowthEvaluationRequest) -> GrowthAnalysis:
+    """관찰값으로 공개 문장 이전의 모든 성장 판정을 계산한다."""
+
+    sessions = select_growth_window(request)
+    report_ids = [session.individual_report_id for session in sessions]
+    debate_ids = [session.debate_room_id for session in sessions]
+    window_from = sessions[0].completed_at if sessions else None
+    window_to = sessions[-1].completed_at if sessions else None
+    session_contexts = [_session_audit(session) for session in sessions]
+
+    if len(sessions) < MINIMUM_SESSIONS:
+        return GrowthAnalysis(
+            status=GrowthReportStatus.NOT_ELIGIBLE,
+            user_id=request.user_id,
+            session_count=len(sessions),
+            source_individual_report_ids=report_ids,
+            source_debate_room_ids=debate_ids,
+            window_from=window_from,
+            window_to=window_to,
+            growth_policy_version=GROWTH_POLICY_VERSION,
+            rubric_version=(
+                sessions[0].observation.rubric_version if sessions else None
+            ),
+            observation_schema_version=(
+                sessions[0].observation.observation_schema_version
+                if sessions
+                else None
+            ),
+            session_contexts=session_contexts,
+            metrics=[],
+            limitations=[
+                "누적 성장 리포트는 완료된 토론이 3건 이상일 때 생성됩니다."
+            ],
+        )
+
+    rubric_versions = {
+        session.observation.rubric_version for session in sessions
+    }
+    observation_schema_versions = {
+        session.observation.observation_schema_version
+        for session in sessions
+    }
+    version_consistent = (
+        len(rubric_versions) == 1
+        and len(observation_schema_versions) == 1
+    )
+    metrics = [
+        _analyze_metric(
+            metric_code,
+            policy,
+            sessions,
+            version_consistent=version_consistent,
+        )
+        for metric_code, policy in METRIC_POLICIES.items()
+    ]
+    limitations = []
+    if not version_consistent:
+        limitations.append(
+            "서로 다른 루브릭 또는 관찰 스키마 버전은 직접 비교하지 "
+            "않았습니다."
+        )
+    if _has_context_variation(sessions):
+        limitations.append(
+            "토론 역할 또는 준비·난이도 조건이 달라 변화 해석에 주의가 "
+            "필요합니다."
+        )
+    if any(not metric.sufficient for metric in metrics):
+        limitations.append(
+            "일부 기준은 평가 기회 또는 자료 신뢰도가 부족해 변화 방향을 "
+            "판단하지 않았습니다."
+        )
+
+    return GrowthAnalysis(
+        status=GrowthReportStatus.READY,
+        user_id=request.user_id,
+        session_count=len(sessions),
+        source_individual_report_ids=report_ids,
+        source_debate_room_ids=debate_ids,
+        window_from=window_from,
+        window_to=window_to,
+        growth_policy_version=GROWTH_POLICY_VERSION,
+        rubric_version=(
+            next(iter(rubric_versions)) if len(rubric_versions) == 1 else None
+        ),
+        observation_schema_version=(
+            next(iter(observation_schema_versions))
+            if len(observation_schema_versions) == 1
+            else None
+        ),
+        session_contexts=session_contexts,
+        metrics=metrics,
+        limitations=limitations,
+    )
+
+
+def _session_audit(session: GrowthSessionInput) -> GrowthSessionAudit:
+    observation = session.observation
+    return GrowthSessionAudit(
+        individual_report_id=session.individual_report_id,
+        debate_room_id=session.debate_room_id,
+        completed_at=session.completed_at,
+        reliability=observation.session_reliability,
+        preparation_type=observation.preparation_type,
+        topic_difficulty=observation.topic_difficulty,
+        role_codes=observation.role_codes,
+    )
+
+
+def _has_context_variation(sessions: list[GrowthSessionInput]) -> bool:
+    contexts = {
+        (
+            session.observation.preparation_type,
+            session.observation.topic_difficulty,
+            tuple(sorted(session.observation.role_codes)),
+        )
+        for session in sessions
+    }
+    return len(contexts) > 1
+
+
+def _analyze_metric(
+    metric_code: GrowthMetricCode,
+    policy: MetricPolicy,
+    sessions: list[GrowthSessionInput],
+    *,
+    version_consistent: bool,
+) -> GrowthMetricAnalysis:
+    values: list[MetricSessionValue] = []
+    evidence_ids: list[int] = []
+    total_success = 0
+    total_opportunities = 0
+
+    for session in sessions:
+        observed = next(
+            (
+                metric
+                for metric in session.observation.metrics
+                if metric.metric_code == metric_code
+            ),
+            None,
+        )
+        if observed is None or observed.opportunity_count == 0:
+            continue
+        raw_rate = observed.success_count / observed.opportunity_count
+        normalized_rate = (
+            1 - raw_rate
+            if policy.direction == MetricDirection.LOWER_IS_BETTER
+            else raw_rate
+        )
+        values.append(
+            MetricSessionValue(
+                individual_report_id=session.individual_report_id,
+                debate_room_id=session.debate_room_id,
+                normalized_rate=normalized_rate,
+                opportunity_count=observed.opportunity_count,
+                reliability=session.observation.session_reliability,
+            )
+        )
+        total_success += (
+            observed.opportunity_count - observed.success_count
+            if policy.direction == MetricDirection.LOWER_IS_BETTER
+            else observed.success_count
+        )
+        total_opportunities += observed.opportunity_count
+        for transcript_id in observed.evidence_transcript_ids:
+            if transcript_id not in evidence_ids:
+                evidence_ids.append(transcript_id)
+
+    limitations: list[str] = []
+    if not version_consistent:
+        limitations.append("루브릭 버전이 서로 다릅니다.")
+    if len(values) < MINIMUM_SESSIONS:
+        limitations.append("평가 기회가 확인된 토론이 3건 미만입니다.")
+    if total_opportunities < policy.minimum_opportunities:
+        limitations.append(
+            f"확인된 평가 기회가 최소 {policy.minimum_opportunities}회보다 "
+            "적습니다."
+        )
+    if values and median(value.reliability for value in values) < (
+        MINIMUM_RELIABILITY
+    ):
+        limitations.append("관찰 자료의 중앙 신뢰도가 0.70 미만입니다.")
+
+    sufficient = not limitations
+    if not sufficient:
+        return GrowthMetricAnalysis(
+            metric_code=metric_code,
+            criterion_code=policy.criterion_code,
+            direction=policy.direction,
+            sufficient=False,
+            window_rate=None,
+            current_band=None,
+            endpoint_delta=None,
+            weighted_slope=None,
+            growth_status=GrowthStatus.INSUFFICIENT_EVIDENCE,
+            session_values=values,
+            evidence_transcript_ids=evidence_ids,
+            limitations=limitations,
+        )
+
+    window_rate = total_success / total_opportunities
+    rates = [value.normalized_rate for value in values]
+    endpoint_delta = _endpoint_delta(rates)
+    weighted_slope = _weighted_slope(values)
+    status = _growth_status(
+        window_rate=window_rate,
+        endpoint_delta=endpoint_delta,
+        weighted_slope=weighted_slope,
+        rates=rates,
+    )
+    return GrowthMetricAnalysis(
+        metric_code=metric_code,
+        criterion_code=policy.criterion_code,
+        direction=policy.direction,
+        sufficient=True,
+        window_rate=window_rate,
+        current_band=_band(window_rate),
+        endpoint_delta=endpoint_delta,
+        weighted_slope=weighted_slope,
+        growth_status=status,
+        session_values=values,
+        evidence_transcript_ids=evidence_ids,
+        limitations=[],
+    )
+
+
+def _endpoint_delta(rates: list[float]) -> float:
+    if len(rates) == 3:
+        return sum(rates[-2:]) / 2 - rates[0]
+    return sum(rates[-2:]) / 2 - sum(rates[:2]) / 2
+
+
+def _weighted_slope(values: list[MetricSessionValue]) -> float:
+    weights = [value.opportunity_count for value in values]
+    xs = list(range(len(values)))
+    weight_sum = sum(weights)
+    mean_x = sum(x * weight for x, weight in zip(xs, weights)) / weight_sum
+    mean_y = (
+        sum(
+            value.normalized_rate * weight
+            for value, weight in zip(values, weights)
+        )
+        / weight_sum
+    )
+    denominator = sum(
+        weight * (x - mean_x) ** 2 for x, weight in zip(xs, weights)
+    )
+    if denominator == 0:
+        return 0.0
+    return (
+        sum(
+            weight
+            * (x - mean_x)
+            * (value.normalized_rate - mean_y)
+            for x, value, weight in zip(xs, values, weights)
+        )
+        / denominator
+    )
+
+
+def _growth_status(
+    *,
+    window_rate: float,
+    endpoint_delta: float,
+    weighted_slope: float,
+    rates: list[float],
+) -> GrowthStatus:
+    recent_average = sum(rates[-2:]) / 2
+    early_average = rates[0] if len(rates) == 3 else sum(rates[:2]) / 2
+    recent_consistent = all(rate >= early_average for rate in rates[-2:])
+
+    if endpoint_delta <= -0.15 and weighted_slope < 0:
+        return GrowthStatus.DECLINING
+    if (
+        endpoint_delta >= 0.15
+        and weighted_slope > 0
+        and recent_consistent
+    ):
+        return GrowthStatus.IMPROVING
+    if window_rate >= 0.80 and recent_average >= 0.75:
+        return GrowthStatus.CONSISTENTLY_STRONG
+    if window_rate < 0.50 and endpoint_delta <= 0:
+        return GrowthStatus.NEEDS_FOCUS
+    return GrowthStatus.STABLE
+
+
+def _band(window_rate: float) -> int:
+    if window_rate >= 0.80:
+        return 3
+    if window_rate >= 0.50:
+        return 2
+    return 1
