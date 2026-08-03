@@ -949,6 +949,14 @@ function GroupSwitcher({
   );
 }
 
+const lastGroupIdStorageKey = (userId: string) => `mainpage:lastGroupId:${userId}`;
+
+function readStoredGroupId(userId: string): number | undefined {
+  const raw = window.localStorage.getItem(lastGroupIdStorageKey(userId));
+  const parsed = raw ? Number(raw) : NaN;
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
 export function MainPage() {
   const navigate = useNavigate();
   const { user } = useCurrentUser();
@@ -978,15 +986,25 @@ export function MainPage() {
         icon: ['📊', '📖', '🗞️'][index % 3],
       }));
       setGroups(nextGroups);
-      setSelectedGroupId((current) =>
-        current && nextGroups.some((group) => group.id === current) ? current : nextGroups[0]?.id,
-      );
+      setSelectedGroupId((current) => {
+        if (current && nextGroups.some((group) => group.id === current)) return current;
+        const storedGroupId = readStoredGroupId(user.id);
+        if (storedGroupId && nextGroups.some((group) => group.id === storedGroupId)) {
+          return storedGroupId;
+        }
+        return nextGroups[0]?.id;
+      });
     } catch (error) {
       setGroupsError(error instanceof Error ? error.message : '그룹을 불러오지 못했어요.');
     } finally {
       setIsGroupsLoading(false);
     }
-  }, [isTeacher]);
+  }, [isTeacher, user.id]);
+
+  useEffect(() => {
+    if (!selectedGroupId) return;
+    window.localStorage.setItem(lastGroupIdStorageKey(user.id), String(selectedGroupId));
+  }, [selectedGroupId, user.id]);
 
   useEffect(() => {
     void loadGroups();
