@@ -1011,7 +1011,12 @@ export function MainPage() {
             title: room.roomName,
             topic: room.debateTopic,
             formatName: DEBATE_FORMAT_NAMES[room.debateType] ?? room.debateType,
-            status: room.endedAt ? ('completed' as const) : ('waiting' as const),
+            status:
+              room.status === 'FINISHED'
+                ? ('completed' as const)
+                : room.inProgress
+                  ? ('inProgress' as const)
+                  : ('waiting' as const),
             hostUserName: room.hostUserName,
             participantCount: room.participantCount,
             spectatorCount: room.spectatorCount,
