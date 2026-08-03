@@ -741,6 +741,43 @@ const PagerRow = styled.div`
   margin-top: ${({ theme }) => theme.spacing.lg};
 `;
 
+const PagerEllipsis = styled.button`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  border: none;
+  background: none;
+  color: ${({ theme }) => theme.colors.textSubtle};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  cursor: pointer;
+
+  &:hover {
+    color: ${({ theme }) => theme.colors.textMuted};
+  }
+`;
+
+const PAGER_VISIBLE_COUNT = 5;
+
+/**
+ * 현재 페이지가 속한 5개짜리 구간만 번호로 보여주고, 앞/뒤에 더 있으면 "..."로 생략한다.
+ * "..."를 누르면 그 방향으로 한 구간(5페이지)씩 이동한다.
+ */
+function getPagerWindow(currentPage: number, totalPages: number): (number | 'ellipsis')[] {
+  const chunkStart = Math.floor(currentPage / PAGER_VISIBLE_COUNT) * PAGER_VISIBLE_COUNT;
+  const chunkEnd = Math.min(totalPages - 1, chunkStart + PAGER_VISIBLE_COUNT - 1);
+
+  const pages: (number | 'ellipsis')[] = [];
+  if (chunkStart > 0) pages.push('ellipsis');
+  for (let page = chunkStart; page <= chunkEnd; page += 1) {
+    pages.push(page);
+  }
+  if (chunkEnd < totalPages - 1) pages.push('ellipsis');
+
+  return pages;
+}
+
 const PagerButton = styled.button<{ $active?: boolean; $disabled?: boolean }>`
   min-width: 32px;
   height: 32px;
@@ -1643,16 +1680,32 @@ export function TeacherDashboardPage() {
                 >
                   ‹
                 </PagerButton>
-                {Array.from({ length: totalCallPages }, (_, index) => index).map((page) => (
-                  <PagerButton
-                    key={page}
-                    type="button"
-                    $active={callPage === page}
-                    onClick={() => setCallPage(page)}
-                  >
-                    {page + 1}
-                  </PagerButton>
-                ))}
+                {getPagerWindow(callPage, totalCallPages).map((page, index) =>
+                  page === 'ellipsis' ? (
+                    <PagerEllipsis
+                      key={`ellipsis-${index}`}
+                      type="button"
+                      onClick={() =>
+                        setCallPage((current) =>
+                          index === 0
+                            ? Math.max(0, current - PAGER_VISIBLE_COUNT)
+                            : Math.min(totalCallPages - 1, current + PAGER_VISIBLE_COUNT),
+                        )
+                      }
+                    >
+                      …
+                    </PagerEllipsis>
+                  ) : (
+                    <PagerButton
+                      key={page}
+                      type="button"
+                      $active={callPage === page}
+                      onClick={() => setCallPage(page)}
+                    >
+                      {page + 1}
+                    </PagerButton>
+                  ),
+                )}
                 <PagerButton
                   type="button"
                   $disabled={callPage === totalCallPages - 1}
