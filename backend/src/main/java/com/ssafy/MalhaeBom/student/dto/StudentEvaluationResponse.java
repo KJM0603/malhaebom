@@ -27,7 +27,7 @@ public record StudentEvaluationResponse(
       String observation,
       String improvement) {
 
-    private static CriterionResponse from(AiReportCriterion criterion) {
+    static CriterionResponse from(AiReportCriterion criterion) {
       return new CriterionResponse(
           criterion.getId(),
           criterion.getCriterionCode(),
