@@ -121,10 +121,6 @@ const RoleTab = styled.button<{ $active: boolean }>`
 
 const TeacherCodeBox = styled.div`
   margin-top: ${({ theme }) => theme.spacing.md};
-  border: 1.5px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  background: ${({ theme }) => theme.colors.surface};
-  padding: ${({ theme }) => theme.spacing.lg};
 `;
 
 const TeacherCodeHint = styled.p`
