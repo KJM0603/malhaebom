@@ -49,6 +49,12 @@ public class DebateRoomSession {
     /** 그룹을 관리하는 교사 식별자. 일시정지 화면에서 교사 미디어를 식별할 때 사용한다. */
     private Long teacherUserId;
 
+    /** RDB debate_room.room_name 사본. 대기방 상태 브로드캐스트에 함께 실어 보낸다. */
+    private String roomName;
+
+    /** RDB debate_room.debate_topic 사본. 대기방 상태 브로드캐스트에 함께 실어 보낸다. */
+    private String debateTopic;
+
     private String debateType;
 
     private int participantCount;

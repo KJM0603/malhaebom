@@ -410,6 +410,8 @@ public class DebateStartService {
             .debateRoomId(session.getDebateRoomId())
             .hostUserId(session.getHostUserId())
             .teacherUserId(session.getTeacherUserId())
+            .roomName(session.getRoomName())
+            .debateTopic(session.getDebateTopic())
             .debateType(session.getDebateType())
             .participantCount(session.getParticipantCount())
             .prepBetweenEnabled(session.isPrepBetweenEnabled())

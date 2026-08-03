@@ -21,6 +21,12 @@ public class WaitingRoomStateRes {
     @Schema(description = "토론방 식별 번호")
     private Long debateRoomId;
 
+    @Schema(description = "토론방 이름")
+    private String roomName;
+
+    @Schema(description = "토론 주제")
+    private String debateTopic;
+
     @Schema(description = "상태 (WAITING/IN_PROGRESS)")
     private String status;
 
@@ -130,6 +136,8 @@ public class WaitingRoomStateRes {
 
         return WaitingRoomStateRes.builder()
             .debateRoomId(session.getDebateRoomId())
+            .roomName(session.getRoomName())
+            .debateTopic(session.getDebateTopic())
             .status(session.getStatus())
             .paused(session.isPaused())
             .stateVersion(session.getStateVersion())

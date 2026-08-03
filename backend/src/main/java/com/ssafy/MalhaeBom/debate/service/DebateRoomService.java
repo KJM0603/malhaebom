@@ -185,6 +185,8 @@ public class DebateRoomService {
                 learningGroupRepository.findById(request.getGroupId())
                     .orElseThrow(() -> new BusinessException(ErrorCode.GROUP_NOT_FOUND))
                     .getOwnerUserId())
+            .roomName(request.getRoomName())
+            .debateTopic(request.getDebateTopic())
             .debateType(request.getDebateType())
             .participantCount(request.getParticipantCount())
             .prepBetweenEnabled(request.getPrepBetweenEnabled())

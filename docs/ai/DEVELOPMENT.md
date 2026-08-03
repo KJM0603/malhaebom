@@ -394,6 +394,14 @@ POST /internal/backend/v1/evaluations/debate-rooms/{debateRoomId}
 X-AI-Callback-Token: ${RECORDER_AI_TO_BE_TOKEN}
 ```
 
+실제 토론의 STT부터 평가 결과 저장까지 검증할 때는
+[`FEEDBACK_E2E_TEST_GUIDE.md`](../FEEDBACK_E2E_TEST_GUIDE.md)를 따른다. 토론방별
+저장 상태는 전사·평가 본문을 출력하지 않는 다음 도구로 확인한다.
+
+```text
+python tools/feedback_e2e/check_report_state.py <debateRoomId>
+```
+
 Backend 단위·H2 저장 통합 검증은 Java 17 환경에서 다음처럼 실행한다.
 
 ```text
