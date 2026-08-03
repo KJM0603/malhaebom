@@ -82,6 +82,8 @@ export interface DebateRoomDetail {
   endedAt: string | null;
   participantCount: number;
   spectatorCount: number;
+  status: 'WAITING' | 'PREPARING' | 'IN_PROGRESS' | 'FINISHED';
+  inProgress: boolean;
 }
 
 export interface DebateRoomListResult {

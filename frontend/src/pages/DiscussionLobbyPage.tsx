@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import {
   leaveWaitingRoom,
+  releaseWaitingRoomRole,
   resetWaitingRoomRoles,
   selectWaitingRoomRole,
   setWaitingRoomReady,
@@ -1061,14 +1062,21 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    if (selectedByMe) return;
-
     setIsWaitingActionPending(true);
     setWaitingError('');
     try {
-      applyState(await selectWaitingRoomRole(debateRoomId, slot.order, slot.side));
+      const nextState = selectedByMe
+        ? await releaseWaitingRoomRole(debateRoomId, slot.order, slot.side)
+        : await selectWaitingRoomRole(debateRoomId, slot.order, slot.side);
+      applyState(nextState);
     } catch (error) {
-      setWaitingError(error instanceof Error ? error.message : '역할을 선택하지 못했어요.');
+      setWaitingError(
+        error instanceof Error
+          ? error.message
+          : selectedByMe
+            ? '역할을 해제하지 못했어요.'
+            : '역할을 선택하지 못했어요.',
+      );
     } finally {
       setIsWaitingActionPending(false);
     }
