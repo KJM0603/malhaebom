@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -189,8 +189,13 @@ function getAvatarSrc(profileImageId: number) {
 
 export function DiscussionDeviceCheckPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { roomId = 'mock-room' } = useParams<{ roomId: string }>();
   const { user } = useCurrentUser();
+  const routeState = location.state as {
+    roomName?: string | null;
+    debateTopic?: string | null;
+  } | null;
   const videoRef = useRef<HTMLVideoElement>(null);
   const {
     status,
@@ -224,8 +229,11 @@ export function DiscussionDeviceCheckPage() {
 
   const enterLobby = () => {
     window.sessionStorage.setItem(`room:${roomId}:device-check`, 'complete');
+    if (routeState) {
+      window.sessionStorage.setItem(`room:${roomId}:meta`, JSON.stringify(routeState));
+    }
     cleanup();
-    navigate(`/rooms/${roomId}/lobby`);
+    navigate(`/rooms/${roomId}/lobby`, { state: routeState ?? undefined });
   };
 
   return (

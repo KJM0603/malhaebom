@@ -26,6 +26,8 @@ export type WaitingRoomStatus = 'WAITING' | 'PREPARING' | 'IN_PROGRESS' | 'FINIS
 
 export interface WaitingRoomState {
   debateRoomId: number;
+  roomName?: string | null;
+  debateTopic?: string | null;
   status: WaitingRoomStatus;
   stateVersion: number;
   hostUserId: string;
