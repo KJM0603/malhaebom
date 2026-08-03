@@ -15,9 +15,34 @@ interface DebateRoomStateEvent {
   state?: WaitingRoomState;
 }
 
+export interface DebateRoomChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  content: string;
+  sentAt: Date;
+}
+
+interface ChatMessageResponse {
+  senderId: number | string;
+  senderName: string;
+  content: string;
+  sentAt: string;
+}
+
 interface UseDebateRoomStateOptions {
   ensureEntered?: boolean;
   currentUserId?: string;
+}
+
+function toChatMessage(raw: ChatMessageResponse): DebateRoomChatMessage {
+  return {
+    id: `${raw.senderId}-${raw.sentAt}-${raw.content}`,
+    senderId: String(raw.senderId),
+    senderName: raw.senderName,
+    content: raw.content,
+    sentAt: new Date(raw.sentAt),
+  };
 }
 
 export function useDebateRoomState(
@@ -27,6 +52,9 @@ export function useDebateRoomState(
   const [state, setState] = useState<WaitingRoomState | null>(null);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
+  const [chatMessages, setChatMessages] = useState<DebateRoomChatMessage[]>([]);
+  const [chatError, setChatError] = useState('');
+  const clientRef = useRef<Client | null>(null);
   const stateVersionRef = useRef(-1);
   const ensureEnteredRef = useRef(ensureEntered);
   const pendingLeaveRef = useRef<{
@@ -59,9 +87,12 @@ export function useDebateRoomState(
     setState(null);
     setConnected(false);
     setError('');
+    setChatMessages([]);
+    setChatError('');
 
     let cancelled = false;
-    let subscription: StompSubscription | undefined;
+    let stateSubscription: StompSubscription | undefined;
+    let chatSubscription: StompSubscription | undefined;
     const client = new Client({
       webSocketFactory: () => new SockJS('/ws') as unknown as WebSocket,
       beforeConnect: () => {
@@ -74,7 +105,7 @@ export function useDebateRoomState(
       onConnect: () => {
         if (cancelled) return;
         setConnected(true);
-        subscription = client.subscribe(
+        stateSubscription = client.subscribe(
           `/topic/debate-rooms/${debateRoomId}/state`,
           (message: IMessage) => {
             if (cancelled) return;
@@ -94,13 +125,33 @@ export function useDebateRoomState(
             }
           },
         );
+        chatSubscription = client.subscribe(
+          `/topic/debate-rooms/${debateRoomId}/chat`,
+          (message: IMessage) => {
+            if (cancelled) return;
+            try {
+              const raw = JSON.parse(message.body) as ChatMessageResponse;
+              setChatMessages((prev) => [...prev, toChatMessage(raw)]);
+              setChatError('');
+            } catch {
+              setChatError('채팅 메시지를 읽지 못했습니다.');
+            }
+          },
+        );
         void syncSnapshot();
       },
       onDisconnect: () => setConnected(false),
       onWebSocketClose: () => setConnected(false),
-      onStompError: () => setError('토론방 실시간 연결에 문제가 있습니다.'),
-      onWebSocketError: () => setError('토론방 실시간 연결에 문제가 있습니다.'),
+      onStompError: () => {
+        setError('토론방 실시간 연결에 문제가 있습니다.');
+        setChatError('채팅 연결에 문제가 있습니다.');
+      },
+      onWebSocketError: () => {
+        setError('토론방 실시간 연결에 문제가 있습니다.');
+        setChatError('채팅 연결에 문제가 있습니다.');
+      },
     });
+    clientRef.current = client;
 
     const syncSnapshot = async () => {
       try {
@@ -147,7 +198,9 @@ export function useDebateRoomState(
 
     return () => {
       cancelled = true;
-      subscription?.unsubscribe();
+      stateSubscription?.unsubscribe();
+      chatSubscription?.unsubscribe();
+      clientRef.current = null;
       void client.deactivate();
       window.removeEventListener('pagehide', leaveOnPageHide);
       setConnected(false);
@@ -168,5 +221,29 @@ export function useDebateRoomState(
     return nextState;
   }, [applyState, debateRoomId]);
 
-  return { state, error, connected, applyState, refresh };
+  const sendChatMessage = useCallback(
+    async (content: string) => {
+      const client = clientRef.current;
+      if (!client?.connected) {
+        throw new Error('채팅 연결 후 다시 전송해 주세요.');
+      }
+
+      client.publish({
+        destination: `/app/debate-rooms/${debateRoomId}/chat`,
+        body: JSON.stringify({ content }),
+      });
+    },
+    [debateRoomId],
+  );
+
+  return {
+    state,
+    error,
+    connected,
+    applyState,
+    refresh,
+    chatMessages,
+    chatError,
+    sendChatMessage,
+  };
 }

@@ -13,7 +13,7 @@ import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
-import com.ssafy.MalhaeBom.debate.repository.DebateRoomRoleRepository;
+import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.notification.domain.Notification;
 import com.ssafy.MalhaeBom.notification.dto.HelpRequestNotificationEvent;
@@ -39,7 +39,7 @@ class HelpRequestServiceTests {
   @Mock private CurrentUserIdProvider currentUserIdProvider;
   @Mock private UserRepository userRepository;
   @Mock private DebateRoomRepository debateRoomRepository;
-  @Mock private DebateRoomRoleRepository debateRoomRoleRepository;
+  @Mock private DebateRoomAccessService debateRoomAccessService;
   @Mock private HelpRequestLogRepository helpRequestLogRepository;
   @Mock private NotificationRepository notificationRepository;
   @Mock private ApplicationEventPublisher eventPublisher;
@@ -53,7 +53,7 @@ class HelpRequestServiceTests {
             currentUserIdProvider,
             userRepository,
             debateRoomRepository,
-            debateRoomRoleRepository,
+            debateRoomAccessService,
             helpRequestLogRepository,
             notificationRepository,
             eventPublisher);
@@ -67,7 +67,7 @@ class HelpRequestServiceTests {
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
     when(debateRoomRepository.findById(7L)).thenReturn(Optional.of(room));
-    when(debateRoomRoleRepository.existsByUserIdAndDebateRoomId(20L, 7L)).thenReturn(true);
+    when(debateRoomAccessService.canAccess(7L, 20L)).thenReturn(true);
     when(room.getGroup()).thenReturn(group);
     when(room.getRoomName()).thenReturn("토론방");
     when(group.getOwnerUserId()).thenReturn(10L);
@@ -88,12 +88,12 @@ class HelpRequestServiceTests {
   }
 
   @Test
-  void rejectsStudentWhoDoesNotParticipateInDebate() {
+  void rejectsStudentWhoCannotAccessDebateRoom() {
     User student = user(20L, UserRole.ROLE_STUDENT);
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
     when(debateRoomRepository.findById(7L)).thenReturn(Optional.of(mock(DebateRoom.class)));
-    when(debateRoomRoleRepository.existsByUserIdAndDebateRoomId(20L, 7L)).thenReturn(false);
+    when(debateRoomAccessService.canAccess(7L, 20L)).thenReturn(false);
 
     assertThatThrownBy(() -> service.create(7L, new CreateHelpRequest("OTHER", null)))
         .isInstanceOfSatisfying(

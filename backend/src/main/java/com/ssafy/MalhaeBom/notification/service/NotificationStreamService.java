@@ -4,6 +4,7 @@ import com.ssafy.MalhaeBom.notification.dto.HelpRequestNotificationEvent;
 import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -41,6 +42,24 @@ public class NotificationStreamService {
         remove(event.recipientUserId(), emitter);
       }
     }
+  }
+
+  /**
+   * 호출이 없는 동안 연결이 완전히 조용하면 프록시 read timeout에 끊겨 브라우저에 network error가
+   * 뜬다. 주기적으로 주석 프레임을 보내 연결을 살려 두고, 죽은 emitter는 여기서 정리한다.
+   */
+  @Scheduled(fixedDelayString = "${app.notification.stream-heartbeat-ms:15000}")
+  public void sendHeartbeat() {
+    emitters.forEach(
+        (userId, userEmitters) -> {
+          for (SseEmitter emitter : userEmitters) {
+            try {
+              emitter.send(SseEmitter.event().comment("heartbeat"));
+            } catch (IOException | IllegalStateException exception) {
+              remove(userId, emitter);
+            }
+          }
+        });
   }
 
   private void remove(Long userId, SseEmitter emitter) {

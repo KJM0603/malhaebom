@@ -225,7 +225,9 @@ class GroupServiceTests {
     when(learningGroupRepository.findById(1L)).thenReturn(Optional.of(group("AB12", 1L, 10L)));
     PageRequest pageable =
         PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "user.realName"));
-    when(groupMemberRepository.findByGroupIdAndUserRealNameContainingIgnoreCase(1L, "김", pageable))
+    when(groupMemberRepository
+            .findByGroupIdAndUserWithdrawnAtIsNullAndUserRealNameContainingIgnoreCase(
+                1L, "김", pageable))
         .thenReturn(new PageImpl<>(List.of(member(matchingStudent, 1L)), pageable, 1));
     when(debateRoomRoleRepository.countParticipatedDebates(20L, 1L)).thenReturn(7L);
 

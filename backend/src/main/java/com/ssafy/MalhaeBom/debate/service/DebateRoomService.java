@@ -7,6 +7,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.dto.request.DebateRoomCreateReq;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomCommonRes;
+import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomDetailRes;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomListRes;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
@@ -16,9 +17,13 @@ import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -69,7 +74,44 @@ public class DebateRoomService {
 
         Pageable pageable = PageRequest.of(Math.max(page, 0), PAGE_SIZE);
 
-        return DebateRoomListRes.of(debateRoomRepository.searchByGroup(groupId, pageable));
+        Page<DebateRoom> debateRoomPage = debateRoomRepository.searchByGroup(groupId, pageable);
+
+        List<Long> hostUserIds = debateRoomPage.getContent().stream()
+            .map(DebateRoom::getHostUserId)
+            .distinct()
+            .toList();
+        Map<Long, String> hostNamesById = userRepository.findAllById(hostUserIds).stream()
+            .collect(Collectors.toMap(User::getId, User::getRealName));
+
+        List<Long> debateRoomIds = debateRoomPage.getContent().stream()
+            .map(DebateRoom::getId)
+            .toList();
+        Map<Long, DebateRoomSession> sessionsById = new HashMap<>();
+        debateRoomSessionRepository.findAllById(debateRoomIds)
+            .forEach(session -> sessionsById.put(session.getDebateRoomId(), session));
+
+        List<DebateRoomDetailRes> details = debateRoomPage.getContent().stream()
+            .map(debateRoom -> {
+                List<DebateRoomSession.Member> members =
+                    sessionsById.containsKey(debateRoom.getId())
+                        ? sessionsById.get(debateRoom.getId()).getMembers()
+                        : List.of();
+                int participantCount = (int) members.stream()
+                    .filter(member -> DebateRoomSession.ROLE_PARTICIPANT.equals(member.getRole()))
+                    .count();
+                int spectatorCount = (int) members.stream()
+                    .filter(member -> DebateRoomSession.ROLE_SPECTATOR.equals(member.getRole()))
+                    .count();
+
+                return DebateRoomDetailRes.from(
+                    debateRoom,
+                    hostNamesById.get(debateRoom.getHostUserId()),
+                    participantCount,
+                    spectatorCount);
+            })
+            .toList();
+
+        return DebateRoomListRes.of(debateRoomPage, details);
     }
 
     /**

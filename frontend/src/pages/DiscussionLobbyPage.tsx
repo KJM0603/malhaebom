@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import {
+  leaveWaitingRoom,
   resetWaitingRoomRoles,
   selectWaitingRoomRole,
   setWaitingRoomReady,
@@ -37,30 +38,7 @@ interface DebateRoleSlot {
   assignedUserId?: string;
 }
 
-interface ChatMessage {
-  id: string;
-  senderId: string;
-  senderName: string;
-  text: string;
-  createdAt: Date;
-  filterResult: 'clean' | 'masked';
-}
-
 const MAX_CHAT_LENGTH = 120;
-const INAPPROPRIATE_CHAT_PATTERNS = [
-  '시발',
-  '씨발',
-  '병신',
-  '바보',
-  '멍청',
-  '꺼져',
-  '죽어',
-  '좆',
-  '뒤져',
-  '새끼',
-  '머저리',
-  '등신',
-];
 
 const Page = styled.div`
   min-height: 100svh;
@@ -135,6 +113,29 @@ const Chip = styled.span<{ $tone?: 'green' | 'orange' }>`
       color: ${theme.colors.accentHover};
       background: ${theme.colors.primaryLight};
     `}
+`;
+
+const LeaveRoomChip = styled.button`
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+  font-family: inherit;
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.white};
+  background: ${({ theme }) => theme.colors.primary};
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: ${({ theme }) => theme.colors.primaryHover};
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: ${({ theme }) => theme.opacity.disabled};
+  }
 `;
 
 const Main = styled.main`
@@ -764,29 +765,6 @@ function sideEmoji(side: TeamSide) {
   return side === 'pro' ? '👍' : '👎';
 }
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function maskInappropriateChatText(text: string) {
-  let maskedText = text;
-  const matchedPatterns = new Set<string>();
-
-  INAPPROPRIATE_CHAT_PATTERNS.forEach((pattern) => {
-    const matcher = new RegExp(escapeRegExp(pattern), 'gi');
-
-    maskedText = maskedText.replace(matcher, (matched) => {
-      matchedPatterns.add(pattern);
-      return '*'.repeat(matched.length);
-    });
-  });
-
-  return {
-    text: maskedText,
-    filterResult: matchedPatterns.size > 0 ? 'masked' : 'clean',
-  } satisfies Pick<ChatMessage, 'text' | 'filterResult'>;
-}
-
 export function DiscussionLobbyPage() {
   const navigate = useNavigate();
   const { roomId = '' } = useParams<{ roomId: string }>();
@@ -801,6 +779,9 @@ export function DiscussionLobbyPage() {
     connected: stateConnected,
     applyState,
     liveKit: lobbyLiveKit,
+    chatMessages,
+    chatError,
+    sendChatMessage,
   } = useDebateRoomRuntime();
   const [waitingError, setWaitingError] = useState('');
   const [isWaitingActionPending, setIsWaitingActionPending] = useState(false);
@@ -809,7 +790,6 @@ export function DiscussionLobbyPage() {
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [releasedRoleIds, setReleasedRoleIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatText, setChatText] = useState('');
   const [chatNotice, setChatNotice] = useState('');
   const [chatNoticeError, setChatNoticeError] = useState(false);
@@ -915,6 +895,10 @@ export function DiscussionLobbyPage() {
       ? '모든 참여자가 역할을 선택하고 모든 발언 역할을 배정해야 해요.'
       : undefined;
   const startButtonDisabled = isWaitingActionPending;
+  const chatInputDisabled = waitingState?.status !== 'WAITING' || !stateConnected;
+  const chatPlaceholder = stateConnected ? '메시지를 입력해 주세요' : '채팅 연결 중이에요';
+  const waitingStatusMessage =
+    waitingError || lobbyLiveKit.error || '토론방 상태를 불러오는 중입니다.';
 
   const participantRoleByUserId = useMemo(() => {
     const map = new Map<string, DebateRoleSlot[]>();
@@ -945,6 +929,14 @@ export function DiscussionLobbyPage() {
       setWaitingError('');
     }
   }, [stateError, waitingState]);
+
+  useEffect(() => {
+    if (!chatError) {
+      return;
+    }
+    setChatNotice(chatError);
+    setChatNoticeError(true);
+  }, [chatError]);
 
   useEffect(() => {
     setHighlightedRoleIds((previous) => {
@@ -980,9 +972,7 @@ export function DiscussionLobbyPage() {
     }
     if (waitingState?.status === 'FINISHED') {
       navigate(
-        user.role === 'teacher'
-          ? `/teacher/rooms/${roomId}/result`
-          : `/rooms/${roomId}/result`,
+        user.role === 'teacher' ? `/teacher/rooms/${roomId}/result` : `/rooms/${roomId}/result`,
         { replace: true },
       );
     }
@@ -1033,6 +1023,20 @@ export function DiscussionLobbyPage() {
     }
   };
 
+  const leaveRoom = async () => {
+    if (isWaitingActionPending) return;
+
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      await leaveWaitingRoom(debateRoomId);
+      navigate('/');
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '토론방을 나가지 못했어요.');
+      setIsWaitingActionPending(false);
+    }
+  };
+
   const toggleSpectatorMode = async () => {
     if (participantSeatFull) {
       return;
@@ -1053,7 +1057,7 @@ export function DiscussionLobbyPage() {
     }
   };
 
-  const handleChatSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleChatSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const nextText = chatText.trim();
@@ -1063,20 +1067,15 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    const filteredChat = maskInappropriateChatText(nextText);
-    const nextMessage: ChatMessage = {
-      id: `local-${Date.now()}`,
-      senderId: currentUserId,
-      senderName: user.name,
-      text: filteredChat.text,
-      createdAt: new Date(),
-      filterResult: filteredChat.filterResult,
-    };
-
-    setChatMessages((prev) => [...prev, nextMessage]);
-    setChatText('');
-    setChatNotice('');
-    setChatNoticeError(false);
+    try {
+      await sendChatMessage(nextText);
+      setChatText('');
+      setChatNotice('');
+      setChatNoticeError(false);
+    } catch (error) {
+      setChatNotice(error instanceof Error ? error.message : '메시지를 전송하지 못했습니다.');
+      setChatNoticeError(true);
+    }
   };
 
   const toggleReady = async () => {
@@ -1172,6 +1171,9 @@ export function DiscussionLobbyPage() {
             <RoomMeta>역할을 선택하고 준비 상태를 확인해 주세요.</RoomMeta>
           </RoomTitleGroup>
           <HeaderChips>
+            <LeaveRoomChip disabled={isWaitingActionPending} onClick={() => void leaveRoom()}>
+              토론방 나가기
+            </LeaveRoomChip>
             <StatusBadge status="waiting" tone="solid" />
             <Chip $tone={stateConnected ? 'green' : 'orange'}>
               {stateConnected ? '실시간 연결' : '연결 중'}
@@ -1193,10 +1195,10 @@ export function DiscussionLobbyPage() {
         </RoomHeaderInner>
       </RoomHeader>
 
-      {(waitingError || lobbyLiveKit.error) && (
+      {!waitingState && (
         <Main>
           <EmptyState role="alert" aria-live="assertive">
-            {waitingError || lobbyLiveKit.error}
+            {waitingStatusMessage}
             {lobbyLiveKit.status === 'error' && (
               <>
                 {' '}
@@ -1209,219 +1211,227 @@ export function DiscussionLobbyPage() {
         </Main>
       )}
 
-      <Main>
-        <SideStack>
-          <PeoplePanel size="md">
-            <PanelTitleRow>
-              <PanelTitle>참여자 목록</PanelTitle>
-              <CountText>{participants.length}명</CountText>
-            </PanelTitleRow>
-            <PersonList>
-              {participants.length === 0 ? (
-                <EmptyState>아직 참여자가 없어요.</EmptyState>
-              ) : (
-                participants.map((participant) => {
-                  const participantRoles = participantRoleByUserId.get(participant.id) ?? [];
-                  const tag = getParticipantRoleTag(participant, participantRoles);
-                  const tagTone = getParticipantTagTone(participant, participantRoles);
-                  const roleTitle = participantRoles.map((role) => role.title).join(', ');
-                  const isCurrent = participant.id === currentUserId;
+      {waitingState && (
+        <Main>
+          <SideStack>
+            <PeoplePanel size="md">
+              <PanelTitleRow>
+                <PanelTitle>참여자 목록</PanelTitle>
+                <CountText>{participants.length}명</CountText>
+              </PanelTitleRow>
+              <PersonList>
+                {participants.length === 0 ? (
+                  <EmptyState>아직 참여자가 없어요.</EmptyState>
+                ) : (
+                  participants.map((participant) => {
+                    const participantRoles = participantRoleByUserId.get(participant.id) ?? [];
+                    const tag = getParticipantRoleTag(participant, participantRoles);
+                    const tagTone = getParticipantTagTone(participant, participantRoles);
+                    const roleTitle = participantRoles.map((role) => role.title).join(', ');
+                    const isCurrent = participant.id === currentUserId;
 
-                  return (
-                    <PersonRow
-                      key={participant.id}
-                      $current={isCurrent}
-                      title={roleTitle || undefined}
-                    >
-                      <PersonAvatar src={getAvatarSrc(participant.avatarId)} alt="" />
-                      <PersonName>{participant.name}</PersonName>
-                      {isCurrent && <MyTag>나</MyTag>}
-                      <ReadyMark $tone={tagTone}>{tag}</ReadyMark>
-                    </PersonRow>
-                  );
-                })
-              )}
-            </PersonList>
-          </PeoplePanel>
-
-          <PeoplePanel size="md">
-            <PanelTitleRow>
-              <PanelTitle>관전자 목록</PanelTitle>
-              <PanelActions>
-                <CountText>{spectators.length}명</CountText>
-                <SpectatorButton
-                  variant={isSpectating ? 'primary' : 'secondary'}
-                  $disabledShadow={isSpectating ? 'primary' : 'secondary'}
-                  size="sm"
-                  disabled={spectatorButtonDisabled || isWaitingActionPending}
-                  title={spectatorButtonHint}
-                  onClick={toggleSpectatorMode}
-                >
-                  {isSpectating ? '관전취소' : '관전하기'}
-                </SpectatorButton>
-              </PanelActions>
-            </PanelTitleRow>
-            {spectatorButtonHint && <PanelHint>{spectatorButtonHint}</PanelHint>}
-            <PersonList>
-              {spectators.length === 0 ? (
-                <EmptyState>아직 관전자가 없어요.</EmptyState>
-              ) : (
-                spectators.map((spectator) => {
-                  const isCurrent = spectator.id === currentUserId;
-
-                  return (
-                    <PersonRow key={spectator.id} $current={isCurrent}>
-                      <PersonAvatar src={getAvatarSrc(spectator.avatarId)} alt="" />
-                      <PersonName>{spectator.name}</PersonName>
-                      {isCurrent && <MyTag>나</MyTag>}
-                      <ReadyMark $tone="neutral">관전</ReadyMark>
-                    </PersonRow>
-                  );
-                })
-              )}
-            </PersonList>
-          </PeoplePanel>
-        </SideStack>
-
-        <RoleArea>
-          <TeamHeaderGrid>
-            {(['pro', 'con'] as TeamSide[]).map((side) => (
-              <TeamHeading
-                key={side}
-                $side={side}
-                $disabled={isSpectating || (!!selectedSide && selectedSide !== side)}
-              >
-                <TeamTitle>
-                  {sideEmoji(side)} {sideLabel(side)}
-                </TeamTitle>
-                <TeamHint>
-                  {selectedSide === side
-                    ? '이 팀 안에서 여러 발언 역할을 고를 수 있어요'
-                    : selectedSide
-                      ? '반대팀을 선택 중이라 잠시 비활성화됐어요'
-                      : '역할을 선택하면 다른팀 선택이 잠겨요'}
-                </TeamHint>
-              </TeamHeading>
-            ))}
-          </TeamHeaderGrid>
-
-          <RoleRows>
-            {roleRows.map((row, rowIndex) => (
-              <RolePair key={row.map((slot) => slot?.id ?? `empty-${rowIndex}`).join('-')}>
-                {row.map((slot, cellIndex) => {
-                  if (!slot) {
                     return (
-                      <RoleSlotPlaceholder
-                        key={`placeholder-${rowIndex}-${cellIndex}`}
-                        aria-hidden="true"
-                      />
+                      <PersonRow
+                        key={participant.id}
+                        $current={isCurrent}
+                        title={roleTitle || undefined}
+                      >
+                        <PersonAvatar src={getAvatarSrc(participant.avatarId)} alt="" />
+                        <PersonName>{participant.name}</PersonName>
+                        {isCurrent && <MyTag>나</MyTag>}
+                        <ReadyMark $tone={tagTone}>{tag}</ReadyMark>
+                      </PersonRow>
                     );
+                  })
+                )}
+              </PersonList>
+            </PeoplePanel>
+
+            <PeoplePanel size="md">
+              <PanelTitleRow>
+                <PanelTitle>관전자 목록</PanelTitle>
+                <PanelActions>
+                  <CountText>{spectators.length}명</CountText>
+                  <SpectatorButton
+                    variant={isSpectating ? 'primary' : 'secondary'}
+                    $disabledShadow={isSpectating ? 'primary' : 'secondary'}
+                    size="sm"
+                    disabled={spectatorButtonDisabled || isWaitingActionPending}
+                    title={spectatorButtonHint}
+                    onClick={toggleSpectatorMode}
+                  >
+                    {isSpectating ? '관전취소' : '관전하기'}
+                  </SpectatorButton>
+                </PanelActions>
+              </PanelTitleRow>
+              {spectatorButtonHint && <PanelHint>{spectatorButtonHint}</PanelHint>}
+              <PersonList>
+                {spectators.length === 0 ? (
+                  <EmptyState>아직 관전자가 없어요.</EmptyState>
+                ) : (
+                  spectators.map((spectator) => {
+                    const isCurrent = spectator.id === currentUserId;
+
+                    return (
+                      <PersonRow key={spectator.id} $current={isCurrent}>
+                        <PersonAvatar src={getAvatarSrc(spectator.avatarId)} alt="" />
+                        <PersonName>{spectator.name}</PersonName>
+                        {isCurrent && <MyTag>나</MyTag>}
+                        <ReadyMark $tone="neutral">관전</ReadyMark>
+                      </PersonRow>
+                    );
+                  })
+                )}
+              </PersonList>
+            </PeoplePanel>
+          </SideStack>
+
+          <RoleArea>
+            <TeamHeaderGrid>
+              {(['pro', 'con'] as TeamSide[]).map((side) => (
+                <TeamHeading
+                  key={side}
+                  $side={side}
+                  $disabled={isSpectating || (!!selectedSide && selectedSide !== side)}
+                >
+                  <TeamTitle>
+                    {sideEmoji(side)} {sideLabel(side)}
+                  </TeamTitle>
+                  <TeamHint>
+                    {selectedSide === side
+                      ? '이 팀 안에서 여러 발언 역할을 고를 수 있어요'
+                      : selectedSide
+                        ? '반대팀을 선택 중이라 잠시 비활성화됐어요'
+                        : '역할을 선택하면 다른팀 선택이 잠겨요'}
+                  </TeamHint>
+                </TeamHeading>
+              ))}
+            </TeamHeaderGrid>
+
+            <RoleRows>
+              {roleRows.map((row, rowIndex) => (
+                <RolePair key={row.map((slot) => slot?.id ?? `empty-${rowIndex}`).join('-')}>
+                  {row.map((slot, cellIndex) => {
+                    if (!slot) {
+                      return (
+                        <RoleSlotPlaceholder
+                          key={`placeholder-${rowIndex}-${cellIndex}`}
+                          aria-hidden="true"
+                        />
+                      );
+                    }
+
+                    const assignedToMe = slot.assignedUserId === currentUserId;
+                    const releasedByMe = releasedRoleIds.includes(slot.id);
+                    const selected =
+                      selectedRoleIds.includes(slot.id) || (assignedToMe && !releasedByMe);
+                    const assignedUserId = selected
+                      ? currentUserId
+                      : releasedByMe
+                        ? undefined
+                        : slot.assignedUserId;
+                    const assignee = assignedUserId
+                      ? participantById.get(assignedUserId)
+                      : undefined;
+                    const assigneeLabel =
+                      assignedUserId === currentUserId ? '나' : (assignee?.name ?? '');
+                    const occupiedByOther =
+                      !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
+                    const disabled =
+                      isWaitingActionPending ||
+                      isSpectating ||
+                      occupiedByOther ||
+                      (!!selectedSide && selectedSide !== slot.side);
+
+                    return (
+                      <RoleButton
+                        key={slot.id}
+                        type="button"
+                        $side={slot.side}
+                        $selected={selected}
+                        $occupied={!!assignee && !selected}
+                        $highlighted={highlightedRoleIds.includes(slot.id) && !slot.assignedUserId}
+                        disabled={disabled}
+                        aria-pressed={selected}
+                        onClick={() => handleRoleClick(slot)}
+                      >
+                        <OrderBadge $side={slot.side} $selected={selected}>
+                          {slot.order}
+                        </OrderBadge>
+                        <RoleAvatarSlot>
+                          {assignee && <RoleAvatar src={getAvatarSrc(assignee.avatarId)} alt="" />}
+                        </RoleAvatarSlot>
+                        <RoleContent>
+                          {assignee && <AssigneeName>{assigneeLabel}</AssigneeName>}
+                          <RoleName>{slot.title}</RoleName>
+                          {slot.description && (
+                            <RoleDescription>{slot.description}</RoleDescription>
+                          )}
+                          <RoleFooter>
+                            {slot.seconds > 0 && (
+                              <MiniBadge>{formatSeconds(slot.seconds)}</MiniBadge>
+                            )}
+                            {assignee ? (
+                              <MiniBadge $selected={selected}>
+                                {selected ? '클릭해 해제' : '참여 확정'}
+                              </MiniBadge>
+                            ) : null}
+                          </RoleFooter>
+                        </RoleContent>
+                      </RoleButton>
+                    );
+                  })}
+                </RolePair>
+              ))}
+            </RoleRows>
+          </RoleArea>
+
+          <ChatPanel size="md">
+            <PanelTitleRow>
+              <PanelTitle>실시간 채팅</PanelTitle>
+              <CountText>{chatMessages.length}개</CountText>
+            </PanelTitleRow>
+            <ChatList ref={chatListRef} aria-live="polite">
+              {chatMessages.map((message) => (
+                <ChatBubble
+                  key={message.id}
+                  $mine={message.senderId === currentUserId}
+                  $masked={false}
+                >
+                  <ChatWho>
+                    <span>{message.senderId === currentUserId ? '나' : message.senderName}</span>
+                    <ChatMeta>{formatChatTime(message.sentAt)}</ChatMeta>
+                  </ChatWho>
+                  <ChatText>{message.content}</ChatText>
+                </ChatBubble>
+              ))}
+            </ChatList>
+            <ChatForm onSubmit={handleChatSubmit}>
+              <ChatInput
+                aria-label="채팅 메시지"
+                maxLength={MAX_CHAT_LENGTH}
+                placeholder={chatPlaceholder}
+                value={chatText}
+                disabled={chatInputDisabled}
+                onChange={(event) => {
+                  setChatText(event.target.value);
+                  if (chatNoticeError) {
+                    setChatNotice('');
+                    setChatNoticeError(false);
                   }
-
-                  const assignedToMe = slot.assignedUserId === currentUserId;
-                  const releasedByMe = releasedRoleIds.includes(slot.id);
-                  const selected =
-                    selectedRoleIds.includes(slot.id) || (assignedToMe && !releasedByMe);
-                  const assignedUserId = selected
-                    ? currentUserId
-                    : releasedByMe
-                      ? undefined
-                      : slot.assignedUserId;
-                  const assignee = assignedUserId ? participantById.get(assignedUserId) : undefined;
-                  const assigneeLabel =
-                    assignedUserId === currentUserId ? '나' : (assignee?.name ?? '');
-                  const occupiedByOther =
-                    !!slot.assignedUserId && slot.assignedUserId !== currentUserId;
-                  const disabled =
-                    isWaitingActionPending ||
-                    isSpectating ||
-                    occupiedByOther ||
-                    (!!selectedSide && selectedSide !== slot.side);
-
-                  return (
-                    <RoleButton
-                      key={slot.id}
-                      type="button"
-                      $side={slot.side}
-                      $selected={selected}
-                      $occupied={!!assignee && !selected}
-                      $highlighted={highlightedRoleIds.includes(slot.id) && !slot.assignedUserId}
-                      disabled={disabled}
-                      aria-pressed={selected}
-                      onClick={() => handleRoleClick(slot)}
-                    >
-                      <OrderBadge $side={slot.side} $selected={selected}>
-                        {slot.order}
-                      </OrderBadge>
-                      <RoleAvatarSlot>
-                        {assignee && <RoleAvatar src={getAvatarSrc(assignee.avatarId)} alt="" />}
-                      </RoleAvatarSlot>
-                      <RoleContent>
-                        {assignee && <AssigneeName>{assigneeLabel}</AssigneeName>}
-                        <RoleName>{slot.title}</RoleName>
-                        {slot.description && <RoleDescription>{slot.description}</RoleDescription>}
-                        <RoleFooter>
-                          {slot.seconds > 0 && <MiniBadge>{formatSeconds(slot.seconds)}</MiniBadge>}
-                          {assignee ? (
-                            <MiniBadge $selected={selected}>
-                              {selected ? '클릭해 해제' : '참여 확정'}
-                            </MiniBadge>
-                          ) : null}
-                        </RoleFooter>
-                      </RoleContent>
-                    </RoleButton>
-                  );
-                })}
-              </RolePair>
-            ))}
-          </RoleRows>
-        </RoleArea>
-
-        <ChatPanel size="md">
-          <PanelTitleRow>
-            <PanelTitle>실시간 채팅</PanelTitle>
-            <CountText>{chatMessages.length}개</CountText>
-          </PanelTitleRow>
-          <ChatList ref={chatListRef} aria-live="polite">
-            {chatMessages.map((message) => (
-              <ChatBubble
-                key={message.id}
-                $mine={message.senderId === currentUserId}
-                $masked={message.filterResult === 'masked'}
-              >
-                <ChatWho>
-                  <span>{message.senderId === currentUserId ? '나' : message.senderName}</span>
-                  <ChatMeta>{formatChatTime(message.createdAt)}</ChatMeta>
-                </ChatWho>
-                <ChatText>{message.text}</ChatText>
-              </ChatBubble>
-            ))}
-          </ChatList>
-          <ChatForm onSubmit={handleChatSubmit}>
-            <ChatInput
-              aria-label="채팅 메시지"
-              maxLength={MAX_CHAT_LENGTH}
-              placeholder="채팅 WebSocket 연결이 필요해요"
-              value={chatText}
-              disabled
-              onChange={(event) => {
-                setChatText(event.target.value);
-                if (chatNoticeError) {
-                  setChatNotice('');
-                  setChatNoticeError(false);
-                }
-              }}
-            />
-            <Button type="submit" variant="secondary" disabled>
-              전송
-            </Button>
-          </ChatForm>
-          <ChatNotice $error={chatNoticeError}>
-            {chatNotice && `${chatNotice} `}
-            {chatText.length}/{MAX_CHAT_LENGTH}
-          </ChatNotice>
-        </ChatPanel>
-      </Main>
+                }}
+              />
+              <Button type="submit" variant="secondary" disabled={chatInputDisabled}>
+                전송
+              </Button>
+            </ChatForm>
+            <ChatNotice $error={chatNoticeError}>
+              {chatNotice && `${chatNotice} `}
+              {chatText.length}/{MAX_CHAT_LENGTH}
+            </ChatNotice>
+          </ChatPanel>
+        </Main>
+      )}
 
       <FooterBar>
         <FooterInner>

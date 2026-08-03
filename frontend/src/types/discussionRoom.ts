@@ -43,6 +43,9 @@ export interface DiscussionRoomSummary {
   topic: string;
   formatName: string;
   status: DiscussionRoomStatus;
+  hostUserName: string | null;
+  participantCount: number;
+  spectatorCount: number;
 }
 
 export interface DebateRoomCreateRequest {
@@ -73,9 +76,12 @@ export interface DebateRoomDetail {
   debateTopic: string;
   debateType: string;
   hostUserId: number;
+  hostUserName: string | null;
   groupId: number;
   createdAt: string;
   endedAt: string | null;
+  participantCount: number;
+  spectatorCount: number;
 }
 
 export interface DebateRoomListResult {

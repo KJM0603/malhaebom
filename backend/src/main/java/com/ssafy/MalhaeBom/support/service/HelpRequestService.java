@@ -5,7 +5,7 @@ import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
-import com.ssafy.MalhaeBom.debate.repository.DebateRoomRoleRepository;
+import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import com.ssafy.MalhaeBom.notification.domain.Notification;
 import com.ssafy.MalhaeBom.notification.dto.HelpRequestNotificationEvent;
 import com.ssafy.MalhaeBom.notification.repository.NotificationRepository;
@@ -28,7 +28,7 @@ public class HelpRequestService {
   private final CurrentUserIdProvider currentUserIdProvider;
   private final UserRepository userRepository;
   private final DebateRoomRepository debateRoomRepository;
-  private final DebateRoomRoleRepository debateRoomRoleRepository;
+  private final DebateRoomAccessService debateRoomAccessService;
   private final HelpRequestLogRepository helpRequestLogRepository;
   private final NotificationRepository notificationRepository;
   private final ApplicationEventPublisher eventPublisher;
@@ -37,14 +37,14 @@ public class HelpRequestService {
       CurrentUserIdProvider currentUserIdProvider,
       UserRepository userRepository,
       DebateRoomRepository debateRoomRepository,
-      DebateRoomRoleRepository debateRoomRoleRepository,
+      DebateRoomAccessService debateRoomAccessService,
       HelpRequestLogRepository helpRequestLogRepository,
       NotificationRepository notificationRepository,
       ApplicationEventPublisher eventPublisher) {
     this.currentUserIdProvider = currentUserIdProvider;
     this.userRepository = userRepository;
     this.debateRoomRepository = debateRoomRepository;
-    this.debateRoomRoleRepository = debateRoomRoleRepository;
+    this.debateRoomAccessService = debateRoomAccessService;
     this.helpRequestLogRepository = helpRequestLogRepository;
     this.notificationRepository = notificationRepository;
     this.eventPublisher = eventPublisher;
@@ -57,7 +57,9 @@ public class HelpRequestService {
         debateRoomRepository
             .findById(debateRoomId)
             .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-    if (!debateRoomRoleRepository.existsByUserIdAndDebateRoomId(student.getId(), debateRoomId)) {
+    // 발언 슬롯 배정(debate_room_role)은 토론 시작 시점에만 생기므로 관전자와 슬롯 없는
+    // 참가자가 호출하지 못했다. 토론방 접근 권한과 같은 기준(그룹 소유자·구성원)으로 맞춘다.
+    if (!debateRoomAccessService.canAccess(debateRoomId, student.getId())) {
       throw new BusinessException(ErrorCode.FORBIDDEN);
     }
 
