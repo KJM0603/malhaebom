@@ -182,6 +182,20 @@ class DebateStageTransitionServiceTests {
     }
 
     @Test
+    void reappliesMediaPolicyWhileTheDebateIsPausedWithoutAdvancingTheStage() {
+        DebateRoomSession session = session();
+        session.beginSpeech(60, 0L);
+        session.pause(1_000L);
+        when(sessionRepository.findAll()).thenReturn(List.of(session));
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        service.advanceExpiredStages();
+
+        verify(controlExecutor).enforceCurrentPolicy(session);
+        verify(controlExecutor, never()).apply(any(), any());
+    }
+
+    @Test
     void rejectsManualAdvanceAfterTheSpeakerLosesGroupAccess() {
         when(currentUserIdProvider.currentUserId()).thenReturn(1L);
         when(roomAccessService.canAccess(10L, 1L)).thenReturn(false);

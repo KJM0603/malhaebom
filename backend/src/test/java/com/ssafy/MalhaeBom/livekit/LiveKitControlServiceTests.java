@@ -164,6 +164,41 @@ class LiveKitControlServiceTests {
         .mutePublishedTrack(any(), any(), Mockito.eq("video-1"), any(Boolean.class));
   }
 
+  @Test
+  void appliesTeacherMediaOverridesBeforeTheDefaultDebatePolicy() {
+    LivekitModels.TrackInfo audio = track("audio-1", LivekitModels.TrackType.AUDIO, true);
+    LivekitModels.TrackInfo video = track("video-1", LivekitModels.TrackType.VIDEO, false);
+    LivekitModels.ParticipantInfo user1 = participant("user-1", List.of(audio, video));
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of(user1));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, "audio-1", "video-1"));
+
+    DebateRoomSession session = session(List.of(), DebateRoomSession.STATUS_IN_PROGRESS);
+    session.setMediaOverride(1L, true, true);
+    session.setMediaOverride(1L, false, false);
+
+    LiveKitControlPort.Result result = service.apply(session, Set.of(1L));
+
+    assertThat(result.failedUserIds()).isEmpty();
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "audio-1", false);
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", true);
+  }
+
+  @Test
+  void appliesOneMediaOverrideEvenWhenTheOtherTrackIsMissing() {
+    LivekitModels.TrackInfo video = track("video-1", LivekitModels.TrackType.VIDEO, false);
+    LivekitModels.ParticipantInfo user1 = participant("user-1", List.of(video));
+    when(roomAdminClient.listParticipants("room-10")).thenReturn(List.of(user1));
+    when(trackRegistryService.mergeVisibleTracks(10L, 1L, user1))
+        .thenReturn(registry(1L, null, "video-1"));
+
+    DebateRoomSession session = session(List.of(), DebateRoomSession.STATUS_IN_PROGRESS);
+    session.setMediaOverride(1L, false, false);
+
+    assertThat(service.applyParticipantTrackPolicy(session, 1L, false)).isTrue();
+    verify(roomAdminClient).mutePublishedTrack("room-10", "user-1", "video-1", true);
+  }
+
   private LivekitModels.ParticipantInfo participant(String identity) {
     return participant(identity, List.of());
   }

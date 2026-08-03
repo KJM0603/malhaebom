@@ -30,7 +30,10 @@ public class LiveKitTokenService {
    */
   public String createJoinToken(Long debateRoomId, Long userId, ParticipantType participantType) {
     return createJoinToken(
-        debateRoomId, userId, participantType, participantType == ParticipantType.PARTICIPANT);
+        debateRoomId,
+        userId,
+        participantType,
+        participantType == ParticipantType.PARTICIPANT || participantType == ParticipantType.TEACHER);
   }
 
   /** Creates a subscribe-only token for the server-side recorder participant. */
@@ -57,12 +60,14 @@ public class LiveKitTokenService {
     AccessToken token = new AccessToken(properties.apiKey(), properties.apiSecret());
     token.setIdentity(identity(userId));
     token.setTtl(properties.tokenTtlSeconds() * 1000L);
+    boolean publishAllowed = canPublish &&
+        (participantType == ParticipantType.PARTICIPANT || participantType == ParticipantType.TEACHER);
     token.addGrants(
         new RoomJoin(true),
         new RoomName(roomName(debateRoomId)),
-        new CanPublish(participantType == ParticipantType.PARTICIPANT && canPublish),
+        new CanPublish(publishAllowed),
         new CanSubscribe(true),
-        new CanPublishData(participantType == ParticipantType.PARTICIPANT && canPublish));
+        new CanPublishData(publishAllowed));
 
     return token.toJwt();
   }

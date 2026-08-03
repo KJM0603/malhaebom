@@ -255,7 +255,8 @@ public class DebateStageTransitionService {
     }
 
     private void validateManualAdvance(DebateRoomSession session, Long requesterUserId) {
-        if (!DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
+        if (!DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())
+            || session.isPaused()) {
             throw new BusinessException(ErrorCode.DEBATE_NOT_IN_PROGRESS);
         }
         if (!session.getCurrentSpeakerIds().contains(requesterUserId)) {
@@ -272,6 +273,9 @@ public class DebateStageTransitionService {
     }
 
     private boolean isSchedulable(DebateRoomSession session, Instant now) {
+        if (session.isPaused()) {
+            return false;
+        }
         if (!DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
             && !DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
             retryBackoffs.remove(session.getDebateRoomId());
@@ -305,6 +309,7 @@ public class DebateStageTransitionService {
         return DebateRoomSession.builder()
             .debateRoomId(session.getDebateRoomId())
             .hostUserId(session.getHostUserId())
+            .teacherUserId(session.getTeacherUserId())
             .debateType(session.getDebateType())
             .participantCount(session.getParticipantCount())
             .prepBetweenEnabled(session.isPrepBetweenEnabled())
@@ -312,6 +317,8 @@ public class DebateStageTransitionService {
             .prepFinalEnabled(session.isPrepFinalEnabled())
             .prepFinalSeconds(session.getPrepFinalSeconds())
             .status(session.getStatus())
+            .paused(session.isPaused())
+            .pausedAtEpochMillis(session.getPausedAtEpochMillis())
             .stateVersion(session.getStateVersion())
             .recorderSessionId(session.getRecorderSessionId())
             .currentStageOrder(session.getCurrentStageOrder())
@@ -319,6 +326,15 @@ public class DebateStageTransitionService {
             .remainingStageTimeSeconds(session.getRemainingStageTimeSeconds())
             .stageElapsedSeconds(session.getStageElapsedSeconds())
             .stageEndsAtEpochMillis(session.getStageEndsAtEpochMillis())
+            .mediaOverrides((session.getMediaOverrides() == null ? java.util.Map.<Long, DebateRoomSession.MediaOverride>of() : session.getMediaOverrides()).entrySet().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                    java.util.Map.Entry::getKey,
+                    entry -> DebateRoomSession.MediaOverride.builder()
+                        .audioEnabled(entry.getValue().getAudioEnabled())
+                        .videoEnabled(entry.getValue().getVideoEnabled())
+                        .build(),
+                    (left, right) -> left,
+                    java.util.LinkedHashMap::new)))
             .steps(session.getSteps().stream().map(this::copyStep).toList())
             .roleAssignments(session.getRoleAssignments().stream().map(this::copyAssignment).toList())
             .members(session.getMembers().stream().map(this::copyMember).toList())

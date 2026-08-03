@@ -5,6 +5,8 @@ export interface WaitingRoomParticipant {
   userName: string;
   team: string | null;
   ready: boolean;
+  audioEnabled: boolean;
+  videoEnabled: boolean;
   slotOrders: number[];
 }
 
@@ -27,8 +29,10 @@ export type WaitingRoomStatus = 'WAITING' | 'PREPARING' | 'IN_PROGRESS' | 'FINIS
 export interface WaitingRoomState {
   debateRoomId: number;
   status: WaitingRoomStatus;
+  paused: boolean;
   stateVersion: number;
   hostUserId: string;
+  teacherUserId: string | null;
   participantCount: number;
   canStart: boolean;
   currentStageOrder: number | null;
@@ -120,4 +124,36 @@ export function advanceWaitingRoom(debateRoomId: number): Promise<WaitingRoomSta
     method: 'POST',
     auth: true,
   });
+}
+
+export function pauseWaitingRoom(debateRoomId: number): Promise<WaitingRoomState> {
+  return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/pause'), {
+    method: 'POST',
+    auth: true,
+  });
+}
+
+export function resumeWaitingRoom(debateRoomId: number): Promise<WaitingRoomState> {
+  return apiFetch<WaitingRoomState>(roomPath(debateRoomId, '/resume'), {
+    method: 'POST',
+    auth: true,
+  });
+}
+
+export type ParticipantMediaType = 'audio' | 'video';
+
+export function setParticipantMedia(
+  debateRoomId: number,
+  userId: string,
+  mediaType: ParticipantMediaType,
+  enabled: boolean,
+): Promise<WaitingRoomState> {
+  return apiFetch<WaitingRoomState>(
+    roomPath(debateRoomId, `/participants/${encodeURIComponent(userId)}/media`),
+    {
+      method: 'PATCH',
+      auth: true,
+      body: { mediaType, enabled },
+    },
+  );
 }

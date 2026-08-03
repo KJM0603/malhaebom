@@ -26,7 +26,8 @@ public class DebateStateMachine {
     }
 
     public Transition advanceManually(DebateRoomSession session, Instant now) {
-        if (!DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
+        if (!DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())
+            || session.isPaused()) {
             return Transition.unchanged();
         }
 
@@ -78,6 +79,9 @@ public class DebateStateMachine {
     }
 
     private boolean isDue(DebateRoomSession session, Instant now) {
+        if (session.isPaused()) {
+            return false;
+        }
         if (!DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
             && !DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
             return false;
