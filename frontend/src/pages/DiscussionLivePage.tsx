@@ -234,7 +234,10 @@ const StageSplit = styled.div<{ $count: number }>`
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: repeat(${({ $count }) => Math.min(Math.max($count, 1), 2)}, minmax(0, 1fr));
+  grid-template-columns: repeat(
+    ${({ $count }) => Math.min(Math.max($count, 1), 2)},
+    minmax(0, 1fr)
+  );
   gap: ${({ theme }) => theme.spacing.md};
 `;
 
@@ -928,9 +931,7 @@ export function DiscussionLivePage() {
             speaker.order === progress.currentStepOrder &&
             progress.currentSpeakerUserIds.includes(speaker.userId),
         ),
-      ).sort(
-        (left, right) => STAGE_SIDE_ORDER[left.side] - STAGE_SIDE_ORDER[right.side],
-      ),
+      ).sort((left, right) => STAGE_SIDE_ORDER[left.side] - STAGE_SIDE_ORDER[right.side]),
     [progress.currentStepOrder, progress.currentSpeakerUserIds, speakers],
   );
   const stageSide =
@@ -998,7 +999,11 @@ export function DiscussionLivePage() {
 
   useEffect(() => {
     if (liveRoomState?.status !== 'FINISHED') return;
-    navigate(isParticipant && user.role === 'student' ? `/rooms/${roomId}/result` : '/');
+    if (user.role === 'teacher') {
+      navigate(`/teacher/rooms/${roomId}/result?spectator=1`);
+      return;
+    }
+    navigate(`/rooms/${roomId}/result${isParticipant ? '' : '?spectator=1'}`);
   }, [isParticipant, liveRoomState?.status, navigate, roomId, user.role]);
 
   const passTurn = async () => {
