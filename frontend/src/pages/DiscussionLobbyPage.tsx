@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useNavigate, useParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import {
+  leaveWaitingRoom,
   resetWaitingRoomRoles,
   selectWaitingRoomRole,
   setWaitingRoomReady,
@@ -135,6 +136,29 @@ const Chip = styled.span<{ $tone?: 'green' | 'orange' }>`
       color: ${theme.colors.accentHover};
       background: ${theme.colors.primaryLight};
     `}
+`;
+
+const LeaveRoomChip = styled.button`
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+  font-family: inherit;
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.white};
+  background: ${({ theme }) => theme.colors.primary};
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: ${({ theme }) => theme.colors.primaryHover};
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: ${({ theme }) => theme.opacity.disabled};
+  }
 `;
 
 const Main = styled.main`
@@ -961,9 +985,7 @@ export function DiscussionLobbyPage() {
     }
     if (waitingState?.status === 'FINISHED') {
       navigate(
-        user.role === 'teacher'
-          ? `/teacher/rooms/${roomId}/result`
-          : `/rooms/${roomId}/result`,
+        user.role === 'teacher' ? `/teacher/rooms/${roomId}/result` : `/rooms/${roomId}/result`,
         { replace: true },
       );
     }
@@ -1010,6 +1032,20 @@ export function DiscussionLobbyPage() {
     } catch (error) {
       setWaitingError(error instanceof Error ? error.message : '역할을 초기화하지 못했어요.');
     } finally {
+      setIsWaitingActionPending(false);
+    }
+  };
+
+  const leaveRoom = async () => {
+    if (isWaitingActionPending) return;
+
+    setIsWaitingActionPending(true);
+    setWaitingError('');
+    try {
+      await leaveWaitingRoom(debateRoomId);
+      navigate('/');
+    } catch (error) {
+      setWaitingError(error instanceof Error ? error.message : '토론방을 나가지 못했어요.');
       setIsWaitingActionPending(false);
     }
   };
@@ -1138,6 +1174,9 @@ export function DiscussionLobbyPage() {
             <RoomMeta>역할을 선택하고 준비 상태를 확인해 주세요.</RoomMeta>
           </RoomTitleGroup>
           <HeaderChips>
+            <LeaveRoomChip disabled={isWaitingActionPending} onClick={() => void leaveRoom()}>
+              토론방 나가기
+            </LeaveRoomChip>
             <StatusBadge status="waiting" tone="solid" />
             <Chip $tone={stateConnected ? 'green' : 'orange'}>
               {stateConnected ? '실시간 연결' : '연결 중'}
