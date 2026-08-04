@@ -819,6 +819,7 @@ export function DiscussionLobbyPage() {
     error: stateError,
     connected: stateConnected,
     applyState,
+    abortedNotice,
     liveKit: lobbyLiveKit,
     chatMessages,
     chatError,
@@ -835,6 +836,7 @@ export function DiscussionLobbyPage() {
   const [chatNotice, setChatNotice] = useState('');
   const [chatNoticeError, setChatNoticeError] = useState(false);
   const chatListRef = useRef<HTMLDivElement>(null);
+  const abortedHandledRef = useRef(false);
   const toAvatarId = useCallback(
     (userId: string) => {
       if (userId === currentUserId) return findAvatarByProfileImageId(user.profileImageId).id;
@@ -1035,6 +1037,20 @@ export function DiscussionLobbyPage() {
   }, [currentUserId, waitingState]);
 
   useEffect(() => {
+    if (!abortedNotice || abortedHandledRef.current) {
+      return;
+    }
+
+    abortedHandledRef.current = true;
+    window.alert(abortedNotice);
+    navigate('/', { replace: true });
+  }, [abortedNotice, navigate]);
+
+  useEffect(() => {
+    if (abortedNotice) {
+      return;
+    }
+
     if (waitingState?.status === 'PREPARING' || waitingState?.status === 'IN_PROGRESS') {
       navigate(`/rooms/${roomId}/debate`);
     }
@@ -1044,7 +1060,7 @@ export function DiscussionLobbyPage() {
         { replace: true },
       );
     }
-  }, [navigate, roomId, user.role, waitingState?.status]);
+  }, [abortedNotice, navigate, roomId, user.role, waitingState?.status]);
 
   useEffect(() => {
     const list = chatListRef.current;

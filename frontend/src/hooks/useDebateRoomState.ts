@@ -11,8 +11,9 @@ import {
 import { loadAuthTokens } from '../utils/authStorage';
 
 interface DebateRoomStateEvent {
-  type?: 'CONTROL_RETRYING' | 'CONTROL_FAILED' | string;
+  type?: 'CONTROL_RETRYING' | 'CONTROL_FAILED' | 'DEBATE_ABORTED' | string;
   state?: WaitingRoomState;
+  message?: string;
 }
 
 export interface DebateRoomChatMessage {
@@ -60,6 +61,7 @@ export function useDebateRoomState(
   const [connected, setConnected] = useState(false);
   const [chatMessages, setChatMessages] = useState<DebateRoomChatMessage[]>([]);
   const [chatError, setChatError] = useState('');
+  const [abortedNotice, setAbortedNotice] = useState('');
   const clientRef = useRef<Client | null>(null);
   const stateVersionRef = useRef(-1);
   const ensureEnteredRef = useRef(ensureEntered);
@@ -99,6 +101,7 @@ export function useDebateRoomState(
     setError('');
     setChatMessages([]);
     setChatError('');
+    setAbortedNotice('');
 
     let cancelled = false;
     let stateSubscription: StompSubscription | undefined;
@@ -127,6 +130,12 @@ export function useDebateRoomState(
                 setError(
                   '미디어 전환에 실패해 이전 토론 상태를 유지했습니다. 연결을 확인한 뒤 다시 시도해 주세요.',
                 );
+              } else if (event.type === 'DEBATE_ABORTED') {
+                if (event.state) {
+                  applyState(event.state);
+                }
+                setError('');
+                setAbortedNotice(event.message || '토론이 종료되었습니다');
               } else if (event.state && applyState(event.state)) {
                 setError('');
               }
@@ -269,6 +278,7 @@ export function useDebateRoomState(
     leaveRoom,
     chatMessages,
     chatError,
+    abortedNotice,
     sendChatMessage,
   };
 }
