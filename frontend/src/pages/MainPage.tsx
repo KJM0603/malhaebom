@@ -1124,6 +1124,8 @@ export function MainPage() {
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
     return rooms.filter((room) => {
+      if (room.status === 'completed') return false;
+
       const matchesStatus = statusFilter === 'all' || room.status === statusFilter;
       const matchesQuery =
         normalizedQuery.length === 0 ||
@@ -1161,13 +1163,14 @@ export function MainPage() {
 
   const statusCounts = useMemo(() => {
     const counts: Record<'all' | 'waiting' | 'inProgress', number> = {
-      all: rooms.length,
+      all: 0,
       waiting: 0,
       inProgress: 0,
     };
     rooms.forEach((room) => {
       if (room.status === 'waiting' || room.status === 'inProgress') {
         counts[room.status] += 1;
+        counts.all += 1;
       }
     });
     return counts;
