@@ -15,6 +15,10 @@ function formatDate(value: string) {
   return new Date(value).toLocaleDateString('ko-KR');
 }
 
+function formatTeamSide(teamSide: string) {
+  return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
+}
+
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
 `;
@@ -208,10 +212,7 @@ const DiscussionItem = styled(Card)`
   align-items: center;
   gap: ${({ theme }) => theme.spacing.md};
   margin-bottom: ${({ theme }) => theme.spacing.sm};
-`;
-
-const DiscussionIcon = styled.div`
-  font-size: ${({ theme }) => theme.fontSizes['2xl']};
+  padding: ${({ theme }) => theme.spacing.lg};
 `;
 
 const DiscussionInfo = styled.div`
@@ -505,11 +506,10 @@ export function MyPage() {
                   size="sm"
                   onClick={() => navigate(`/mypage/result/${debate.debateRoomId}`)}
                 >
-                  <DiscussionIcon>🗣️</DiscussionIcon>
                   <DiscussionInfo>
-                    <DiscussionTitle>{debate.debateTopic}</DiscussionTitle>
+                    <DiscussionTitle>{debate.roomName}</DiscussionTitle>
                     <DiscussionMeta>
-                      {debate.teamSide} · {debate.roleName} · {formatDate(debate.createdAt)}
+                      {debate.debateTopic} | {formatTeamSide(debate.teamSide)}
                     </DiscussionMeta>
                   </DiscussionInfo>
                   <DiscussionLink>결과 ›</DiscussionLink>
