@@ -40,6 +40,7 @@ public class DebateStageTransitionService {
     private final DebateRoomSessionRepository sessionRepository;
     private final DebateScheduleIndex scheduleIndex;
     private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer;
+    private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer;
     private final DebateTranscriptRepository transcriptRepository;
     private final DebateStateMachine stateMachine;
     private final DebateRoomStatePublisher statePublisher;
@@ -166,6 +167,9 @@ public class DebateStageTransitionService {
             session.advanceStateVersion();
             sessionRepository.save(session);
             stageDeadlineSynchronizer.synchronize(session);
+            if (DebateRoomSession.STATUS_FINISHED.equals(session.getStatus())) {
+                mediaReconcileSynchronizer.remove(session.getDebateRoomId());
+            }
         } catch (RuntimeException exception) {
             compensateMedia(previous, session);
             if (!throwOnControlFailure) {

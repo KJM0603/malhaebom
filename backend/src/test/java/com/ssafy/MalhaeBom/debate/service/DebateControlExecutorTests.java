@@ -188,7 +188,22 @@ class DebateControlExecutorTests {
     when(controlPort.apply(any(), anySet()))
         .thenReturn(new LiveKitControlPort.Result(Set.of(2L), Set.of()));
 
-    executor.enforceCurrentPolicy(session);
+    assertThat(executor.enforceCurrentPolicy(session)).isFalse();
+
+    verify(controlPort).apply(session, Set.of(1L, 2L));
+    verify(statePublisher, never()).publish(any(), any());
+  }
+
+  @Test
+  void treatsDisconnectedParticipantsAsASuccessfulSafetyReconcile() {
+    LiveKitControlPort controlPort = Mockito.mock(LiveKitControlPort.class);
+    DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
+    DebateControlExecutor executor = new DebateControlExecutor(controlPort, statePublisher);
+    DebateRoomSession session = session(DebateRoomSession.STATUS_IN_PROGRESS);
+    when(controlPort.apply(any(), anySet()))
+        .thenReturn(new LiveKitControlPort.Result(Set.of(), Set.of(2L)));
+
+    assertThat(executor.enforceCurrentPolicy(session)).isTrue();
 
     verify(controlPort).apply(session, Set.of(1L, 2L));
     verify(statePublisher, never()).publish(any(), any());

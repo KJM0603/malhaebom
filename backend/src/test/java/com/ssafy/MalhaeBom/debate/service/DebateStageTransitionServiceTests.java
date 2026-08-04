@@ -42,6 +42,8 @@ class DebateStageTransitionServiceTests {
     private final DebateScheduleIndex scheduleIndex = Mockito.mock(DebateScheduleIndex.class);
     private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer =
         Mockito.mock(DebateStageDeadlineSynchronizer.class);
+    private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer =
+        Mockito.mock(DebateMediaReconcileSynchronizer.class);
     private final DebateTranscriptRepository transcriptRepository =
         Mockito.mock(DebateTranscriptRepository.class);
     private final DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
@@ -59,6 +61,7 @@ class DebateStageTransitionServiceTests {
         sessionRepository,
         scheduleIndex,
         stageDeadlineSynchronizer,
+        mediaReconcileSynchronizer,
         transcriptRepository,
         new DebateStateMachine(),
         statePublisher,
@@ -112,6 +115,7 @@ class DebateStageTransitionServiceTests {
             eq(DebateRoomStateEventType.TURN_STARTED), any());
         verify(sessionRepository).save(session);
         verify(stageDeadlineSynchronizer).synchronize(session);
+        verify(mediaReconcileSynchronizer, never()).remove(10L);
         assertThat(currentTranscript.getEndedAt()).isEqualTo(nextTranscript.getSpokenAt());
         assertThat(nextTranscript.getEndedAt())
             .isEqualTo(nextTranscript.getSpokenAt().plusSeconds(60));
@@ -158,6 +162,7 @@ class DebateStageTransitionServiceTests {
         assertThat(room.getEndedAt()).isNotNull();
         verify(roomRepository).save(room);
         verify(stageDeadlineSynchronizer).synchronize(session);
+        verify(mediaReconcileSynchronizer).remove(10L);
         verify(statePublisher).publish(
             eq(DebateRoomStateEventType.DEBATE_FINISHED), any());
     }
@@ -289,6 +294,7 @@ class DebateStageTransitionServiceTests {
                 sessionRepository,
                 scheduleIndex,
                 stageDeadlineSynchronizer,
+                mediaReconcileSynchronizer,
                 transcriptRepository,
                 new DebateStateMachine(),
                 statePublisher,

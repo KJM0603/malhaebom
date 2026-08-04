@@ -646,3 +646,19 @@ CPU와 RSS는 환경 변동이 크기 때문에 단독 합격 기준으로 사�
 - 영향 및 한계: 자동 전환 idle 비용은 전체 방 수가 아니라 due 후보 수에 비례한다. batch 100은 이번 기준값이며 대규모 동시 만료와 실제 LiveKit 지연을 포함한 최종값은 아니다. 60초 integrity scan 자체의 500방 duration과 단일 Spring scheduler thread에서의 지연 영향은 아직 별도 측정하지 않았다. 완전한 Backend 재시작 복구와 다중 replica 중복 처리는 계속 비범위다.
 - 관련 파일: `DebateScheduleIndex.java`, `RedisDebateScheduleIndex.java`, `DebateStageDeadlineSynchronizer.java`, `DebateStageDeadlineIntegrityService.java`, `DebateStageTransitionService.java`, `DebateStateScheduler.java`, 각 단위·Redis 통합·성능 하네스 테스트, `docs/ai/ARCHITECTURE.md`.
 - 다음 작업: EVT-0013에서 stage deadline과 분리된 media reconcile 인덱스를 추가하고 1초·2초·5초 후보 주기를 비교해 정상 즉시 제어를 유지하면서 저빈도 drift 복구 비용을 측정한다.
+
+### EVT-0013 — Media reconcile 인덱스 분리와 1·2·5초 비교
+
+- 시각: 2026-08-04T19:57:36+09:00
+- 유형: DECISION | CHANGE | TEST | BENCHMARK | FAILURE | FIX
+- 단계: Phase 2·5
+- 상태: SUCCESS
+- 작업: `DebateScheduleIndex`에 `debate:schedule:media-reconcile` ZSET 계약을 추가하고 `DebateMediaReconcileScheduler`를 stage 전환 scheduler와 분리했다. LiveKit participant activate 또는 reconcile 성공 시에만 방을 등록하며, 기본 1초 poll·batch 100으로 due room만 권위 `DebateRoomSession`과 함께 재조회한다. 활성 상태는 `WAITING`, `PREPARING`, `IN_PROGRESS`이고, 성공 시 기본 5초 뒤로 score를 갱신하며 실패·예외는 500ms부터 최대 5초까지 backoff한다. 종료·삭제·stale session은 media member를 제거한다. 외부 LiveKit 호출이 500ms stage tick을 같은 실행 thread에서 막지 않도록 Spring scheduling pool 기본값을 2로 설정했다.
+- 호출 분산: 최초 등록 시 room ID 기반 결정적 offset을 5초 구간에 적용해 여러 방의 첫 LiveKit 호출이 같은 tick에 몰리지 않게 했다. 정상적인 시작·단계 전환·pause/resume·교사 media override·participant reconcile은 기존 즉시 제어 경로를 유지하고, 새 scheduler는 클라이언트 누락이나 임의 track 변경으로 생긴 drift만 안전망으로 복구한다. 주기 검증에서 실제 track 제어 실패는 재시도 대상이지만 LiveKit 방에서 이탈한 사용자는 정상적인 비접속 상태로 보고 다음 저빈도 검사로 넘긴다.
+- 1·2·5초 비교: 1초 scheduler, batch 100, 60초 논리 구간의 counting harness를 1·10·100·500방에 실행했다. 100방에서는 1초 6,000회, 2초 3,000회, 5초 1,200회로 모두 이상 호출량을 충족해 5초가 1초 대비 LiveKit 정책 호출을 80% 줄였다. 500방에서는 1초가 이상 30,000회 중 6,000회(20%, 종료 시 due 400방), 2초가 15,000회 중 6,000회(40%, due 300방)로 batch 처리량을 초과했다. 5초는 이상·실제 모두 6,000회이고 종료 시 due 0방으로 기본 처리량 안에서 포화 없이 동작했다. 따라서 현재 기본값은 5초로 유지한다.
+- 측정 경계: wall-clock 수치는 Redis와 LiveKit을 mock한 동일 JVM counting 값이며 실제 RoomService HTTP 지연을 뜻하지 않는다. 이번 비교의 결정 근거는 due index 조회 60회, room 재조회·정책 적용 호출량, 이상 호출 대비 완료율, 종료 시 backlog다. 기본 5초에서는 scheduler poll 양자화까지 포함한 선택 시점 최대 지연이 약 1.028초였으므로 drift 복구 목표는 대략 5~6초 범위다.
+- 실패 및 수정: 구현 전 계약 테스트는 신규 properties·synchronizer·scheduler 부재로 의도대로 컴파일 실패했다. 격리 Redis 첫 실행은 PowerShell이 인용되지 않은 `127.0.0.1` Gradle 인수를 분리해 테스트 전에 실패했으며, native argument를 각각 quoting해 재실행했다. 임시 컨테이너는 첫 실패의 `finally`에서도 정리됐다. 제품 로직 구현 후 관련 테스트와 전체 회귀에서는 추가 실패가 없었다.
+- 검증: media due score 정렬·limit·덮어쓰기·멱등 제거와 전체 member 조회를 포함한 격리 Redis 통합 테스트 1 suite·9 tests 성공, 종료 후 `DBSIZE=0`·stage/media key 0건 확인, Backend 전체 70 suites·285 tests failure/error 0, media counting harness 12개 조합 성공. 실제 다중 브라우저·LiveKit 서버를 사용한 drift 복구 시간은 이번 로컬 counting 범위에서 검증하지 않았다.
+- 영향 및 한계: 기존 500ms stage deadline hot path는 계속 LiveKit 안전 재조정을 호출하지 않으며, media 비용은 활성화된 LiveKit 방과 선택한 reconcile 주기에 비례한다. 파생 media ZSET 자체가 유실된 Backend/Redis 재시작 복구와 다중 replica 중복 실행은 기존 비범위를 유지한다.
+- 관련 파일: `DebateScheduleIndex.java`, `RedisDebateScheduleIndex.java`, `DebateMediaReconcileProperties.java`, `DebateMediaReconcileSynchronizer.java`, `DebateMediaReconcileScheduler.java`, `DebateControlExecutor.java`, LiveKit activate/reconcile 서비스, 토론 종료·삭제 경로, 단위·Redis 통합·성능 하네스 테스트, `application.properties`, `docs/ai/ARCHITECTURE.md`.
+- 다음 작업: EVT-0014에서 stage/media 파생 인덱스의 저주기 무결성 점검 범위와 Backend 재시작 복구 필요성을 현재 비범위 정책 안에서 정리한 뒤, Phase 7 반복 측정 여부를 결정한다.

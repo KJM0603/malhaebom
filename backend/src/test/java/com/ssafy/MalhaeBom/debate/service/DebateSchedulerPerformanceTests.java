@@ -379,7 +379,7 @@ class DebateSchedulerPerformanceTests {
       });
       doAnswer(invocation -> {
         counters.enforceCurrentPolicy().incrementAndGet();
-        return null;
+        return true;
       }).when(controlExecutor).enforceCurrentPolicy(any(DebateRoomSession.class));
       when(controlExecutor.apply(any(), any())).thenAnswer(invocation -> {
         counters.mediaApply().incrementAndGet();
@@ -399,6 +399,7 @@ class DebateSchedulerPerformanceTests {
           sessionRepository,
           scheduleIndex,
           mock(DebateStageDeadlineSynchronizer.class),
+          mock(DebateMediaReconcileSynchronizer.class),
           transcriptRepository,
           new DebateStateMachine(),
           statePublisher,

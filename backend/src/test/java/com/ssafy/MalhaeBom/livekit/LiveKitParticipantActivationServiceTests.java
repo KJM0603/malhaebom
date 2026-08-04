@@ -17,6 +17,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomLockRegistry;
+import com.ssafy.MalhaeBom.debate.service.DebateMediaReconcileSynchronizer;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,8 @@ class LiveKitParticipantActivationServiceTests {
   private final DebateRoomAccessService roomAccessService = mock(DebateRoomAccessService.class);
   private final LiveKitTokenService tokenService = mock(LiveKitTokenService.class);
   private final LiveKitRoomAdminClient roomAdminClient = mock(LiveKitRoomAdminClient.class);
+  private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer =
+      mock(DebateMediaReconcileSynchronizer.class);
   private final LiveKitParticipantActivationService service =
       new LiveKitParticipantActivationService(
           currentUserIdProvider,
@@ -36,7 +39,8 @@ class LiveKitParticipantActivationServiceTests {
           roomAccessService,
           new DebateRoomLockRegistry(),
           tokenService,
-          roomAdminClient);
+          roomAdminClient,
+          mediaReconcileSynchronizer);
 
   @Test
   void grantsPublishPermissionToConnectedServerVerifiedParticipant() {
@@ -49,6 +53,7 @@ class LiveKitParticipantActivationServiceTests {
     service.activate(10L);
 
     verify(roomAdminClient).updateParticipantPermission("room-10", "user-20", true);
+    verify(mediaReconcileSynchronizer).register(10L);
   }
 
   @Test
@@ -63,6 +68,7 @@ class LiveKitParticipantActivationServiceTests {
 
     verify(roomAdminClient, never())
         .updateParticipantPermission(anyString(), anyString(), anyBoolean());
+    verify(mediaReconcileSynchronizer, never()).register(10L);
   }
 
   @Test
@@ -82,6 +88,7 @@ class LiveKitParticipantActivationServiceTests {
 
     verify(roomAdminClient, times(3))
         .updateParticipantPermission("room-10", "user-20", true);
+    verify(mediaReconcileSynchronizer, never()).register(10L);
   }
 
   private void stubSession(String role, String status) {

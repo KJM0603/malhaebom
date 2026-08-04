@@ -41,8 +41,9 @@ class RedisDebateScheduleIndexTests {
 
   @BeforeEach
   @AfterEach
-  void deleteStageDeadlineKey() {
+  void deleteScheduleKeys() {
     redisTemplate.delete(RedisDebateScheduleIndex.STAGE_DEADLINE_KEY);
+    redisTemplate.delete(RedisDebateScheduleIndex.MEDIA_RECONCILE_KEY);
   }
 
   @Test
@@ -94,6 +95,43 @@ class RedisDebateScheduleIndexTests {
     scheduleIndex.scheduleStage(20L, 2_000L);
 
     assertThat(scheduleIndex.findAllStageIds()).containsExactly(10L, 20L, 30L);
+  }
+
+  @Test
+  void findsOnlyDueMediaReconcilesInScoreOrderAndRespectsLimit() {
+    scheduleIndex.scheduleMediaReconcile(30L, 3_000L);
+    scheduleIndex.scheduleMediaReconcile(10L, 1_000L);
+    scheduleIndex.scheduleMediaReconcile(20L, 2_000L);
+    scheduleIndex.scheduleMediaReconcile(40L, 6_000L);
+
+    assertThat(scheduleIndex.findDueMediaReconciles(5_000L, 2)).containsExactly(10L, 20L);
+    assertThat(scheduleIndex.findDueMediaReconciles(5_000L, 10))
+        .containsExactly(10L, 20L, 30L);
+  }
+
+  @Test
+  void overwritesAndRemovesMediaReconcileScheduleIdempotently() {
+    scheduleIndex.scheduleMediaReconcile(10L, 1_000L);
+    scheduleIndex.scheduleMediaReconcile(10L, 3_000L);
+
+    assertThat(scheduleIndex.findDueMediaReconciles(2_000L, 10)).isEmpty();
+    assertThat(scheduleIndex.findDueMediaReconciles(3_000L, 10)).containsExactly(10L);
+    assertThat(redisTemplate.opsForZSet().size(RedisDebateScheduleIndex.MEDIA_RECONCILE_KEY))
+        .isEqualTo(1L);
+
+    scheduleIndex.removeMediaReconcile(10L);
+    scheduleIndex.removeMediaReconcile(10L);
+
+    assertThat(scheduleIndex.findDueMediaReconciles(Long.MAX_VALUE, 10)).isEmpty();
+  }
+
+  @Test
+  void listsEveryMediaReconcileRoomForIntegrityRepair() {
+    scheduleIndex.scheduleMediaReconcile(30L, 3_000L);
+    scheduleIndex.scheduleMediaReconcile(10L, 1_000L);
+    scheduleIndex.scheduleMediaReconcile(20L, 2_000L);
+
+    assertThat(scheduleIndex.findAllMediaReconcileIds()).containsExactly(10L, 20L, 30L);
   }
 
   @Test

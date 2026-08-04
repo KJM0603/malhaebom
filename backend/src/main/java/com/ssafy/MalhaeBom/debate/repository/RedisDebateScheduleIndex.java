@@ -6,12 +6,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Redis ZSET 기반 토론 단계 만료 인덱스 구현체다. */
+/** Redis ZSET 기반 토론 단계 만료·미디어 재조정 인덱스 구현체다. */
 @Repository
 @RequiredArgsConstructor
 public class RedisDebateScheduleIndex implements DebateScheduleIndex {
 
   static final String STAGE_DEADLINE_KEY = "debate:schedule:stage-deadline";
+  static final String MEDIA_RECONCILE_KEY = "debate:schedule:media-reconcile";
 
   private final StringRedisTemplate redisTemplate;
 
@@ -45,6 +46,46 @@ public class RedisDebateScheduleIndex implements DebateScheduleIndex {
   @Override
   public List<Long> findAllStageIds() {
     return toRoomIds(redisTemplate.opsForZSet().range(STAGE_DEADLINE_KEY, 0, -1));
+  }
+
+  @Override
+  public void scheduleMediaReconcile(long debateRoomId, long nextReconcileAtEpochMillis) {
+    requirePositiveRoomId(debateRoomId);
+    redisTemplate
+        .opsForZSet()
+        .add(
+            MEDIA_RECONCILE_KEY,
+            Long.toString(debateRoomId),
+            nextReconcileAtEpochMillis);
+  }
+
+  @Override
+  public void removeMediaReconcile(long debateRoomId) {
+    requirePositiveRoomId(debateRoomId);
+    redisTemplate.opsForZSet().remove(MEDIA_RECONCILE_KEY, Long.toString(debateRoomId));
+  }
+
+  @Override
+  public List<Long> findDueMediaReconciles(long nowEpochMillis, int limit) {
+    if (limit <= 0) {
+      throw new IllegalArgumentException("limit must be greater than zero");
+    }
+
+    Set<String> members =
+        redisTemplate
+            .opsForZSet()
+            .rangeByScore(
+                MEDIA_RECONCILE_KEY,
+                Double.NEGATIVE_INFINITY,
+                nowEpochMillis,
+                0,
+                limit);
+    return toRoomIds(members);
+  }
+
+  @Override
+  public List<Long> findAllMediaReconcileIds() {
+    return toRoomIds(redisTemplate.opsForZSet().range(MEDIA_RECONCILE_KEY, 0, -1));
   }
 
   private static void requirePositiveRoomId(long debateRoomId) {

@@ -195,6 +195,7 @@ class DebateSchedulerRedisPerformanceTests {
         sessionRepository,
         scheduleIndex,
         stageDeadlineSynchronizer,
+        mock(DebateMediaReconcileSynchronizer.class),
         transcriptRepository,
         new DebateStateMachine(),
         statePublisher,

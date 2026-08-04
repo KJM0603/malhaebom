@@ -173,7 +173,13 @@ tasks.register('performanceTest', Test) {
 		debateSchedulerPerfScenarios     : 'debate.scheduler.perf.scenarios',
 		debateSchedulerPerfTicks         : 'debate.scheduler.perf.ticks',
 		debateSchedulerPerfWarmupTicks   : 'debate.scheduler.perf.warmup-ticks',
-		debateSchedulerPerfBaselineCommit: 'debate.scheduler.perf.baseline-commit'
+		debateSchedulerPerfBaselineCommit: 'debate.scheduler.perf.baseline-commit',
+		debateMediaReconcilePerfRoomCounts: 'debate.media-reconcile.perf.room-counts',
+		debateMediaReconcilePerfIntervals : 'debate.media-reconcile.perf.intervals-ms',
+		debateMediaReconcilePerfTicks     : 'debate.media-reconcile.perf.ticks',
+		debateMediaReconcilePerfBatchSize : 'debate.media-reconcile.perf.batch-size',
+		debateMediaReconcilePerfBaselineCommit:
+			'debate.media-reconcile.perf.baseline-commit'
 	]
 	performanceProperties.each { gradleProperty, systemPropertyName ->
 		if (project.hasProperty(gradleProperty)) {
@@ -188,4 +194,13 @@ tasks.register('performanceTest', Test) {
 		.asFile
 		.absolutePath
 	systemProperty 'debate.scheduler.perf.output', configuredOutput ?: defaultOutput
+
+	def configuredMediaOutput = project.findProperty('debateMediaReconcilePerfOutput')
+	def defaultMediaOutput = layout.buildDirectory
+		.file('reports/performance/debate-scheduler/media-reconcile-counting-harness.csv')
+		.get()
+		.asFile
+		.absolutePath
+	systemProperty 'debate.media-reconcile.perf.output',
+		configuredMediaOutput ?: defaultMediaOutput
 }
