@@ -111,7 +111,7 @@ public class DebateRoomSession {
     private List<Member> members = new ArrayList<>();
 
     /** 대기방 입장(참여자로). 이미 있으면 무시. */
-    public void enter(Long userId, String userName) {
+    public void enter(Long userId, String userName, Integer profileImageId) {
         requireWaiting();
         if (findMember(userId) == null) {
             requireParticipantCapacity();
@@ -119,6 +119,7 @@ public class DebateRoomSession {
                 Member.builder()
                     .userId(userId)
                     .userName(userName)
+                    .profileImageId(profileImageId)
                     .role(ROLE_PARTICIPANT)
                     .team(null)
                     .ready(false)
@@ -146,11 +147,11 @@ public class DebateRoomSession {
     }
 
     /** 관전자로 참여(단방향). 대기방에 없으면 관전자로 입장시키고, 참여자였으면 역할을 해제하고 관전자로 전환한다. */
-    public void becomeSpectator(Long userId, String userName) {
+    public void becomeSpectator(Long userId, String userName, Integer profileImageId) {
         validateBecomeSpectator(userId);
         Member member = findMember(userId);
         if (member == null) {
-            addSpectator(userId, userName);
+            addSpectator(userId, userName, profileImageId);
             return;
         }
         makeSpectator(member);
@@ -198,11 +199,12 @@ public class DebateRoomSession {
         throw new BusinessException(ErrorCode.DEBATE_ALREADY_STARTED);
     }
 
-    private void addSpectator(Long userId, String userName) {
+    private void addSpectator(Long userId, String userName, Integer profileImageId) {
         members.add(
             Member.builder()
                 .userId(userId)
                 .userName(userName)
+                .profileImageId(profileImageId)
                 .role(ROLE_SPECTATOR)
                 .team(null)
                 .ready(false)
@@ -528,6 +530,7 @@ public class DebateRoomSession {
         return Member.builder()
             .userId(member.getUserId())
             .userName(member.getUserName())
+            .profileImageId(member.getProfileImageId())
             .role(member.getRole())
             .team(member.getTeam())
             .ready(member.isReady())
@@ -764,6 +767,13 @@ public class DebateRoomSession {
 
         private Long userId;
         private String userName;
+
+        /**
+         * users.profile_image_id 사본. 다른 참가자의 아바타를 그리려면 클라이언트가 이 값을 알아야 한다.
+         * 이 필드가 추가되기 전에 저장된 세션은 null 로 역직렬화된다.
+         */
+        private Integer profileImageId;
+
         private String role;
         private String team;
         private boolean ready;

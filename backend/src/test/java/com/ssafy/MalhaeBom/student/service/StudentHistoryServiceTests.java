@@ -125,8 +125,8 @@ class StudentHistoryServiceTests {
   @Test
   void debateDetailContainsEveryParticipantButOnlyOwnAiReports() {
     User student = user(20L, UserRole.ROLE_STUDENT);
-    DebateRoomRole myRole = speaker(role(30L, 40L, 1L), 20L, "최유나", "AFF", "입론");
-    DebateRoomRole opponentRole = speaker(role(31L, 40L, 1L), 21L, "김상대", "NEG", "반론");
+    DebateRoomRole myRole = speaker(role(30L, 40L, 1L), 20L, "최유나", "AFF", "입론", 2);
+    DebateRoomRole opponentRole = speaker(role(31L, 40L, 1L), 21L, "김상대", "NEG", "반론", 6);
     DebateTranscript myTranscript = transcript(60L, 30L, "내 발언", LocalDateTime.of(2026, 7, 29, 12, 1));
     DebateTranscript opponentTranscript =
         transcript(61L, 31L, "먼저 한 발언", LocalDateTime.of(2026, 7, 29, 12, 0));
@@ -158,11 +158,14 @@ class StudentHistoryServiceTests {
             other -> {
               assertThat(other.userId()).isEqualTo(21L);
               assertThat(other.name()).isEqualTo("김상대");
+              // 발언자 아바타를 그리려면 남의 발언에도 profileImageId 가 실려야 한다.
+              assertThat(other.profileImageId()).isEqualTo(6);
               assertThat(other.teamSide()).isEqualTo("NEG");
               assertThat(other.roleName()).isEqualTo("반론");
               assertThat(other.aiReports()).isEmpty();
             });
     assertThat(response.transcripts().get(1).userId()).isEqualTo(20L);
+    assertThat(response.transcripts().get(1).profileImageId()).isEqualTo(2);
     assertThat(response.transcripts().get(1).aiReports().get(0).criterionCode()).isEqualTo("P1");
     assertThat(response.evaluationStatus()).isEqualTo(EvaluationStatus.NOT_STARTED);
     verify(transcriptAiReportRepository).findAllByTranscriptIdOrderByCreatedAtAsc(60L);
@@ -237,8 +240,19 @@ class StudentHistoryServiceTests {
 
   private DebateRoomRole speaker(
       DebateRoomRole role, Long userId, String realName, String teamSide, String roleName) {
+    return speaker(role, userId, realName, teamSide, roleName, 1);
+  }
+
+  private DebateRoomRole speaker(
+      DebateRoomRole role,
+      Long userId,
+      String realName,
+      String teamSide,
+      String roleName,
+      Integer profileImageId) {
     User speaker = mock(User.class);
     lenient().when(speaker.getRealName()).thenReturn(realName);
+    lenient().when(speaker.getProfileImageId()).thenReturn(profileImageId);
     lenient().when(role.getUserId()).thenReturn(userId);
     lenient().when(role.getUser()).thenReturn(speaker);
     lenient().when(role.getDebateRoleDefinition().getTeamSide()).thenReturn(teamSide);

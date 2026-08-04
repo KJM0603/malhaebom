@@ -41,7 +41,7 @@ public class WaitingRoomService {
         return update(
             debateRoomId,
             user,
-            session -> session.enter(user.getId(), user.getRealName()));
+            session -> session.enter(user.getId(), user.getRealName(), user.getProfileImageId()));
     }
 
     public WaitingRoomStateRes leave(Long debateRoomId) {
@@ -82,7 +82,9 @@ public class WaitingRoomService {
             debateRoomId,
             user,
             session -> session.validateBecomeSpectator(user.getId()),
-            session -> session.becomeSpectator(user.getId(), user.getRealName()));
+            session ->
+                session.becomeSpectator(
+                    user.getId(), user.getRealName(), user.getProfileImageId()));
     }
 
     public WaitingRoomStateRes selectRole(Long debateRoomId, int stepOrder, String side) {

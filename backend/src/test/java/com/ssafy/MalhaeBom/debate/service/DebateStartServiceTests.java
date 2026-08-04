@@ -75,8 +75,8 @@ class DebateStartServiceTests {
     DebateStartService service = service(successfulTransactionManager());
     DebateRoomSession session = stubReadyRoom();
 
-    session.becomeSpectator(1L, "host");
-    session.enter(2L, "participant");
+    session.becomeSpectator(1L, "host", 1);
+    session.enter(2L, "participant", 1);
     session.selectSlot(2L, 1);
 
     service.start(10L);

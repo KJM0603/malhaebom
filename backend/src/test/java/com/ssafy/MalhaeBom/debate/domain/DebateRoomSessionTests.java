@@ -173,8 +173,8 @@ class DebateRoomSessionTests {
                         .build()))
                 .build();
 
-        session.enter(1L, "첫 번째 사용자");
-        session.enter(2L, "두 번째 사용자");
+        session.enter(1L, "첫 번째 사용자", 1);
+        session.enter(2L, "두 번째 사용자", 1);
         session.selectSlot(1L, 1);
         session.selectSlot(2L, 1);
 
@@ -192,9 +192,9 @@ class DebateRoomSessionTests {
                 .status(DebateRoomSession.STATUS_WAITING)
                 .build();
 
-        session.enter(1L, "첫 번째 사용자");
+        session.enter(1L, "첫 번째 사용자", 1);
 
-        assertThatThrownBy(() -> session.enter(2L, "두 번째 사용자"))
+        assertThatThrownBy(() -> session.enter(2L, "두 번째 사용자", 1))
             .isInstanceOfSatisfying(
                 BusinessException.class,
                 exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ROOM_FULL));
@@ -216,10 +216,10 @@ class DebateRoomSessionTests {
                 .participantCount(1)
                 .status(DebateRoomSession.STATUS_WAITING)
                 .build();
-        session.enter(1L, "참가자");
+        session.enter(1L, "참가자", 1);
         session.beginPreparing(1, List.of(1L), 5, 0L);
 
-        session.becomeSpectator(2L, "관전자");
+        session.becomeSpectator(2L, "관전자", 1);
 
         assertThat(session.getMembers())
             .extracting(
@@ -228,11 +228,54 @@ class DebateRoomSessionTests {
             .containsExactly(
                 org.assertj.core.groups.Tuple.tuple(1L, DebateRoomSession.ROLE_PARTICIPANT),
                 org.assertj.core.groups.Tuple.tuple(2L, DebateRoomSession.ROLE_SPECTATOR));
-        assertThatThrownBy(() -> session.becomeSpectator(1L, "참가자"))
+        assertThatThrownBy(() -> session.becomeSpectator(1L, "참가자", 1))
             .isInstanceOfSatisfying(
                 BusinessException.class,
                 exception ->
                     assertThat(exception.errorCode()).isEqualTo(ErrorCode.DEBATE_ALREADY_STARTED));
+    }
+
+    /** 대기방 세션은 users.profile_image_id 사본을 들고 있어야 다른 참가자의 아바타를 브로드캐스트할 수 있다. */
+    @Test
+    void keepsProfileImageIdOfParticipantsAndSpectators() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(2)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+
+        session.enter(1L, "참가자", 5);
+        session.becomeSpectator(2L, "관전자", 8);
+
+        assertThat(session.getMembers())
+            .extracting(
+                DebateRoomSession.Member::getUserId,
+                DebateRoomSession.Member::getProfileImageId)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(1L, 5),
+                org.assertj.core.groups.Tuple.tuple(2L, 8));
+    }
+
+    /** 참여자 <-> 관전자 전환은 역할만 바꾸고 프로필 이미지는 유지해야 한다. */
+    @Test
+    void keepsProfileImageIdWhenTogglingSpectator() {
+        DebateRoomSession session =
+            DebateRoomSession.builder()
+                .debateRoomId(10L)
+                .participantCount(1)
+                .status(DebateRoomSession.STATUS_WAITING)
+                .build();
+        session.enter(1L, "참가자", 4);
+
+        session.toggleSpectator(1L);
+
+        assertThat(session.getMembers())
+            .extracting(
+                DebateRoomSession.Member::getRole,
+                DebateRoomSession.Member::getProfileImageId)
+            .containsExactly(
+                org.assertj.core.groups.Tuple.tuple(DebateRoomSession.ROLE_SPECTATOR, 4));
     }
 
     @Test
@@ -251,7 +294,7 @@ class DebateRoomSessionTests {
                             .build())))
                 .build();
 
-        session.enter(1L, "participant");
+        session.enter(1L, "participant", 1);
 
         assertThat(session.leave(1L)).isTrue();
         assertThat(session.getMembers()).isEmpty();
@@ -266,9 +309,9 @@ class DebateRoomSessionTests {
                 .participantCount(1)
                 .status(DebateRoomSession.STATUS_WAITING)
                 .build();
-        session.enter(1L, "participant");
+        session.enter(1L, "participant", 1);
         session.beginPreparing(1, List.of(1L), 5, 0L);
-        session.becomeSpectator(2L, "spectator");
+        session.becomeSpectator(2L, "spectator", 1);
 
         assertThat(session.leave(2L)).isTrue();
         assertThat(session.getMembers())
@@ -412,7 +455,7 @@ class DebateRoomSessionTests {
                         .build()))
                 .build();
 
-        session.enter(1L, "반대 사용자");
+        session.enter(1L, "반대 사용자", 1);
         session.selectSlot(1L, 1, DebateRoomSession.SIDE_CON);
 
         assertThat(session.getRoleAssignments())
@@ -443,7 +486,7 @@ class DebateRoomSessionTests {
                         .roleLabel("찬성 1차 논박")
                         .build()))
                 .build();
-        session.enter(1L, "찬성 사용자");
+        session.enter(1L, "찬성 사용자", 1);
         session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
         session.selectSlot(1L, 3, DebateRoomSession.SIDE_PRO);
         session.setReady(1L, true);
@@ -475,7 +518,7 @@ class DebateRoomSessionTests {
                         .roleLabel("찬성 입론")
                         .build()))
                 .build();
-        session.enter(1L, "찬성 사용자");
+        session.enter(1L, "찬성 사용자", 1);
         session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
 
         session.releaseSlot(1L, 1, null);
@@ -499,8 +542,8 @@ class DebateRoomSessionTests {
                         .roleLabel("찬성 입론")
                         .build()))
                 .build();
-        session.enter(1L, "찬성 사용자");
-        session.enter(2L, "다른 사용자");
+        session.enter(1L, "찬성 사용자", 1);
+        session.enter(2L, "다른 사용자", 1);
         session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
 
         assertThatThrownBy(() -> session.releaseSlot(2L, 1, DebateRoomSession.SIDE_PRO))
@@ -525,7 +568,7 @@ class DebateRoomSessionTests {
                         .roleLabel("찬성 입론")
                         .build()))
                 .build();
-        session.enter(1L, "찬성 사용자");
+        session.enter(1L, "찬성 사용자", 1);
         session.selectSlot(1L, 1, DebateRoomSession.SIDE_PRO);
         session.beginPreparing(1, List.of(1L), 5, 0L);
 

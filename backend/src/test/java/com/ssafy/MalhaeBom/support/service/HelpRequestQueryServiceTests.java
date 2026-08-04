@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import com.ssafy.MalhaeBom.support.domain.HelpRequestLog;
@@ -63,6 +64,36 @@ class HelpRequestQueryServiceTests {
     assertThat(service.getGroupHelpRequests(1L, 0, 10).content()).isEmpty();
 
     verify(helpRequestLogRepository).findAllByDebateRoomGroupId(1L, pageable);
+  }
+
+  /** 교사 대시보드 호출 기록은 학생 아바타를 함께 보여주므로 요청자의 profileImageId 가 필요하다. */
+  @Test
+  void helpRequestLogCarriesRequesterProfileImageId() {
+    User teacher = user(10L, UserRole.ROLE_TEACHER);
+    User requester = user(20L, UserRole.ROLE_STUDENT);
+    requester.updateProfileImage(5);
+    LearningGroup group = mock(LearningGroup.class);
+    HelpRequestLog log = mock(HelpRequestLog.class);
+    DebateRoom room = mock(DebateRoom.class);
+    PageRequest pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"));
+    when(currentUserIdProvider.currentUserId()).thenReturn(10L);
+    when(userRepository.findById(10L)).thenReturn(Optional.of(teacher));
+    when(learningGroupRepository.findById(1L)).thenReturn(Optional.of(group));
+    when(group.getOwnerUserId()).thenReturn(10L);
+    when(log.getDebateRoom()).thenReturn(room);
+    when(log.getRequesterUserId()).thenReturn(20L);
+    when(log.getRequester()).thenReturn(requester);
+    when(helpRequestLogRepository.findAllByDebateRoomGroupId(1L, pageable))
+        .thenReturn(new PageImpl<>(List.of(log), pageable, 1));
+
+    assertThat(service.getGroupHelpRequests(1L, 0, 10).content())
+        .singleElement()
+        .satisfies(
+            response -> {
+              assertThat(response.requesterUserId()).isEqualTo(20L);
+              assertThat(response.requesterName()).isEqualTo("테스트 사용자");
+              assertThat(response.requesterProfileImageId()).isEqualTo(5);
+            });
   }
 
   @Test
