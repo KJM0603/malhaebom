@@ -45,6 +45,24 @@ class NotificationStreamServiceTests {
     org.assertj.core.api.Assertions.assertThat(emitters).doesNotContainKey(10L);
   }
 
+  @Test
+  void heartbeatKeepsSweepingRemainingConnectionsAfterUnexpectedFailure() throws IOException {
+    NotificationStreamService service = new NotificationStreamService();
+    SseEmitter brokenEmitter = org.mockito.Mockito.mock(SseEmitter.class);
+    SseEmitter liveEmitter = org.mockito.Mockito.mock(SseEmitter.class);
+    ConcurrentHashMap<Long, CopyOnWriteArrayList<SseEmitter>> emitters = emitters(service);
+    emitters.put(10L, new CopyOnWriteArrayList<>(java.util.List.of(brokenEmitter)));
+    emitters.put(11L, new CopyOnWriteArrayList<>(java.util.List.of(liveEmitter)));
+    org.mockito.Mockito.doThrow(new RuntimeException("unexpected transport failure"))
+        .when(brokenEmitter)
+        .send(any(SseEmitter.SseEventBuilder.class));
+
+    service.sendHeartbeat();
+
+    org.assertj.core.api.Assertions.assertThat(emitters).doesNotContainKey(10L);
+    verify(liveEmitter).send(any(SseEmitter.SseEventBuilder.class));
+  }
+
   @SuppressWarnings("unchecked")
   private ConcurrentHashMap<Long, CopyOnWriteArrayList<SseEmitter>> emitters(
       NotificationStreamService service) {
