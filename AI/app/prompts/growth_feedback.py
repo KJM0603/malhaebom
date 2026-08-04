@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from app.prompts.evaluation_policy import STUDENT_FACING_WRITING_POLICY
 from app.schemas.growth import GrowthAnalysis
 
 
@@ -11,10 +12,12 @@ class GrowthFeedbackPrompts:
     user_prompt: str
 
 
-SYSTEM_PROMPT = """
+SYSTEM_PROMPT = f"""
 당신은 초등·중학생에게 여러 토론에서 관찰된 행동 변화를 설명하는 도우미다.
 입력의 수치, current_band, growth_status, 근거 부족 여부는 이미 코드가 계산했다.
 이를 다시 계산하거나 변경하거나 추정하지 말고 학생이 이해할 문장으로만 표현한다.
+
+{STUDENT_FACING_WRITING_POLICY}
 
 작성 원칙:
 1. P1~P4를 정확히 한 번씩, 입력에 지정된 growth_status 그대로 반환한다.

@@ -222,6 +222,25 @@ def test_service_overrides_empty_team_with_insufficient_result() -> None:
     )
 
 
+def test_service_overrides_fragment_only_team_with_insufficient_result() -> None:
+    """한두 단어만 있는 팀은 LLM의 개선 필요 판정을 사용하지 않는다."""
+
+    payload = deepcopy(_valid_payload())
+    request_payload = _request().model_dump()
+    request_payload["teams"][1]["users"][0]["transcripts"][0]["content"] = "네"
+    fragment_request = EvaluationRequest.model_validate(request_payload)
+    client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
+
+    result = asyncio.run(_service(client).evaluate(fragment_request))
+
+    reports = {report.side: report for report in result.team_reports}
+    assert reports["AFF"].criteria[0].rating == "partial"
+    assert all(
+        criterion.rating == "not_assessable"
+        for criterion in reports["NEG"].criteria
+    )
+
+
 def test_service_retries_semantic_failure_then_succeeds() -> None:
     """상대 팀 근거 혼입 응답 다음의 정상 결과를 다시 검증한다."""
 

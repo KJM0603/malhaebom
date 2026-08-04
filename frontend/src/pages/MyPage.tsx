@@ -11,10 +11,6 @@ import { Modal } from '../components/Modal';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString('ko-KR');
-}
-
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
 `;
@@ -509,7 +505,8 @@ export function MyPage() {
                   <DiscussionInfo>
                     <DiscussionTitle>{debate.debateTopic}</DiscussionTitle>
                     <DiscussionMeta>
-                      {debate.teamSide} · {debate.roleName} · {formatDate(debate.createdAt)}
+                      {debate.teamSide} · {debate.roleName} ·{' '}
+                      {new Date(debate.createdAt).toLocaleDateString('ko-KR')}
                     </DiscussionMeta>
                   </DiscussionInfo>
                   <DiscussionLink>결과 ›</DiscussionLink>
