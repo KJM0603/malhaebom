@@ -679,3 +679,15 @@ CPU와 RSS는 환경 변동이 크기 때문에 단독 합격 기준으로 사�
 - 영향: 운영 코드는 변경하지 않았다. 측정 하네스의 기본 반복 가능성과 원시 Before/After/Media 결과, 최종 판정 문서를 추가했다. 기본 media 설정은 5초·batch 100을 유지한다.
 - 관련 파일/명령: `backend/build.gradle`, `DebateSchedulerPerformanceTests.java`, `DebateMediaReconcilePerformanceTests.java`, `final-before-redis-results.csv`, `final-after-redis-results.csv`, `final-after-counting-results.csv`, `final-media-reconcile-results.csv`, `final-results.md`; `performanceTest`, `redisPerformanceTest`, `redis-cli DBSIZE`, `git worktree`, `git diff --check`.
 - 다음 작업: 현재 티켓의 로컬 성능개선은 종료한다. 실제 LiveKit을 포함한 500방 burst p99 또는 재시작 복구가 필요하면 별도 범위와 부하 환경을 정의한다.
+
+### EVT-0015 — 홈서버 full-stack Before/After 실측 (실제 LiveKit 포함 idle 경로)
+
+- 시각: 2026-08-05T07:31:33+09:00
+- 유형: BENCHMARK
+- 단계: Phase 7 후속 (별도 환경 보조 검증)
+- 상태: SUCCESS
+- 작업: EVT-0014가 별도 E2E 티켓 후보로 남긴 "실제 LiveKit 포함 검증" 중 idle 경로를 개인 홈서버(Intel N100 4코어/15GiB, Ubuntu 24.04.4, Docker 29.6.1)에서 측정했다. 저장소 로컬 compose 스택(backend `gradlew bootRun`, PostgreSQL, Redis 7, LiveKit v1.13.3, dummy auth)에 Before(dev `f0dfbbe`)와 After(`8e40ea8`) 각각 동일한 계측 패치 1커밋(Actuator/Micrometer, 스케줄러 코드 무변경, 저장소 미포함)을 얹어 REST로 생성한 WAITING 방 10/50/100/200개를 단계당 30초 안정화 + 240초 창으로 측정했다. 수집은 Prometheus 5초 scrape(`tasks_scheduled_execution` 히스토그램, redis_exporter commandstats, LiveKit twirp counter)다.
+- 결과: 200방 기준 tick p50 `3,087.0ms → 1.2ms`, 240초당 tick `66 → 478회`, LiveKit ListParticipants `13,417 → 0회`, backend JVM CPU `29.9% → 0.7%`. Before는 실제 LiveKit 왕복이 포함되자 200방에서 실효 tick 주기가 약 3.64초로 포화됐고 100방 이상에서 HGETALL·LiveKit 호출량이 처리량 한계로 정체했다. After는 모든 방 수에서 `ZRANGEBYSCORE 718회/240초` 상수와 500ms 주기를 유지했으며, 방 수 비례 성분(HGETALL 8×방 수, ZREM 4×방 수, SMEMBERS 4회)은 전부 60초 integrity scan 4회분이다. 측정 내내 두 스케줄 ZSET 크기는 0을 유지했다.
+- 한계: 개인 홈서버 절대값이므로 운영 지연이 아니며 동일 호스트 상대 비교만 유효하다. WAITING idle 전용으로 전환 burst p99, IN_PROGRESS 대량, 실참가자 미디어, media reconcile 실동작은 미측정. Before의 LiveKit 호출은 참가자 없는 방의 ListParticipants(200 OK)라 실제 비용의 하한선이다. 조합별 1회 실행이다.
+- 관련 파일: `homeserver-e2e-results.md`, `homeserver-e2e-results.csv`.
+- 다음 작업: 500방 burst p99와 실참가자 포함 시나리오가 필요하면 기존 결정대로 별도 E2E 성능 티켓에서 다룬다.
