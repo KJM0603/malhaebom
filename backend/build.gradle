@@ -173,11 +173,14 @@ tasks.register('performanceTest', Test) {
 		debateSchedulerPerfScenarios     : 'debate.scheduler.perf.scenarios',
 		debateSchedulerPerfTicks         : 'debate.scheduler.perf.ticks',
 		debateSchedulerPerfWarmupTicks   : 'debate.scheduler.perf.warmup-ticks',
+		debateSchedulerPerfRepetitions   : 'debate.scheduler.perf.repetitions',
 		debateSchedulerPerfBaselineCommit: 'debate.scheduler.perf.baseline-commit',
 		debateMediaReconcilePerfRoomCounts: 'debate.media-reconcile.perf.room-counts',
 		debateMediaReconcilePerfIntervals : 'debate.media-reconcile.perf.intervals-ms',
 		debateMediaReconcilePerfTicks     : 'debate.media-reconcile.perf.ticks',
 		debateMediaReconcilePerfBatchSize : 'debate.media-reconcile.perf.batch-size',
+		debateMediaReconcilePerfRepetitions:
+			'debate.media-reconcile.perf.repetitions',
 		debateMediaReconcilePerfBaselineCommit:
 			'debate.media-reconcile.perf.baseline-commit'
 	]

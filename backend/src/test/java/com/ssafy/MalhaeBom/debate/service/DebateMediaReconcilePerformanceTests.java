@@ -37,10 +37,11 @@ class DebateMediaReconcilePerformanceTests {
   private static final long SCHEDULER_DELAY_MILLIS = 1_000L;
   private static final int DEFAULT_TICKS = 60;
   private static final int DEFAULT_BATCH_SIZE = 100;
+  private static final int DEFAULT_REPETITIONS = 5;
   private static final String DEFAULT_ROOM_COUNTS = "1,10,100,500";
   private static final String DEFAULT_INTERVALS = "1000,2000,5000";
   private static final String CSV_HEADER =
-      "baseline_commit,mode,room_count,reconcile_interval_ms,scheduler_delay_ms,"
+      "baseline_commit,run,mode,room_count,reconcile_interval_ms,scheduler_delay_ms,"
           + "batch_size,ticks,logical_window_seconds,due_index_queries,find_by_id_calls,"
           + "enforce_policy_calls,ideal_enforce_calls,completion_ratio,"
           + "pending_due_rooms,max_lateness_ms,tick_p50_ms,tick_p95_ms,tick_p99_ms,tick_max_ms";
@@ -50,16 +51,19 @@ class DebateMediaReconcilePerformanceTests {
     HarnessConfig config = HarnessConfig.fromSystemProperties();
     List<Measurement> measurements = new ArrayList<>();
 
-    for (long intervalMillis : config.intervalsMillis()) {
-      for (int roomCount : config.roomCounts()) {
-        measurements.add(measure(intervalMillis, roomCount, config));
+    for (int run = 1; run <= config.repetitions(); run++) {
+      for (long intervalMillis : config.intervalsMillis()) {
+        for (int roomCount : config.roomCounts()) {
+          measurements.add(measure(run, intervalMillis, roomCount, config));
+        }
       }
     }
 
     writeCsv(config, measurements);
   }
 
-  private Measurement measure(long intervalMillis, int roomCount, HarnessConfig config) {
+  private Measurement measure(
+      int run, long intervalMillis, int roomCount, HarnessConfig config) {
     Fixture fixture = Fixture.create(intervalMillis, roomCount, config.batchSize());
     long[] tickDurationsNanos = new long[config.ticks()];
     Instant lastTick = Instant.EPOCH;
@@ -83,6 +87,7 @@ class DebateMediaReconcilePerformanceTests {
     }
 
     return Measurement.of(
+        run,
         intervalMillis,
         roomCount,
         config,
@@ -117,6 +122,7 @@ class DebateMediaReconcilePerformanceTests {
       List<Long> intervalsMillis,
       int ticks,
       int batchSize,
+      int repetitions,
       String baselineCommit,
       Path output) {
 
@@ -130,6 +136,8 @@ class DebateMediaReconcilePerformanceTests {
                   "debate.media-reconcile.perf.intervals-ms", DEFAULT_INTERVALS)),
           positiveIntProperty("debate.media-reconcile.perf.ticks", DEFAULT_TICKS),
           positiveIntProperty("debate.media-reconcile.perf.batch-size", DEFAULT_BATCH_SIZE),
+          positiveIntProperty(
+              "debate.media-reconcile.perf.repetitions", DEFAULT_REPETITIONS),
           System.getProperty("debate.media-reconcile.perf.baseline-commit", "UNSPECIFIED"),
           Path.of(
               System.getProperty(
@@ -176,6 +184,7 @@ class DebateMediaReconcilePerformanceTests {
   }
 
   private record Measurement(
+      int run,
       long intervalMillis,
       int roomCount,
       int batchSize,
@@ -190,6 +199,7 @@ class DebateMediaReconcilePerformanceTests {
       double tickMaxMillis) {
 
     private static Measurement of(
+        int run,
         long intervalMillis,
         int roomCount,
         HarnessConfig config,
@@ -201,6 +211,7 @@ class DebateMediaReconcilePerformanceTests {
       long[] sorted = tickDurationsNanos.clone();
       Arrays.sort(sorted);
       return new Measurement(
+          run,
           intervalMillis,
           roomCount,
           config.batchSize(),
@@ -223,6 +234,7 @@ class DebateMediaReconcilePerformanceTests {
       return String.join(
           ",",
           baselineCommit,
+          Integer.toString(run),
           "media-reconcile-after",
           Integer.toString(roomCount),
           Long.toString(intervalMillis),

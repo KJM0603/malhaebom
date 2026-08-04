@@ -52,8 +52,9 @@ class DebateSchedulerPerformanceTests {
       "WAITING,IN_PROGRESS_NOT_EXPIRED,EXPIRED_PREPARING_BURST";
   private static final int DEFAULT_TICKS = 120;
   private static final int DEFAULT_WARMUP_TICKS = 10;
+  private static final int DEFAULT_REPETITIONS = 5;
   private static final String CSV_HEADER =
-      "baseline_commit,mode,scenario,room_count,participants_per_room,"
+      "baseline_commit,run,mode,scenario,room_count,participants_per_room,"
           + "scheduler_delay_ms,ticks,logical_window_seconds,warmup_ticks,"
           + "find_all_calls,find_due_stage_calls,find_by_id_calls,enforce_current_policy_calls,"
           + "media_apply_calls,actual_transitions,tick_p50_ms,tick_p95_ms,"
@@ -64,10 +65,13 @@ class DebateSchedulerPerformanceTests {
     HarnessConfig config = HarnessConfig.fromSystemProperties();
     List<Measurement> measurements = new ArrayList<>();
 
-    for (Scenario scenario : config.scenarios()) {
-      for (int roomCount : config.roomCounts()) {
-        warmUp(scenario, roomCount, config.warmupTicks());
-        measurements.add(measure(scenario, roomCount, config.ticks(), config.warmupTicks()));
+    for (int run = 1; run <= config.repetitions(); run++) {
+      for (Scenario scenario : config.scenarios()) {
+        for (int roomCount : config.roomCounts()) {
+          warmUp(scenario, roomCount, config.warmupTicks());
+          measurements.add(
+              measure(run, scenario, roomCount, config.ticks(), config.warmupTicks()));
+        }
       }
     }
 
@@ -84,7 +88,8 @@ class DebateSchedulerPerformanceTests {
     }
   }
 
-  private Measurement measure(Scenario scenario, int roomCount, int ticks, int warmupTicks) {
+  private Measurement measure(
+      int run, Scenario scenario, int roomCount, int ticks, int warmupTicks) {
     Fixture fixture = Fixture.create(scenario, roomCount);
     long[] tickDurationsNanos = new long[ticks];
 
@@ -96,7 +101,8 @@ class DebateSchedulerPerformanceTests {
 
     Counters counters = fixture.counters();
     assertExpectedCounts(scenario, roomCount, ticks, counters);
-    return Measurement.of(scenario, roomCount, ticks, warmupTicks, counters, tickDurationsNanos);
+    return Measurement.of(
+        run, scenario, roomCount, ticks, warmupTicks, counters, tickDurationsNanos);
   }
 
   private void assertExpectedCounts(
@@ -152,6 +158,7 @@ class DebateSchedulerPerformanceTests {
       List<Scenario> scenarios,
       int ticks,
       int warmupTicks,
+      int repetitions,
       String baselineCommit,
       Path output) {
 
@@ -168,6 +175,8 @@ class DebateSchedulerPerformanceTests {
       int ticks = positiveIntProperty("debate.scheduler.perf.ticks", DEFAULT_TICKS);
       int warmupTicks = nonNegativeIntProperty(
           "debate.scheduler.perf.warmup-ticks", DEFAULT_WARMUP_TICKS);
+      int repetitions = positiveIntProperty(
+          "debate.scheduler.perf.repetitions", DEFAULT_REPETITIONS);
       String baselineCommit = System.getProperty(
           "debate.scheduler.perf.baseline-commit", "UNSPECIFIED");
       Path output = Path.of(System.getProperty(
@@ -178,7 +187,7 @@ class DebateSchedulerPerformanceTests {
         throw new IllegalArgumentException("At least one performance scenario is required.");
       }
       return new HarnessConfig(
-          roomCounts, scenarios, ticks, warmupTicks, baselineCommit, output);
+          roomCounts, scenarios, ticks, warmupTicks, repetitions, baselineCommit, output);
     }
 
     private static List<Integer> parsePositiveIntegers(String value) {
@@ -212,6 +221,7 @@ class DebateSchedulerPerformanceTests {
   }
 
   private record Measurement(
+      int run,
       Scenario scenario,
       int roomCount,
       int ticks,
@@ -223,6 +233,7 @@ class DebateSchedulerPerformanceTests {
       double tickMaxMillis) {
 
     private static Measurement of(
+        int run,
         Scenario scenario,
         int roomCount,
         int ticks,
@@ -232,6 +243,7 @@ class DebateSchedulerPerformanceTests {
       long[] sorted = tickDurationsNanos.clone();
       Arrays.sort(sorted);
       return new Measurement(
+          run,
           scenario,
           roomCount,
           ticks,
@@ -249,6 +261,7 @@ class DebateSchedulerPerformanceTests {
               / (double) Duration.ofSeconds(1).toMillis();
       return String.join(",",
           baselineCommit,
+          Integer.toString(run),
           "direct-invocation-counting",
           scenario.name(),
           Integer.toString(roomCount),

@@ -662,3 +662,20 @@ CPU와 RSS는 환경 변동이 크기 때문에 단독 합격 기준으로 사�
 - 영향 및 한계: 기존 500ms stage deadline hot path는 계속 LiveKit 안전 재조정을 호출하지 않으며, media 비용은 활성화된 LiveKit 방과 선택한 reconcile 주기에 비례한다. 파생 media ZSET 자체가 유실된 Backend/Redis 재시작 복구와 다중 replica 중복 실행은 기존 비범위를 유지한다.
 - 관련 파일: `DebateScheduleIndex.java`, `RedisDebateScheduleIndex.java`, `DebateMediaReconcileProperties.java`, `DebateMediaReconcileSynchronizer.java`, `DebateMediaReconcileScheduler.java`, `DebateControlExecutor.java`, LiveKit activate/reconcile 서비스, 토론 종료·삭제 경로, 단위·Redis 통합·성능 하네스 테스트, `application.properties`, `docs/ai/ARCHITECTURE.md`.
 - 다음 작업: EVT-0014에서 stage/media 파생 인덱스의 저주기 무결성 점검 범위와 Backend 재시작 복구 필요성을 현재 비범위 정책 안에서 정리한 뒤, Phase 7 반복 측정 여부를 결정한다.
+
+### EVT-0014 — 최종 반복 성능 측정 및 로컬 범위 작업 종료
+
+- 시각: 2026-08-04T20:21:32+09:00
+- 유형: DECISION | CHANGE | TEST | BENCHMARK | FAILURE | COMPLETE
+- 단계: Phase 7
+- 상태: SUCCESS
+- 작업: Stage와 media counting harness에 설정 가능한 5회 반복과 `run` 출력 필드를 추가했다. Before 제품 코드인 `df03b2a`에 하네스만 추가된 `b18a4d1` 임시 worktree와 현재 After HEAD `7d9480a`를 같은 격리 Redis에서 순서대로 실행했다. 실제 Redis 조건은 1·10·100·500방, WAITING·비만료 진행, 20 tick, warm-up 10 tick, 조합별 5회로 통일했다. After counting은 120 tick·5회, media 1·2·5초 비교는 60 tick·5회로 실행했다.
+- 근거: 기존 500방 Before Redis 값은 5 tick·1회 short sample이라 최종 비교로 일반화할 수 없었다. 현재 제품 코드와 같은 환경에서 Before를 재실행해 500방까지 5회 표본을 확보하고, deterministic 호출 수와 wall-clock percentile을 구분해 판정했다.
+- 결과: 500방·20 tick의 Redis 명령 중앙값은 WAITING과 비만료 진행 모두 `20,021 → 21`로 99.895% 감소했다. WAITING tick p50은 `789.215ms → 0.576ms`, 비만료 진행은 `795.539ms → 0.635ms`였다. 모든 After Redis 40행에서 `SMEMBERS=0`, `HGETALL=0`, `ZRANGEBYSCORE=20`을 확인했다. 5초 media reconcile은 500방·5회 모두 이상 호출 6,000회를 처리하고 pending 0을 유지했지만 1초는 완료율 20%·pending 400, 2초는 40%·pending 300으로 포화됐다.
+- 무결성 결정: Stage deadline은 기존 60초 integrity scan을 유지한다. Media index는 세션만으로 LiveKit activation 성공 여부를 재구성할 수 없으므로 전체 session scan을 추가하지 않는다. 누락 member는 participant activate/reconcile 성공 시 재등록하고, stale member는 종료·삭제 또는 due 처리에서 제거한다. Backend/Redis 재시작 후 진행 토론의 media index 완전 복구는 기존 비범위를 유지한다.
+- 한계: 100방 동시 만료는 batch 100 한 tick 안에서 처리되지만 500방 동시 만료는 5 tick이 필요하다. 실제 LiveKit RoomService와 네트워크가 제외되어 모든 burst 조건의 전환 p99 1초는 확립하지 않았다. 이 부분은 현재 성능개선 범위를 확대하지 않고 별도 E2E 성능 티켓 후보로 남긴다.
+- 실패 및 수정: 반복 하네스 smoke와 Java 컴파일은 성공했지만 프로젝트에 `spotlessCheck` Gradle task가 없어 해당 명령은 `Task 'spotlessCheck' not found`로 실패했다. 이후 `git diff --check`, 하네스 실행, 전체 테스트로 검증을 대체한다. 첫 CSV 요약 PowerShell은 foreach 결과를 바로 pipe에 연결해 parser error가 발생했고, 결과를 배열 변수로 받은 뒤 재실행해 40·40·60·60행과 run 1~5를 확인했다.
+- 검증: Backend 기본 테스트 70 suites·285 tests, performanceTest 2 tests, redisPerformanceTest 1 test, redisIntegrationTest 9 tests가 모두 failure/error 0으로 통과했다. 격리 Redis 통합 테스트 종료 후 `DBSIZE=0`, stage deadline key 0, media reconcile key 0을 확인했다. 원시 CSV의 행 수·run 1~5·Before/After Redis 명령 공식·counting 호출 불변식·5초 media backlog 0을 별도 스크립트로 검산했다.
+- 영향: 운영 코드는 변경하지 않았다. 측정 하네스의 기본 반복 가능성과 원시 Before/After/Media 결과, 최종 판정 문서를 추가했다. 기본 media 설정은 5초·batch 100을 유지한다.
+- 관련 파일/명령: `backend/build.gradle`, `DebateSchedulerPerformanceTests.java`, `DebateMediaReconcilePerformanceTests.java`, `final-before-redis-results.csv`, `final-after-redis-results.csv`, `final-after-counting-results.csv`, `final-media-reconcile-results.csv`, `final-results.md`; `performanceTest`, `redisPerformanceTest`, `redis-cli DBSIZE`, `git worktree`, `git diff --check`.
+- 다음 작업: 현재 티켓의 로컬 성능개선은 종료한다. 실제 LiveKit을 포함한 500방 burst p99 또는 재시작 복구가 필요하면 별도 범위와 부하 환경을 정의한다.
