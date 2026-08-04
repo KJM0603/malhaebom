@@ -3,6 +3,7 @@ package com.ssafy.MalhaeBom.debate.dto.response;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -97,6 +98,13 @@ public class WaitingRoomStateRes {
                         DebateRoomSession.Member::getUserName,
                         (a, b) -> a));
 
+        // profileImageId 는 온보딩 전이거나 이 필드 도입 전에 저장된 세션이면 null 이라
+        // toMap 을 쓰면 NPE 가 난다. null 을 허용하려면 직접 채워야 한다.
+        Map<Long, Integer> profileImageByUser = new LinkedHashMap<>();
+        session
+            .getMembers()
+            .forEach(m -> profileImageByUser.putIfAbsent(m.getUserId(), m.getProfileImageId()));
+
         List<Participant> participants =
             session.getMembers().stream()
                 .filter(m -> DebateRoomSession.ROLE_PARTICIPANT.equals(m.getRole()))
@@ -105,6 +113,7 @@ public class WaitingRoomStateRes {
                         Participant.builder()
                             .userId(toUserId(m.getUserId()))
                             .userName(m.getUserName())
+                            .profileImageId(m.getProfileImageId())
                             .team(m.getTeam())
                             .ready(m.isReady())
                             .audioEnabled(session.isAudioEnabled(m.getUserId()))
@@ -116,7 +125,10 @@ public class WaitingRoomStateRes {
         List<Spectator> spectators =
             session.getMembers().stream()
                 .filter(m -> DebateRoomSession.ROLE_SPECTATOR.equals(m.getRole()))
-                .map(m -> new Spectator(toUserId(m.getUserId()), m.getUserName()))
+                .map(
+                    m ->
+                        new Spectator(
+                            toUserId(m.getUserId()), m.getUserName(), m.getProfileImageId()))
                 .collect(Collectors.toList());
 
         List<Slot> slots =
@@ -131,6 +143,10 @@ public class WaitingRoomStateRes {
                             .occupantUserId(toUserId(slot.getUserId()))
                             .occupantName(
                                 slot.getUserId() == null ? null : nameByUser.get(slot.getUserId()))
+                            .occupantProfileImageId(
+                                slot.getUserId() == null
+                                    ? null
+                                    : profileImageByUser.get(slot.getUserId()))
                             .build())
                 .collect(Collectors.toList());
 
@@ -177,6 +193,10 @@ public class WaitingRoomStateRes {
         @Schema(description = "유저 식별 번호 문자열")
         private String userId;
         private String userName;
+
+        @Schema(description = "프로필 이미지 번호(1~8). 온보딩 전이면 null")
+        private Integer profileImageId;
+
         private String team;
         private boolean ready;
         private boolean audioEnabled;
@@ -191,6 +211,9 @@ public class WaitingRoomStateRes {
         @Schema(description = "유저 식별 번호 문자열")
         private String userId;
         private String userName;
+
+        @Schema(description = "프로필 이미지 번호(1~8). 온보딩 전이면 null")
+        private Integer profileImageId;
     }
 
     @Getter
@@ -206,5 +229,8 @@ public class WaitingRoomStateRes {
         @Schema(description = "배정된 유저 식별 번호 문자열")
         private String occupantUserId;
         private String occupantName;
+
+        @Schema(description = "배정된 유저의 프로필 이미지 번호(1~8). 빈 자리거나 온보딩 전이면 null")
+        private Integer occupantProfileImageId;
     }
 }
