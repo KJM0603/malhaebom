@@ -38,7 +38,8 @@ public class NotificationStreamService {
                 .name("help-request")
                 .id(String.valueOf(event.notificationId()))
                 .data(event));
-      } catch (IOException | IllegalStateException exception) {
+      } catch (Exception exception) {
+        // 끊어진 연결 하나 때문에 같은 사용자의 나머지 연결이 알림을 놓치면 안 된다.
         remove(event.recipientUserId(), emitter);
       }
     }
@@ -55,7 +56,8 @@ public class NotificationStreamService {
           for (SseEmitter emitter : userEmitters) {
             try {
               emitter.send(SseEmitter.event().comment("heartbeat"));
-            } catch (IOException | IllegalStateException exception) {
+            } catch (Exception exception) {
+              // 끊어진 연결 하나 때문에 이번 주기의 나머지 heartbeat가 중단되면 안 된다.
               remove(userId, emitter);
             }
           }
