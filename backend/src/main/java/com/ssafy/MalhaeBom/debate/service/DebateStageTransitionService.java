@@ -366,6 +366,7 @@ public class DebateStageTransitionService {
         return DebateRoomSession.Member.builder()
             .userId(member.getUserId())
             .userName(member.getUserName())
+            .profileImageId(member.getProfileImageId())
             .role(member.getRole())
             .team(member.getTeam())
             .ready(member.isReady())

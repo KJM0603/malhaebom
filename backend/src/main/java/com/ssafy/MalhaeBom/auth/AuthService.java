@@ -27,6 +27,14 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnProperty(name = "app.dummy-auth.enabled", havingValue = "false")
 public class AuthService {
 
+  /**
+   * user_id 채번 상한(exclusive). JSON 숫자로 내려간 user_id 를 브라우저가 double 로 파싱하므로
+   * JavaScript 의 Number.MAX_SAFE_INTEGER(2^53 - 1)를 넘으면 값이 반올림된다. 그러면 클라이언트가
+   * 되돌려 보낸 user_id 가 실제 행과 달라져서 조회가 404 로 실패한다. 채번을 이 범위 안으로 제한해
+   * user_id 가 왕복해도 정확히 보존되게 한다. 남은 공간이 2^53(약 9천조)이라 열거 위험은 없다.
+   */
+  static final long MAX_USER_ID_EXCLUSIVE = 9_007_199_254_740_991L;
+
   private final KakaoOAuthClient kakaoOAuthClient;
   private final UserRepository userRepository;
   private final JwtEncoder jwtEncoder;
@@ -103,7 +111,7 @@ public class AuthService {
   private long nextUserId() {
     long candidate;
     do {
-      candidate = secureRandom.nextLong(Long.MAX_VALUE);
+      candidate = secureRandom.nextLong(MAX_USER_ID_EXCLUSIVE);
     } while (candidate == 0 || userRepository.existsById(candidate));
     return candidate;
   }
