@@ -154,6 +154,7 @@ const GearDivider = styled.div`
 
 const MainGrid = styled.div`
   display: flex;
+  align-items: flex-start;
   gap: ${({ theme }) => theme.spacing.xl};
 
   @media (max-width: ${({ theme }) => theme.breakpoints.tablet}) {
@@ -215,6 +216,11 @@ const DiscussionItem = styled(Card)`
   padding: ${({ theme }) => theme.spacing.lg};
 `;
 
+const DiscussionItemFiller = styled(DiscussionItem)`
+  visibility: hidden;
+  pointer-events: none;
+`;
+
 const DiscussionInfo = styled.div`
   flex: 1;
   min-width: 0;
@@ -235,6 +241,65 @@ const DiscussionLink = styled.span`
   flex-shrink: 0;
   font-size: ${({ theme }) => theme.fontSizes.xs};
   color: ${({ theme }) => theme.colors.primaryHover};
+`;
+
+const PAGER_VISIBLE_COUNT = 5;
+
+/**
+ * 현재 페이지가 속한 5개짜리 구간만 번호로 보여주고, 앞/뒤에 더 있으면 "..."로 생략한다.
+ * "..."를 누르면 그 방향으로 한 구간(5페이지)씩 이동한다.
+ */
+function getPagerWindow(currentPage: number, totalPages: number): (number | 'ellipsis')[] {
+  const chunkStart = Math.floor(currentPage / PAGER_VISIBLE_COUNT) * PAGER_VISIBLE_COUNT;
+  const chunkEnd = Math.min(totalPages - 1, chunkStart + PAGER_VISIBLE_COUNT - 1);
+
+  const pages: (number | 'ellipsis')[] = [];
+  if (chunkStart > 0) pages.push('ellipsis');
+  for (let page = chunkStart; page <= chunkEnd; page += 1) {
+    pages.push(page);
+  }
+  if (chunkEnd < totalPages - 1) pages.push('ellipsis');
+
+  return pages;
+}
+
+const PagerRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing['2xs']};
+  margin-top: ${({ theme }) => theme.spacing.lg};
+`;
+
+const PagerButton = styled.button<{ $active?: boolean; $disabled?: boolean }>`
+  min-width: 32px;
+  height: 32px;
+  padding: 0 ${({ theme }) => theme.spacing.sm};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
+  border: 1px solid ${({ $active, theme }) => ($active ? 'transparent' : theme.colors.border)};
+  background: ${({ $active, theme }) => ($active ? theme.colors.primary : theme.colors.backwhite)};
+  color: ${({ $active, $disabled, theme }) =>
+    $active ? theme.colors.white : $disabled ? theme.colors.textDisabled : theme.colors.textMuted};
+`;
+
+const PagerEllipsis = styled.button`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  border: none;
+  background: none;
+  color: ${({ theme }) => theme.colors.textSubtle};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  cursor: pointer;
+
+  &:hover {
+    color: ${({ theme }) => theme.colors.textMuted};
+  }
 `;
 
 const ModalTitle = styled.div`
@@ -331,7 +396,16 @@ export function MyPage() {
   const [profile, setProfile] = useState<StudentProfileResponse | null>(null);
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [discussionPage, setDiscussionPage] = useState(0);
   const gearRef = useRef<HTMLDivElement>(null);
+
+  const DISCUSSIONS_PER_PAGE = 3;
+  const debates = profile?.debates ?? [];
+  const totalDiscussionPages = Math.max(1, Math.ceil(debates.length / DISCUSSIONS_PER_PAGE));
+  const pagedDebates = debates.slice(
+    discussionPage * DISCUSSIONS_PER_PAGE,
+    (discussionPage + 1) * DISCUSSIONS_PER_PAGE,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -497,24 +571,83 @@ export function MyPage() {
               <EmptyState>불러오는 중…</EmptyState>
             ) : profileError ? (
               <EmptyState>{profileError}</EmptyState>
-            ) : !profile || profile.debates.length === 0 ? (
+            ) : !profile || debates.length === 0 ? (
               <EmptyState>아직 참여한 토론이 없어요.</EmptyState>
             ) : (
-              profile.debates.map((debate) => (
-                <DiscussionItem
-                  key={debate.debateRoomId}
-                  size="sm"
-                  onClick={() => navigate(`/mypage/result/${debate.debateRoomId}`)}
-                >
-                  <DiscussionInfo>
-                    <DiscussionTitle>{debate.roomName}</DiscussionTitle>
-                    <DiscussionMeta>
-                      {debate.debateTopic} | {formatTeamSide(debate.teamSide)}
-                    </DiscussionMeta>
-                  </DiscussionInfo>
-                  <DiscussionLink>결과 ›</DiscussionLink>
-                </DiscussionItem>
-              ))
+              <>
+                {pagedDebates.map((debate) => (
+                  <DiscussionItem
+                    key={debate.debateRoomId}
+                    size="sm"
+                    onClick={() => navigate(`/mypage/result/${debate.debateRoomId}`)}
+                  >
+                    <DiscussionInfo>
+                      <DiscussionTitle>{debate.roomName}</DiscussionTitle>
+                      <DiscussionMeta>
+                        {debate.debateTopic} | {formatTeamSide(debate.teamSide)}
+                      </DiscussionMeta>
+                    </DiscussionInfo>
+                    <DiscussionLink>결과 ›</DiscussionLink>
+                  </DiscussionItem>
+                ))}
+                {Array.from({ length: DISCUSSIONS_PER_PAGE - pagedDebates.length }, (_, index) => (
+                  <DiscussionItemFiller key={`filler-${index}`} size="sm" aria-hidden="true">
+                    <DiscussionInfo>
+                      <DiscussionTitle>-</DiscussionTitle>
+                      <DiscussionMeta>-</DiscussionMeta>
+                    </DiscussionInfo>
+                    <DiscussionLink>-</DiscussionLink>
+                  </DiscussionItemFiller>
+                ))}
+                {totalDiscussionPages > 1 && (
+                  <PagerRow>
+                    <PagerButton
+                      type="button"
+                      $disabled={discussionPage === 0}
+                      disabled={discussionPage === 0}
+                      onClick={() => setDiscussionPage((page) => Math.max(0, page - 1))}
+                    >
+                      ‹
+                    </PagerButton>
+                    {getPagerWindow(discussionPage, totalDiscussionPages).map((page, index) =>
+                      page === 'ellipsis' ? (
+                        <PagerEllipsis
+                          key={`ellipsis-${index}`}
+                          type="button"
+                          onClick={() =>
+                            setDiscussionPage((current) =>
+                              index === 0
+                                ? Math.max(0, current - PAGER_VISIBLE_COUNT)
+                                : Math.min(totalDiscussionPages - 1, current + PAGER_VISIBLE_COUNT),
+                            )
+                          }
+                        >
+                          …
+                        </PagerEllipsis>
+                      ) : (
+                        <PagerButton
+                          key={page}
+                          type="button"
+                          $active={discussionPage === page}
+                          onClick={() => setDiscussionPage(page)}
+                        >
+                          {page + 1}
+                        </PagerButton>
+                      ),
+                    )}
+                    <PagerButton
+                      type="button"
+                      $disabled={discussionPage === totalDiscussionPages - 1}
+                      disabled={discussionPage === totalDiscussionPages - 1}
+                      onClick={() =>
+                        setDiscussionPage((page) => Math.min(totalDiscussionPages - 1, page + 1))
+                      }
+                    >
+                      ›
+                    </PagerButton>
+                  </PagerRow>
+                )}
+              </>
             )}
           </DiscussionSidebar>
         </MainGrid>
