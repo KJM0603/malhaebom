@@ -6,6 +6,8 @@ import { ApiError } from '../api/client';
 import { Button } from '../components/Button';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
+const requestedCodes = new Set<string>();
+
 const Page = styled.div`
   display: flex;
   align-items: center;
@@ -53,6 +55,8 @@ export function KakaoCallbackPage() {
       setErrorMessage('카카오 인가 코드를 찾을 수 없어요.');
       return;
     }
+    if (requestedCodes.has(code)) return;
+    requestedCodes.add(code);
 
     kakaoLogin(code)
       .then(async (tokens) => {

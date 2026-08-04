@@ -56,10 +56,18 @@ interface DebateProgressState {
   personalElapsedSeconds: number;
 }
 
+interface StageBriefing {
+  eyebrow: string;
+  title: string;
+  body: string;
+  side: SpeakerSide;
+}
+
 type DebateRoomState = WaitingRoomState;
 
 const PASS_ENABLE_DELAY_SECONDS = 20;
 const PASS_TRANSITION_DELAY_MS = 400;
+const INITIAL_BRIEFING_SECONDS = 5;
 
 /** 공통 발언 분할 화면에서 왼쪽에 찬성, 오른쪽에 반대가 오도록 하는 정렬 순서. */
 const STAGE_SIDE_ORDER: Record<SpeakerSide, number> = { pro: 0, both: 1, con: 2 };
@@ -154,13 +162,21 @@ const TopBar = styled.header`
 `;
 
 const PhasePill = styled.div`
-  min-width: 250px;
+  min-width: 0;
+  max-width: min(420px, 34vw);
+  overflow: hidden;
   border-radius: ${({ theme }) => theme.radii.md};
   padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
   color: ${({ theme }) => theme.colors.white};
   background: ${({ theme }) => theme.colors.primary};
   font-family: ${({ theme }) => theme.fonts.heading};
   font-size: ${({ theme }) => theme.fontSizes.sm};
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @media (max-width: 760px) {
+    max-width: 100%;
+  }
 `;
 
 const ProgressText = styled.span`
@@ -193,15 +209,137 @@ const StepBar = styled.span<{ $active: boolean; $filled: boolean }>`
 const Body = styled.div`
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 274px;
+  grid-template-columns: 190px minmax(0, 1fr) 274px;
   gap: ${({ theme }) => theme.spacing.lg};
   padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.xl};
   overflow: hidden;
+
+  @media (max-width: 1180px) {
+    grid-template-columns: minmax(0, 1fr) 274px;
+  }
 
   @media (max-width: 960px) {
     grid-template-columns: 1fr;
     overflow: auto;
   }
+`;
+
+const SpectatorPanel = styled.aside`
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing.md};
+  background: #fffbf3;
+
+  @media (max-width: 1180px) {
+    grid-column: 1 / -1;
+    max-height: 220px;
+  }
+
+  @media (max-width: 960px) {
+    max-height: none;
+  }
+`;
+
+const SpectatorHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.sm};
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
+`;
+
+const SpectatorTitle = styled.h2`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+`;
+
+const SpectatorCount = styled.span`
+  color: ${({ theme }) => theme.colors.textSubtle};
+  font-size: 11px;
+  white-space: nowrap;
+`;
+
+const SpectatorList = styled.div`
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xs};
+  overflow-y: auto;
+  padding-right: ${({ theme }) => theme.spacing.xs};
+
+  &::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.surface};
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border: 2px solid ${({ theme }) => theme.colors.surface};
+    border-radius: ${({ theme }) => theme.radii.full};
+    background: ${({ theme }) => theme.colors.borderStrong};
+  }
+
+  @media (max-width: 960px) {
+    overflow-x: hidden;
+    padding: 0;
+  }
+`;
+
+const SpectatorRow = styled.div<{ $current: boolean }>`
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+  border: 1px solid
+    ${({ $current, theme }) => ($current ? theme.colors.accent : theme.colors.surfaceMuted)};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.xs};
+  background: ${({ $current, theme }) =>
+    $current ? theme.colors.accentLight : theme.colors.backwhite};
+
+  @media (max-width: 960px) {
+    min-width: 0;
+  }
+`;
+
+const SpectatorAvatar = styled.img`
+  width: 30px;
+  height: 30px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  object-fit: cover;
+`;
+
+const SpectatorName = styled.span`
+  min-width: 0;
+  overflow: hidden;
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const SpectatorEmpty = styled.div`
+  border: 1px dashed ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.md};
+  color: ${({ theme }) => theme.colors.textSubtle};
+  background: ${({ theme }) => theme.colors.backwhite};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+  text-align: center;
 `;
 
 const MainColumn = styled.div`
@@ -611,20 +749,6 @@ const HelpNotice = styled.span<{ $error: boolean }>`
   line-height: ${({ theme }) => theme.lineHeights.base};
 `;
 
-const PauseBanner = styled.div`
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  border-radius: ${({ theme }) => theme.radii.md};
-  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
-  color: #4d3b19;
-  background: #f6d978;
-  font-size: ${({ theme }) => theme.fontSizes.sm};
-  font-weight: ${({ theme }) => theme.fontWeights.bold};
-  line-height: ${({ theme }) => theme.lineHeights.base};
-`;
-
 const PausedStageLabel = styled.div`
   position: absolute;
   left: 50%;
@@ -638,6 +762,46 @@ const PausedStageLabel = styled.div`
   font-size: ${({ theme }) => theme.fontSizes.sm};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
   white-space: nowrap;
+`;
+
+const BriefingStageCard = styled.div<{ $side: SpeakerSide }>`
+  width: min(82%, 720px);
+  z-index: 1;
+  border: 2px solid ${({ $side, theme }) => getSpeakerSidePalette($side, theme).border};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  padding: clamp(24px, 4vw, 44px);
+  background: rgba(255, 251, 243, 0.94);
+  box-shadow: 0 18px 48px rgba(15, 13, 10, 0.24);
+  text-align: center;
+`;
+
+const BriefingEyebrow = styled.div<{ $side: SpeakerSide }>`
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: 0 ${({ theme }) => theme.spacing.md};
+  color: ${({ $side, theme }) => getSpeakerSidePalette($side, theme).solidText};
+  background: ${({ $side, theme }) => getSpeakerSidePalette($side, theme).solid};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+`;
+
+const BriefingTitle = styled.h2`
+  margin: ${({ theme }) => theme.spacing.lg} 0 ${({ theme }) => theme.spacing.sm};
+  color: ${({ theme }) => theme.colors.text};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: clamp(24px, 3vw, 38px);
+  line-height: ${({ theme }) => theme.lineHeights.tight};
+`;
+
+const BriefingBody = styled.p`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: clamp(15px, 1.4vw, 20px);
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+  word-break: keep-all;
 `;
 
 const TeacherControlCard = styled.div`
@@ -726,6 +890,86 @@ function getSideLabel(side: SpeakerSide) {
   if (side === 'pro') return '찬성';
   if (side === 'con') return '반대';
   return '공통';
+}
+
+function getReadableSideLabel(side: SpeakerSide) {
+  if (side === 'pro') return '찬성';
+  if (side === 'con') return '반대';
+  return '양측';
+}
+
+function getTeamBriefLabel(speakers: SpeakerOrderItem[]) {
+  const sides = [...new Set(speakers.map((speaker) => speaker.side))];
+  if (sides.length > 1) return '양측';
+  return `${getReadableSideLabel(sides[0] ?? 'both')}팀`;
+}
+
+function getSpeakerBriefLabel(speakers: SpeakerOrderItem[]) {
+  if (speakers.length === 0) return '다음 발언';
+  if (speakers.length === 1) {
+    const speaker = speakers[0];
+    return `${speaker.name}의 ${getReadableSideLabel(speaker.side)} 의견`;
+  }
+  return speakers
+    .map((speaker) => `${speaker.name}의 ${getReadableSideLabel(speaker.side)} 의견`)
+    .join('과 ');
+}
+
+function getStageSpeakers(speakers: SpeakerOrderItem[], stepOrder: number | null) {
+  if (stepOrder === null) return [];
+  return getUniqueSpeakersByUserId(speakers.filter((speaker) => speaker.order === stepOrder)).sort(
+    (left, right) => STAGE_SIDE_ORDER[left.side] - STAGE_SIDE_ORDER[right.side],
+  );
+}
+
+function getStageBriefing(
+  state: DebateRoomState,
+  progress: DebateProgressState,
+  speakers: SpeakerOrderItem[],
+): StageBriefing | null {
+  if (state.paused || progress.currentStepOrder === null) {
+    return null;
+  }
+
+  const stageOrders = [...new Set(speakers.map((speaker) => speaker.order))].sort(
+    (left, right) => left - right,
+  );
+  const currentOrder = progress.currentStepOrder;
+  const isFirstStage = currentOrder === stageOrders[0];
+  const shouldShowPrepBriefing = progress.phase === 'preparing';
+  const shouldShowOpeningBriefing =
+    isFirstStage &&
+    state.status === 'IN_PROGRESS' &&
+    progress.phase === 'speaking' &&
+    progress.personalElapsedSeconds < INITIAL_BRIEFING_SECONDS;
+
+  if (!shouldShowPrepBriefing && !shouldShowOpeningBriefing) {
+    return null;
+  }
+
+  const currentStageSpeakers = getStageSpeakers(speakers, currentOrder);
+  const previousOrder = [...stageOrders].reverse().find((order) => order < currentOrder) ?? null;
+  const previousStageSpeakers = getStageSpeakers(speakers, previousOrder);
+  const currentSide =
+    currentStageSpeakers.length > 1 ? 'both' : (currentStageSpeakers[0]?.side ?? 'both');
+
+  if (isFirstStage) {
+    const topic = state.debateTopic?.trim() || '오늘의 주제';
+    const teamLabel = getTeamBriefLabel(currentStageSpeakers);
+    return {
+      eyebrow: '토론 시작',
+      title: `오늘은 "${topic}"라는 주제로 토론을 진행합니다.`,
+      body: `먼저 ${teamLabel}의 ${currentStageSpeakers[0]?.speechLabel || '입론'}입니다.`,
+      side: currentSide,
+    };
+  }
+
+  return {
+    eyebrow: '다음 발언 준비',
+    title: `지금까지 ${getSpeakerBriefLabel(previousStageSpeakers)}이었습니다.`,
+    body: `다음은 ${getSpeakerBriefLabel(currentStageSpeakers)}을 들어보겠습니다.`,
+    side: currentSide,
+  };
 }
 
 function formatClock(totalSeconds: number) {
@@ -1056,6 +1300,10 @@ export function DiscussionLivePage() {
   const progress = useMemo(() => toDebateProgressState(roomState), [roomState]);
   const currentSpeaker = getCurrentSpeaker(progress, speakers) ?? EMPTY_SPEAKER;
   const nextSpeaker = getNextSpeaker(progress, speakers);
+  const stageBriefing = useMemo(
+    () => getStageBriefing(roomState, progress, speakers),
+    [progress, roomState, speakers],
+  );
   const speakerRows = useMemo(() => getSpeakerRows(progress, speakers), [progress, speakers]);
   const currentUserKey = toUserKey(currentUserId);
   const isMyTurn = !!currentUserKey && progress.currentSpeakerUserIds.includes(currentUserKey);
@@ -1093,7 +1341,7 @@ export function DiscussionLivePage() {
   const displayTiles = roomState.paused
     ? getPausedParticipantTiles(roomState, speakers, teacherUserKey)
     : getUniqueSpeakersByUserId(
-        progress.phase === 'ended'
+        progress.phase === 'ended' || progress.phase === 'preparing'
           ? speakers
           : speakers.filter((speaker) => !stageUserIds.has(speaker.userId)),
       );
@@ -1115,6 +1363,8 @@ export function DiscussionLivePage() {
       : Math.max(0, stageOrders.indexOf(progress.currentStepOrder));
   const phaseIndex = progress.phase === 'ended' ? phaseCount : currentStageIndex + 1;
   const renderedStageOrders = stageOrders.length > 0 ? stageOrders : [0];
+  const liveRoomTitle =
+    roomState.debateTopic?.trim() || roomState.roomName?.trim() || `토론방 #${roomId}`;
   const passActionLabel = hasNextStage ? '발언권 넘기기' : '토론 끝내기';
   const passButtonLabel =
     progress.phase === 'preparing'
@@ -1271,7 +1521,7 @@ export function DiscussionLivePage() {
       <Main>
         <DebateShell>
           <TopBar>
-            <PhasePill>토론방 #{roomId}</PhasePill>
+            <PhasePill title={liveRoomTitle}>{liveRoomTitle}</PhasePill>
             <ProgressText>
               {phaseIndex} / {phaseCount} 단계
             </ProgressText>
@@ -1313,11 +1563,34 @@ export function DiscussionLivePage() {
             )}
 
             {leaveNotice && <HelpNotice $error>{leaveNotice}</HelpNotice>}
-
-            {roomState.paused && <PauseBanner>선생님이 토론을 일시정지했어요.</PauseBanner>}
           </StatusStack>
 
           <Body>
+            <SpectatorPanel>
+              <SpectatorHeader>
+                <SpectatorTitle>관전자 목록</SpectatorTitle>
+                <SpectatorCount>{roomState.spectators.length}명</SpectatorCount>
+              </SpectatorHeader>
+              <SpectatorList>
+                {roomState.spectators.length === 0 ? (
+                  <SpectatorEmpty>현재 관전자가 없습니다.</SpectatorEmpty>
+                ) : (
+                  roomState.spectators.map((spectator) => (
+                    <SpectatorRow
+                      key={spectator.userId}
+                      $current={spectator.userId === currentUserId}
+                    >
+                      <SpectatorAvatar
+                        src={findAvatarByProfileImageId(spectator.profileImageId).icon}
+                        alt=""
+                      />
+                      <SpectatorName>{spectator.userName}</SpectatorName>
+                    </SpectatorRow>
+                  ))
+                )}
+              </SpectatorList>
+            </SpectatorPanel>
+
             <MainColumn>
               <SpeakerStage
                 $side={roomState.paused ? 'both' : stageSide}
@@ -1334,7 +1607,15 @@ export function DiscussionLivePage() {
                         ? '내 발언 차례'
                         : `${currentSpeaker.name} 발언 중`}
                 </SpeakerBadge>
-                {roomState.paused ? (
+                {stageBriefing ? (
+                  <BriefingStageCard $side={stageBriefing.side}>
+                    <BriefingEyebrow $side={stageBriefing.side}>
+                      {stageBriefing.eyebrow}
+                    </BriefingEyebrow>
+                    <BriefingTitle>{stageBriefing.title}</BriefingTitle>
+                    <BriefingBody>{stageBriefing.body}</BriefingBody>
+                  </BriefingStageCard>
+                ) : roomState.paused ? (
                   <>
                     {teacherVideoTrack ? (
                       <AttachedTrack track={teacherVideoTrack} />

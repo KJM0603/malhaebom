@@ -6,7 +6,6 @@ import {
   releaseWaitingRoomRole,
   resetWaitingRoomRoles,
   selectWaitingRoomRole,
-  setWaitingRoomReady,
   spectateWaitingRoom,
   startWaitingRoom,
   toggleWaitingRoomSpectator,
@@ -604,6 +603,8 @@ const ChatPanel = styled(Panel)`
   min-height: 0;
   display: flex;
   flex-direction: column;
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  box-shadow: none;
 
   @media (max-width: 1040px) {
     grid-column: 1 / -1;
@@ -643,8 +644,7 @@ const ChatBubble = styled.div<{ $mine: boolean; $masked: boolean }>`
   max-width: min(100%, 260px);
   border-radius: ${({ theme }) => theme.radii.md};
   padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
-  border: 1px solid
-    ${({ $masked, theme }) => ($masked ? theme.colors.accent : theme.colors.borderMuted)};
+  border: ${({ $masked, theme }) => ($masked ? `1px solid ${theme.colors.accent}` : 'none')};
   background: ${({ $mine, theme }) => ($mine ? theme.colors.secondaryLight : theme.colors.backwhite)};
   text-align: left;
 `;
@@ -706,6 +706,47 @@ const ChatNotice = styled.p<{ $error?: boolean }>`
   color: ${({ $error, theme }) => ($error ? theme.colors.danger : theme.colors.textSubtle)};
   font-size: ${({ theme }) => theme.fontSizes.xs};
   line-height: ${({ theme }) => theme.lineHeights.tight};
+`;
+
+const CountdownBackdrop = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: ${({ theme }) => theme.zIndex.modal};
+  display: grid;
+  place-items: center;
+  padding: ${({ theme }) => theme.spacing.xl};
+  background: rgba(15, 13, 10, 0.62);
+`;
+
+const CountdownDialog = styled.div`
+  width: min(100%, 440px);
+  border: 2px solid ${({ theme }) => theme.colors.accent};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  padding: ${({ theme }) => theme.spacing['2xl']};
+  background: ${({ theme }) => theme.colors.backwhite};
+  box-shadow: 0 24px 64px rgba(15, 13, 10, 0.34);
+  text-align: center;
+`;
+
+const CountdownLabel = styled.div`
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+`;
+
+const CountdownNumber = styled.div`
+  margin: ${({ theme }) => theme.spacing.md} 0;
+  color: ${({ theme }) => theme.colors.primaryPressed};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-size: clamp(72px, 15vw, 132px);
+  line-height: 0.9;
+`;
+
+const CountdownHint = styled.p`
+  margin: 0;
+  color: ${({ theme }) => theme.colors.textSubtle};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: ${({ theme }) => theme.lineHeights.base};
 `;
 
 const FooterBar = styled.section`
@@ -827,10 +868,10 @@ export function DiscussionLobbyPage() {
   const [lobbyMode, setLobbyMode] = useState<LobbyMode>('participant');
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [releasedRoleIds, setReleasedRoleIds] = useState<string[]>([]);
-  const [ready, setReady] = useState(false);
   const [chatText, setChatText] = useState('');
   const [chatNotice, setChatNotice] = useState('');
   const [chatNoticeError, setChatNoticeError] = useState(false);
+  const [countdownNow, setCountdownNow] = useState(() => Date.now());
   const chatListRef = useRef<HTMLDivElement>(null);
   const abortedHandledRef = useRef(false);
   const apiParticipants = useMemo<LobbyParticipant[]>(
@@ -910,7 +951,7 @@ export function DiscussionLobbyPage() {
     : isHost
       ? '방장은 모두 준비되면 토론을 시작할 수 있어요.'
       : selectedSlots.length > 0
-        ? '준비가 끝나면 준비 완료를 눌러 주세요.'
+        ? '선택한 역할로 토론 시작을 기다려 주세요.'
         : '한 팀의 역할을 골라 주세요.';
   const participantSeatFull =
     lobbyMode === 'spectator' && participants.length >= (waitingState?.participantCount ?? 0);
@@ -927,12 +968,6 @@ export function DiscussionLobbyPage() {
         : lobbyMode === 'spectator' && participantSeatFull
           ? '참여자 정원이 가득 차서 돌아갈 수 없어요.'
           : undefined;
-  const readyButtonDisabled = isSpectating || selectedSlots.length === 0;
-  const readyButtonHint = isSpectating
-    ? '관전자는 준비할 수 없어요.'
-    : selectedSlots.length === 0
-      ? '역할을 먼저 선택해 주세요.'
-      : undefined;
   const participantMediaReady =
     lobbyLiveKit.status === 'connected' &&
     lobbyLiveKit.localTracks.some((track) => track.kind === 'audio') &&
@@ -956,6 +991,11 @@ export function DiscussionLobbyPage() {
     storedRoomMeta?.roomName?.trim();
   const waitingStatusMessage =
     waitingError || lobbyLiveKit.error || '토론방 상태를 불러오는 중입니다.';
+  const showStartCountdown = waitingState?.status === 'PREPARING';
+  const countdownSeconds =
+    showStartCountdown && waitingState.stageEndsAt
+      ? Math.max(1, Math.ceil((Date.parse(waitingState.stageEndsAt) - countdownNow) / 1000))
+      : Math.max(1, waitingState?.remainingStageTimeSeconds ?? 5);
 
   const participantRoleByUserId = useMemo(() => {
     const map = new Map<string, DebateRoleSlot[]>();
@@ -1012,7 +1052,6 @@ export function DiscussionLobbyPage() {
     const participant = waitingState.participants.find((item) => item.userId === currentUserId);
     const spectator = waitingState.spectators.some((item) => item.userId === currentUserId);
     setLobbyMode(spectator ? 'spectator' : 'participant');
-    setReady(participant?.ready ?? false);
     setSelectedRoleIds(
       participant?.team === 'pro' || participant?.team === 'con'
         ? participant.slotOrders.map((stepOrder) =>
@@ -1038,7 +1077,7 @@ export function DiscussionLobbyPage() {
       return;
     }
 
-    if (waitingState?.status === 'PREPARING' || waitingState?.status === 'IN_PROGRESS') {
+    if (waitingState?.status === 'IN_PROGRESS') {
       navigate(`/rooms/${roomId}/debate`);
     }
     if (waitingState?.status === 'FINISHED') {
@@ -1048,6 +1087,16 @@ export function DiscussionLobbyPage() {
       );
     }
   }, [abortedNotice, navigate, roomId, user.role, waitingState?.status]);
+
+  useEffect(() => {
+    if (!showStartCountdown) {
+      return;
+    }
+
+    setCountdownNow(Date.now());
+    const timerId = window.setInterval(() => setCountdownNow(Date.now()), 250);
+    return () => window.clearInterval(timerId);
+  }, [showStartCountdown, waitingState?.stageEndsAt]);
 
   useEffect(() => {
     const list = chatListRef.current;
@@ -1153,20 +1202,6 @@ export function DiscussionLobbyPage() {
     } catch (error) {
       setChatNotice(error instanceof Error ? error.message : '메시지를 전송하지 못했습니다.');
       setChatNoticeError(true);
-    }
-  };
-
-  const toggleReady = async () => {
-    if (readyButtonDisabled || isWaitingActionPending) return;
-
-    setIsWaitingActionPending(true);
-    setWaitingError('');
-    try {
-      applyState(await setWaitingRoomReady(debateRoomId, !ready));
-    } catch (error) {
-      setWaitingError(error instanceof Error ? error.message : '준비 상태를 바꾸지 못했어요.');
-    } finally {
-      setIsWaitingActionPending(false);
     }
   };
 
@@ -1511,6 +1546,16 @@ export function DiscussionLobbyPage() {
         </Main>
       )}
 
+      {showStartCountdown && (
+        <CountdownBackdrop role="dialog" aria-modal="true" aria-live="assertive">
+          <CountdownDialog>
+            <CountdownLabel>토론을 곧 시작합니다</CountdownLabel>
+            <CountdownNumber>{countdownSeconds}</CountdownNumber>
+            <CountdownHint>카운트다운이 끝나면 토론 화면으로 이동합니다.</CountdownHint>
+          </CountdownDialog>
+        </CountdownBackdrop>
+      )}
+
       <FooterBar>
         <FooterInner>
           <FooterLeftActions>
@@ -1520,11 +1565,6 @@ export function DiscussionLobbyPage() {
           </FooterLeftActions>
           <FooterStatus>
             {footerSummary}
-            {!isSpectating &&
-              !isHost &&
-              ready &&
-              selectedSlots.length > 0 &&
-              ' · 준비 완료 상태예요.'}
             {isHost && startBlockedReason && ` · 시작 조건: ${startBlockedReason}`}
           </FooterStatus>
           <ActionGroup>
@@ -1536,17 +1576,6 @@ export function DiscussionLobbyPage() {
               >
                 다시 선택하기
               </Button>
-            )}
-            {!isHost && (
-              <LobbyActionButton
-                variant={ready ? 'primary' : 'secondary'}
-                $disabledShadow={ready ? 'primary' : 'secondary'}
-                disabled={readyButtonDisabled || isWaitingActionPending}
-                title={readyButtonHint}
-                onClick={() => void toggleReady()}
-              >
-                {ready ? '준비 취소' : '준비 완료'}
-              </LobbyActionButton>
             )}
             {isHost && (
               <LobbyActionButton
