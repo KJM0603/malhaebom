@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.ssafy.MalhaeBom.auth.dto.TokenResponse;
@@ -36,6 +37,40 @@ class AuthServiceTests {
     given(jwt.getTokenValue()).willReturn("access-token");
     given(jwtEncoder.encode(any())).willReturn(jwt);
     given(userRepository.save(any(User.class))).willAnswer(invocation -> invocation.getArgument(0));
+  }
+
+  /**
+   * user_id 는 JSON 숫자로 클라이언트에 내려간 뒤 조회 파라미터로 되돌아온다. 브라우저가 double 로
+   * 파싱하므로 Number.MAX_SAFE_INTEGER 를 넘는 값을 채번하면 왕복 과정에서 반올림되어 다른 행을
+   * 가리키고, 교사의 학생 상세 조회 같은 요청이 404 로 실패한다. 채번 상한을 여기서 고정한다.
+   */
+  @Test
+  void assignsUserIdWithinJavaScriptSafeIntegerRange() {
+    given(userRepository.existsById(any())).willReturn(false);
+
+    // 난수 채번이라 한 번만 뽑으면 우연히 통과할 수 있다. 상한을 실제로 좁혔는지 보려면 반복해야 한다.
+    for (int attempt = 0; attempt < 500; attempt++) {
+      long kakaoId = 1_000L + attempt;
+      given(kakaoOAuthClient.fetchUser("code-" + attempt))
+          .willReturn(
+              new KakaoOAuthClient.KakaoUser(
+                  kakaoId,
+                  new KakaoOAuthClient.KakaoAccount(
+                      "user@example.com", new KakaoOAuthClient.KakaoProfile("닉네임"))));
+      given(userRepository.findByKakaoId(kakaoId)).willReturn(Optional.empty());
+
+      authService.login("code-" + attempt);
+    }
+
+    ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+    verify(userRepository, times(500)).save(userCaptor.capture());
+    assertThat(userCaptor.getAllValues())
+        .extracting(User::getId)
+        .allSatisfy(
+            id ->
+                assertThat(id)
+                    .isGreaterThan(0L)
+                    .isLessThanOrEqualTo(AuthService.MAX_USER_ID_EXCLUSIVE));
   }
 
   @Test
