@@ -9,11 +9,14 @@ import com.ssafy.MalhaeBom.debate.dto.request.DebateRoomCreateReq;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomCommonRes;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomDetailRes;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomListRes;
+import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
+import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
+import com.ssafy.MalhaeBom.recording.RecorderSessionService;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
@@ -23,6 +26,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -31,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class DebateRoomService {
 
     private static final String STATUS_WAITING = "WAITING";
@@ -42,6 +47,9 @@ public class DebateRoomService {
     private final GroupMemberRepository groupMemberRepository;
     private final DebateRoomRepository debateRoomRepository;
     private final DebateRoomSessionRepository debateRoomSessionRepository;
+    private final DebateRoomStatePublisher debateRoomStatePublisher;
+    private final DebateRoomLockRegistry roomLockRegistry;
+    private final RecorderSessionService recorderSessionService;
 
     @Transactional
     public DebateRoomCommonRes createDebateRoom(DebateRoomCreateReq request) {
@@ -134,13 +142,56 @@ public class DebateRoomService {
         User user = getCurrentUser();
         requireTeacher(user);
 
+        return roomLockRegistry.withLock(
+            debateRoomId,
+            () -> deleteDebateRoomLocked(debateRoomId, user));
+    }
+
+    private DebateRoomCommonRes deleteDebateRoomLocked(Long debateRoomId, User user) {
+
         DebateRoom debateRoom = findDebateRoom(debateRoomId);
         requireManagedGroup(user.getId(), debateRoom.getGroupId());
+
+        debateRoomSessionRepository.findById(debateRoomId).ifPresent(session -> {
+            DebateRoomSession abortedSession = session.copy();
+            abortedSession.finish();
+            debateRoomStatePublisher.publish(
+                DebateRoomStateEventType.DEBATE_ABORTED,
+                WaitingRoomStateRes.of(abortedSession),
+                "토론이 종료되었습니다");
+            cancelRecorderIfActive(debateRoomId, session);
+        });
 
         debateRoom.softDelete();
         debateRoomSessionRepository.deleteById(debateRoomId);
 
         return DebateRoomCommonRes.from(debateRoom.getId());
+    }
+
+    private void cancelRecorderIfActive(Long debateRoomId, DebateRoomSession session) {
+
+        if (!isActiveDebate(session) || session.getRecorderSessionId() == null) {
+            return;
+        }
+
+        try {
+            recorderSessionService.cancel(
+                debateRoomId,
+                session.getRecorderSessionId(),
+                "ROOM_DELETED");
+        } catch (RuntimeException cancelFailure) {
+            log.warn(
+                "Recorder cancellation failed during room deletion. roomId={}, sessionId={}",
+                debateRoomId,
+                session.getRecorderSessionId(),
+                cancelFailure);
+        }
+    }
+
+    private boolean isActiveDebate(DebateRoomSession session) {
+
+        return DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
+            || DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus());
     }
 
     private void requireTeacher(User user) {

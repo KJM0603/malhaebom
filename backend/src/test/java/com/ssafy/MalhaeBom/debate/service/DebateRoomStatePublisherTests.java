@@ -1,5 +1,6 @@
 package com.ssafy.MalhaeBom.debate.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -53,5 +54,26 @@ class DebateRoomStatePublisherTests {
     }
     verify(messagingTemplate)
         .convertAndSend(eq("/topic/debate-rooms/10/state"), any(DebateRoomStateEvent.class));
+  }
+
+  @Test
+  void preservesMessageWhenPublishingAfterCommit() {
+    TransactionSynchronizationManager.setActualTransactionActive(true);
+    TransactionSynchronizationManager.initSynchronization();
+
+    publisher.publish(
+        DebateRoomStateEventType.DEBATE_ABORTED, state, "토론이 종료되었습니다");
+
+    for (TransactionSynchronization synchronization :
+        TransactionSynchronizationManager.getSynchronizations()) {
+      synchronization.afterCommit();
+    }
+
+    var eventCaptor = org.mockito.ArgumentCaptor.forClass(DebateRoomStateEvent.class);
+    verify(messagingTemplate)
+        .convertAndSend(eq("/topic/debate-rooms/10/state"), eventCaptor.capture());
+    assertThat(eventCaptor.getValue().getType())
+        .isEqualTo(DebateRoomStateEventType.DEBATE_ABORTED);
+    assertThat(eventCaptor.getValue().getMessage()).isEqualTo("토론이 종료되었습니다");
   }
 }

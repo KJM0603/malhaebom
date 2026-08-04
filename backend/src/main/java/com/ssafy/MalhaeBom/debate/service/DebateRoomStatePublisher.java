@@ -19,22 +19,32 @@ public class DebateRoomStatePublisher {
     private final SimpMessagingTemplate messagingTemplate;
 
     public void publish(DebateRoomStateEventType type, WaitingRoomStateRes state) {
+        publish(type, state, null);
+    }
+
+    public void publish(
+        DebateRoomStateEventType type, WaitingRoomStateRes state, String message) {
         if (TransactionSynchronizationManager.isActualTransactionActive()
             && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        publishImmediately(type, state);
+                        publishImmediately(type, state, message);
                     }
                 });
             return;
         }
-        publishImmediately(type, state);
+        publishImmediately(type, state, message);
     }
 
     public void publishImmediately(DebateRoomStateEventType type, WaitingRoomStateRes state) {
-        DebateRoomStateEvent event = DebateRoomStateEvent.of(type, state);
+        publishImmediately(type, state, null);
+    }
+
+    public void publishImmediately(
+        DebateRoomStateEventType type, WaitingRoomStateRes state, String message) {
+        DebateRoomStateEvent event = DebateRoomStateEvent.of(type, state, message);
         messagingTemplate.convertAndSend(topic(state.getDebateRoomId()), event);
     }
 

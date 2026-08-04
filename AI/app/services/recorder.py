@@ -986,6 +986,17 @@ class RecorderManager:
                         session_id,
                         failure_code="WORKER_SHUTDOWN",
                     )
+                if (
+                    request.reason == "ROOM_DELETED"
+                    and self.context_store is not None
+                    and session.debate_id is not None
+                    and hasattr(self.context_store, "abort_recorder_context")
+                ):
+                    self.context_store.abort_recorder_context(
+                        session.debate_id,
+                        session_id,
+                        failure_code="ROOM_DELETED",
+                    )
                 for recording_id in session.manifest:
                     self._finalizing_recordings.add(recording_id)
                     writer = self._writers.get(recording_id)

@@ -71,6 +71,7 @@ export function useDebateRoomState(
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
   const explicitLeaveRef = useRef(false);
+  const debateAbortedRef = useRef(false);
   ensureEnteredRef.current = ensureEntered;
   forceSpectatorRef.current = forceSpectator;
 
@@ -96,6 +97,7 @@ export function useDebateRoomState(
 
     stateVersionRef.current = -1;
     explicitLeaveRef.current = false;
+    debateAbortedRef.current = false;
     setState(null);
     setConnected(false);
     setError('');
@@ -124,18 +126,26 @@ export function useDebateRoomState(
             if (cancelled) return;
             try {
               const event = JSON.parse(message.body) as DebateRoomStateEvent;
-              if (event.type === 'CONTROL_RETRYING') {
+              if (event.type === 'DEBATE_ABORTED') {
+                if (debateAbortedRef.current) return;
+                debateAbortedRef.current = true;
+                explicitLeaveRef.current = true;
+                cancelled = true;
+                stateSubscription?.unsubscribe();
+                chatSubscription?.unsubscribe();
+                clientRef.current = null;
+                setConnected(false);
+                void client.deactivate();
+                // DEBATE_ABORTED keeps the original stateVersion; navigation is driven by
+                // abortedNotice instead of the version-gated regular state reducer.
+                setError('');
+                setAbortedNotice(event.message?.trim() || '토론이 종료되었습니다');
+              } else if (event.type === 'CONTROL_RETRYING') {
                 setError('미디어 전환을 다시 시도하고 있습니다.');
               } else if (event.type === 'CONTROL_FAILED') {
                 setError(
                   '미디어 전환에 실패해 이전 토론 상태를 유지했습니다. 연결을 확인한 뒤 다시 시도해 주세요.',
                 );
-              } else if (event.type === 'DEBATE_ABORTED') {
-                if (event.state) {
-                  applyState(event.state);
-                }
-                setError('');
-                setAbortedNotice(event.message || '토론이 종료되었습니다');
               } else if (event.state && applyState(event.state)) {
                 setError('');
               }
@@ -205,6 +215,9 @@ export function useDebateRoomState(
       if (event.persisted) {
         return;
       }
+      if (debateAbortedRef.current) {
+        return;
+      }
       const tokens = loadAuthTokens();
       if (!tokens) {
         return;
@@ -225,7 +238,7 @@ export function useDebateRoomState(
       void client.deactivate();
       window.removeEventListener('pagehide', leaveOnPageHide);
       setConnected(false);
-      if (!explicitLeaveRef.current) {
+      if (!explicitLeaveRef.current && !debateAbortedRef.current) {
         const leavingRoomId = debateRoomId;
         const timer = setTimeout(() => {
           if (pendingLeaveRef.current?.timer === timer) {

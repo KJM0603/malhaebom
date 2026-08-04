@@ -67,9 +67,12 @@
     "participants": [],
     "spectators": [],
     "slots": []
-  }
+  },
+  "message": null
 }
 ```
+
+토론방이 교사에 의해 삭제되면 동일한 state topic으로 `DEBATE_ABORTED` 이벤트가 전송된다. 이 이벤트의 `state`는 삭제 직전에 만든 terminal snapshot이며 `message`는 `토론이 종료되었습니다`이다. 프론트는 이 이벤트를 일반 `DEBATE_FINISHED`보다 먼저 처리해 안내 후 메인 페이지(`/`)로 이동한다. `DEBATE_FINISHED`는 기존처럼 결과 페이지로 이동한다.
 
 프론트는 `stateVersion`이 현재 상태보다 큰 이벤트만 반영한다. 화면은 항상 `event.state` 전체 스냅샷으로 렌더링하고 `type`은 카운트다운, 토스트, 라우팅 같은 일회성 UI 트리거로만 사용한다.
 
