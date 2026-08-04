@@ -45,6 +45,9 @@ COMMON_EVALUATION_POLICY = f"""
 11. 전사 내용이 비어 있거나 한두 단어 수준으로 의미를 확인할 수 없으면
     `needs_improvement`가 아니라 `not_assessable`을 사용한다. 이 경우
     `observation`에 자료 부족 이유를 쓰고 근거 발언은 만들지 않는다.
+12. 각 기준은 observation과 improvement를 먼저 작성해 관찰된 행동을 정리한
+    뒤에 rating을 결정한다. rating을 먼저 정하고 관찰을 그 판정에 맞추어
+    쓰지 않는다.
 
 {STUDENT_FACING_WRITING_POLICY}
 """.strip()
