@@ -33,6 +33,7 @@ from app.schemas.growth_observation import (
     SessionMetricObservation,
     empty_growth_observation,
 )
+from app.services.evaluation_material import has_assessable_material
 from app.services.structured_llm import StructuredLlmExecutor
 
 
@@ -55,20 +56,27 @@ def _normalize_text(value: str) -> str:
 
 def _insufficient_individual_report(
     user_id: int,
+    *,
+    has_transcripts: bool = False,
 ) -> IndividualEvaluationResult:
-    """완료 발언이 없는 사용자의 결과를 판단 불가로 구성한다."""
+    """자료가 없는 사용자의 결과를 판단 불가로 구성한다."""
+
+    observation = (
+        "완료된 개인 발언이 없어 이 평가 기준의 수행 수준을 판단하기 "
+        "어려워요."
+        if not has_transcripts
+        else "개인 발언이 비어 있거나 단편적이어서 수행 수준을 판단하기 "
+        "어려워요."
+    )
 
     criteria = [
         IndividualCriterionResult(
             criterion_code=criterion_code,
             rating=Rating.NOT_ASSESSABLE,
-            observation=(
-                "완료된 개인 발언이 없어 이 평가 기준의 수행 수준을 "
-                "판단하기 어렵습니다."
-            ),
+            observation=observation,
             improvement=(
                 "평가 가능한 발언이 확보된 뒤 해당 기준의 개선점을 "
-                "안내할 수 있습니다."
+                "안내할 수 있어요."
             ),
             transcript_feedbacks=[],
         )
@@ -77,7 +85,7 @@ def _insufficient_individual_report(
     return IndividualEvaluationResult(
         user_id=user_id,
         priority_improvement=(
-            "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어렵습니다."
+            "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어려워요."
         ),
         criteria=criteria,
         utterance_feedbacks=[],
@@ -335,6 +343,15 @@ class IndividualEvaluationService:
         target_transcripts = transcripts_by_user[target_user_id]
         if not target_transcripts:
             return _insufficient_individual_report(target_user_id)
+
+        # A transcript row is not sufficient evidence.  Short-circuit blank
+        # and fragment-only input before the LLM can misread it as a missed
+        # performance opportunity and return needs_improvement.
+        if not has_assessable_material(target_transcripts.values()):
+            return _insufficient_individual_report(
+                target_user_id,
+                has_transcripts=True,
+            )
 
         prompts = build_individual_evaluation_prompts(request, target_user_id)
         ordered_target_transcripts = ordered_transcripts_by_user[target_user_id]

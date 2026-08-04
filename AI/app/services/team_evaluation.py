@@ -23,6 +23,7 @@ from app.schemas.evaluation_generation import (
     GeneratedTeamReport,
     TeamEvaluationGenerationResult,
 )
+from app.services.evaluation_material import has_assessable_material
 from app.services.structured_llm import StructuredLlmExecutor
 
 
@@ -44,10 +45,11 @@ def _normalize_text(value: str) -> str:
 
 
 def _insufficient_team_report(team: EvaluationTeam) -> TeamEvaluationResult:
-    """완료 발언이 없는 팀을 추측 없이 판단 불가로 구성한다."""
+    """평가 가능한 발언이 없는 팀을 추측 없이 판단 불가로 구성한다."""
 
     observation = (
-        "완료된 팀 발언이 없어 이 평가 기준의 수행 수준을 판단하기 어렵습니다."
+        "평가 가능한 팀 발언이 없거나 내용이 단편적이어서 이 평가 기준의 "
+        "수행 수준을 판단하기 어려워요."
     )
     criteria = [
         TeamCriterionResult(
@@ -55,7 +57,7 @@ def _insufficient_team_report(team: EvaluationTeam) -> TeamEvaluationResult:
             rating=Rating.NOT_ASSESSABLE,
             observation=observation,
             improvement=(
-                "평가 가능한 발언이 확보된 뒤 해당 기준의 개선점을 안내할 수 있습니다."
+                "평가 가능한 발언이 확보된 뒤 해당 기준의 개선점을 안내할 수 있어요."
             ),
             transcript_feedbacks=[],
         )
@@ -65,10 +67,10 @@ def _insufficient_team_report(team: EvaluationTeam) -> TeamEvaluationResult:
         team_name=team.team_name,
         side=team.side,
         strategy_summary=(
-            "완료된 팀 발언이 없어 논지 전개를 요약하기 어렵습니다."
+            "평가 가능한 팀 발언이 없어 주장 흐름을 요약하기 어려워요."
         ),
         priority_improvement=(
-            "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어렵습니다."
+            "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어려워요."
         ),
         criteria=criteria,
     )
@@ -237,13 +239,17 @@ class TeamEvaluationService:
         """모델 결과를 고정 스키마로 파싱하고 입력 참조 관계를 검증한다."""
 
         teams_by_side = {team.side: team for team in request.teams}
-        sides_without_transcripts = {
+        sides_without_assessable_material = {
             team.side
             for team in request.teams
-            if not any(user.transcripts for user in team.users)
+            if not has_assessable_material(
+                transcript
+                for user in team.users
+                for transcript in user.transcripts
+            )
         }
 
-        if len(sides_without_transcripts) == len(request.teams):
+        if len(sides_without_assessable_material) == len(request.teams):
             result = TeamEvaluationBatchResult(
                 debate_room_id=request.debate_room_id,
                 team_reports=[
@@ -264,7 +270,7 @@ class TeamEvaluationService:
             semantic_validator=lambda value: _validate_generated_team_result(
                 value,
                 transcripts_by_side,
-                sides_without_transcripts,
+                sides_without_assessable_material,
             ),
             operation_name="team_evaluation",
         )
@@ -278,7 +284,7 @@ class TeamEvaluationService:
             team_reports=[
                 (
                     _insufficient_team_report(teams_by_side[side])
-                    if side in sides_without_transcripts
+                    if side in sides_without_assessable_material
                     else _assemble_generated_team_report(
                         team=teams_by_side[side],
                         generated=generated_by_side[side],

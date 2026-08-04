@@ -129,7 +129,7 @@ def analyze_growth(request: GrowthEvaluationRequest) -> GrowthAnalysis:
             session_contexts=session_contexts,
             metrics=[],
             limitations=[
-                "누적 성장 리포트는 완료된 토론이 3건 이상일 때 생성됩니다."
+                "완료된 토론이 3개 이상 모이면 성장 리포트를 볼 수 있어요."
             ],
         )
 
@@ -156,18 +156,17 @@ def analyze_growth(request: GrowthEvaluationRequest) -> GrowthAnalysis:
     limitations = []
     if not version_consistent:
         limitations.append(
-            "서로 다른 루브릭 또는 관찰 스키마 버전은 직접 비교하지 "
-            "않았습니다."
+            "평가 기준이나 기록 방식이 다른 토론은 바로 비교하지 않았어요."
         )
     if _has_context_variation(sessions):
         limitations.append(
-            "토론 역할 또는 준비·난이도 조건이 달라 변화 해석에 주의가 "
-            "필요합니다."
+            "토론에서 맡은 역할이나 준비 조건이 달라서 변화는 조심해서 "
+            "살펴봐야 해요."
         )
     if any(not metric.sufficient for metric in metrics):
         limitations.append(
-            "일부 기준은 평가 기회 또는 자료 신뢰도가 부족해 변화 방향을 "
-            "판단하지 않았습니다."
+            "일부 항목은 살펴볼 기회나 믿을 수 있는 기록이 부족해서 변화 "
+            "방향을 정하지 않았어요."
         )
 
     return GrowthAnalysis(
@@ -268,18 +267,20 @@ def _analyze_metric(
 
     limitations: list[str] = []
     if not version_consistent:
-        limitations.append("루브릭 버전이 서로 다릅니다.")
+        limitations.append("평가 기준이 서로 달라서 바로 비교하기 어려워요.")
     if len(values) < MINIMUM_SESSIONS:
-        limitations.append("평가 기회가 확인된 토론이 3건 미만입니다.")
+        limitations.append("평가할 수 있는 토론이 3개보다 적어요.")
     if total_opportunities < policy.minimum_opportunities:
         limitations.append(
             f"확인된 평가 기회가 최소 {policy.minimum_opportunities}회보다 "
-            "적습니다."
+            "적어요."
         )
     if values and median(value.reliability for value in values) < (
         MINIMUM_RELIABILITY
     ):
-        limitations.append("관찰 자료의 중앙 신뢰도가 0.70 미만입니다.")
+        limitations.append(
+            "기록을 믿고 비교하기에 충분한 정도가 기준인 0.70보다 낮아요."
+        )
 
     sufficient = not limitations
     if not sufficient:
