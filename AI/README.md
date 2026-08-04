@@ -28,7 +28,7 @@ Backend state event → LiveKit audio subscription → transcript별 private WAV
 
 `TeamEvaluationService`는 전체 전사문에서 AFF·NEG 팀의 서술형 `strategy_summary`와 T1~T4 평가를 한 번에 생성한다. 결과는 `TeamEvaluationBatchResult`로 검증하며, 기준별 대표 근거는 최대 2개, 근거 발언과 인용문은 입력 전사문에 실제로 존재해야 한다.
 
-`IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. 기준별 `transcript_feedbacks`는 판정을 설명하는 대표 근거를 최대 2개 유지하고, 별도 `utterance_feedbacks`는 대상 사용자의 완료 발언을 정확히 한 번씩 포함한다. 평가할 수 없는 발언도 누락하지 않고 가장 관련 있는 기준의 `observation`에 판단 불가 이유를 기록한다. 별도 판단 불가 사유 필드는 사용하지 않는다. `assemble_individual_result`는 검증된 발언별 결과를 토론 순서로 재배열해 다시보기 결과를 만든다. 별도 개인 전체 총평·잘한 점 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 발언별 피드백 계약을 사용한다.
+`IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. 기준별 `transcript_feedbacks`는 판정을 설명하는 대표 근거를 최대 2개 유지한다. 별도 `utterance_feedbacks`는 v1.11 주요 발언 규칙에 따라 핵심 주장·근거·상호작용·역할 행동이나 교육적 가치가 있는 발언만 포함하며, 실질 발언 수에 따라 참여자별 최대 2~5개로 제한한다. 인사·추임새·단순 동의·STT 조각·무관 발언·내용 변화 없는 반복과 `not_assessable` 기준을 채우기 위한 피드백은 생성하지 않는다. 선정되지 않은 일반 발언은 기존 전사 데이터에 그대로 남는다. 별도 판단 불가 사유 필드는 사용하지 않고 기준의 `observation`에 사유를 기록한다. `assemble_individual_result`는 선택된 주요 발언 결과만 토론 순서로 재배열해 다시보기 결과를 만든다. 별도 개인 전체 총평·잘한 점 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 주요 발언별 피드백 계약을 사용한다.
 
 각 `IndividualEvaluationResult`는 ERD v1.7의
 `individual_report.growth_observation_json`에 저장할 `growth_observation`도

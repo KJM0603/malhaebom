@@ -66,8 +66,9 @@ class GeneratedUtteranceCriterionFeedback(BaseModel):
 
 
 class GeneratedUtteranceFeedback(BaseModel):
-    """코드가 입력 발언 순서와 P1~P4에 결합할 발언 피드백."""
+    """LLM이 선정한 주요 발언과 P1~P4 발언별 피드백."""
 
+    transcript_index: int = Field(ge=0)
     p1: GeneratedUtteranceCriterionFeedback | None
     p2: GeneratedUtteranceCriterionFeedback | None
     p3: GeneratedUtteranceCriterionFeedback | None
@@ -122,7 +123,9 @@ class IndividualEvaluationGenerationResult(BaseModel):
     p2: GeneratedCriterion
     p3: GeneratedCriterion
     p4: GeneratedCriterion
-    utterance_feedbacks: list[GeneratedUtteranceFeedback]
+    utterance_feedbacks: list[GeneratedUtteranceFeedback] = Field(
+        max_length=5,
+    )
     growth_metrics: list[GeneratedGrowthMetricObservation]
 
     @model_validator(mode="after")
