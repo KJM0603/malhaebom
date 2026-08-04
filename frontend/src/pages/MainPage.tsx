@@ -30,6 +30,9 @@ const STATUS_FILTERS: { value: 'all' | 'waiting' | 'inProgress'; label: string }
   { value: 'inProgress', label: '진행' },
 ];
 
+const ROOMS_PER_PAGE = 5;
+const MAX_PAGE_BUTTONS = 5;
+
 const INVITE_CODE_LENGTH = 4;
 /** Invite code는 영문 대문자·숫자만 사용하므로(SecureInviteCodeGenerator), 그 외 문자는 입력 단계에서 걸러낸다. */
 const INVITE_CODE_ALLOWED_CHARS = /[^A-Z0-9]/g;
@@ -162,6 +165,43 @@ const RoomGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: ${({ theme }) => theme.spacing.lg};
+`;
+
+const Pagination = styled.div`
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+  margin-top: ${({ theme }) => theme.spacing.xl};
+`;
+
+const PageButton = styled.button<{ $active?: boolean }>`
+  min-width: 36px;
+  height: 36px;
+  padding: 0 ${({ theme }) => theme.spacing.sm};
+  border-radius: ${({ theme }) => theme.radii.full};
+  border: 2px solid
+    ${({ $active, theme }) => ($active ? theme.colors.primary : theme.colors.border)};
+  background: ${({ $active, theme }) => ($active ? theme.colors.primary : theme.colors.backwhite)};
+  color: ${({ $active, theme }) => ($active ? theme.colors.white : theme.colors.textMuted)};
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  cursor: pointer;
+  transition: border-color ${({ theme }) => theme.transitions.fast};
+
+  &:hover:not(:disabled) {
+    ${({ $active, theme }) =>
+      !$active &&
+      css`
+        border-color: ${theme.colors.primary};
+      `}
+  }
+
+  &:disabled {
+    opacity: ${({ theme }) => theme.opacity.disabled};
+    cursor: not-allowed;
+  }
 `;
 
 const RoomCard = styled(Card)`
@@ -968,6 +1008,7 @@ export function MainPage() {
   const [isGroupsLoading, setIsGroupsLoading] = useState(true);
   const [groupsError, setGroupsError] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
   const [roomsByGroup, setRoomsByGroup] = useState<Record<number, DiscussionRoomSummary[]>>({});
   const [roomsError, setRoomsError] = useState('');
@@ -1083,6 +1124,8 @@ export function MainPage() {
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
     return rooms.filter((room) => {
+      if (room.status === 'completed') return false;
+
       const matchesStatus = statusFilter === 'all' || room.status === statusFilter;
       const matchesQuery =
         normalizedQuery.length === 0 ||
@@ -1093,15 +1136,41 @@ export function MainPage() {
     });
   }, [rooms, statusFilter, searchQuery]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredRooms.length / ROOMS_PER_PAGE));
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedGroupId, statusFilter, searchQuery]);
+
+  useEffect(() => {
+    setCurrentPage((page) => Math.min(page, totalPages));
+  }, [totalPages]);
+
+  const paginatedRooms = useMemo(
+    () => filteredRooms.slice((currentPage - 1) * ROOMS_PER_PAGE, currentPage * ROOMS_PER_PAGE),
+    [filteredRooms, currentPage],
+  );
+
+  const pageNumbers = useMemo(() => {
+    const groupStart = Math.floor((currentPage - 1) / MAX_PAGE_BUTTONS) * MAX_PAGE_BUTTONS + 1;
+    const groupEnd = Math.min(groupStart + MAX_PAGE_BUTTONS - 1, totalPages);
+    const pages: number[] = [];
+    for (let page = groupStart; page <= groupEnd; page += 1) {
+      pages.push(page);
+    }
+    return pages;
+  }, [currentPage, totalPages]);
+
   const statusCounts = useMemo(() => {
     const counts: Record<'all' | 'waiting' | 'inProgress', number> = {
-      all: rooms.length,
+      all: 0,
       waiting: 0,
       inProgress: 0,
     };
     rooms.forEach((room) => {
       if (room.status === 'waiting' || room.status === 'inProgress') {
         counts[room.status] += 1;
+        counts.all += 1;
       }
     });
     return counts;
@@ -1243,7 +1312,7 @@ export function MainPage() {
               그룹 친구와 토론해요
             </CreateRoomDesc>
           </CreateRoomCard>
-          {filteredRooms.map((room) => {
+          {paginatedRooms.map((room) => {
             const canEnter = room.status === 'waiting';
             const isCompleted = room.status === 'completed';
             const roomNavigationState = { roomName: room.title, debateTopic: room.topic };
@@ -1332,6 +1401,37 @@ export function MainPage() {
             );
           })}
         </RoomGrid>
+
+        {filteredRooms.length > 0 && totalPages > 1 && (
+          <Pagination>
+            <PageButton
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              disabled={currentPage === 1}
+              aria-label="이전 페이지"
+            >
+              ‹
+            </PageButton>
+            {pageNumbers.map((page) => (
+              <PageButton
+                key={page}
+                type="button"
+                $active={currentPage === page}
+                onClick={() => setCurrentPage(page)}
+              >
+                {page}
+              </PageButton>
+            ))}
+            <PageButton
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              disabled={currentPage === totalPages}
+              aria-label="다음 페이지"
+            >
+              ›
+            </PageButton>
+          </Pagination>
+        )}
       </Main>
 
       <Modal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} maxWidth="360px">

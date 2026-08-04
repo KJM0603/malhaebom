@@ -54,6 +54,13 @@ const LEVEL_FILL: Record<Level, number> = {
   잘함: 3,
 };
 
+const TEAM_CRITERION_NAMES: Record<string, string> = {
+  T1: '입장과 논증 구성',
+  T2: '근거의 적절한 사용',
+  T3: '질문·답변·반론',
+  T4: '쟁점 종합과 팀 발전',
+};
+
 function toLevel(speechScore: string): Level {
   if (['잘함', '매우 잘함', '우수', 'strong', 'STRONG'].includes(speechScore)) return '잘함';
   if (['부분수행', '부분 수행', '보통', 'partial', 'PARTIAL'].includes(speechScore)) {
@@ -94,7 +101,7 @@ function toTeamResultData(
         members: team.teamName,
         strategy: team.strategySummary || team.priorityImprovement,
         criteria: team.criteria.map((criterion) => ({
-          name: criterion.criterionCode,
+          name: TEAM_CRITERION_NAMES[criterion.criterionCode] ?? criterion.criterionCode,
           level: toLevel(criterion.speechScore),
           behavior: criterion.observation,
           improve: criterion.improvement,
@@ -281,7 +288,7 @@ const CriterionHeadRow = styled.div`
 const CriterionName = styled.span`
   font-weight: ${({ theme }) => theme.fontWeights.bold};
   color: ${({ theme }) => theme.colors.text};
-  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-size: 16px;
 `;
 
 const CriterionLevel = styled.span`
@@ -340,7 +347,7 @@ const PanelLabel = styled.div<{ $color: string }>`
 `;
 
 const PanelText = styled.div`
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.55;
   color: ${({ theme }) => theme.colors.text};
 `;
