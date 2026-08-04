@@ -48,12 +48,17 @@ class IndividualCriterionCode(StrEnum):
 
 
 class EvaluationTranscript(BaseModel):
-    """평가에 사용하는 STT 완료 발언 한 건."""
+    """평가에 사용하는 STT 발언 한 건.
+
+    Empty content is accepted because recorder/STT failures can leave a
+    transcript row with an empty string.  The evaluation service classifies
+    that row as insufficient material instead of rejecting the whole request.
+    """
 
     transcript_id: int = Field(gt=0)
     role: str = Field(min_length=1, max_length=100)
     stage_order: int = Field(gt=0)
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=0)
     spoken_at: datetime
     ended_at: datetime
 

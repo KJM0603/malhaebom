@@ -234,6 +234,47 @@ def test_service_skips_client_for_user_without_transcript() -> None:
     )
 
 
+def test_service_skips_client_for_fragment_only_transcript() -> None:
+    """빈말·한두 단어 전사는 개선 필요가 아니라 판단 불가로 처리한다."""
+
+    client = MockIndividualEvaluationClient([])
+    request = _request()
+    payload = request.model_dump()
+    payload["teams"][0]["users"][0]["transcripts"][0]["content"] = "네"
+    fragment_request = EvaluationRequest.model_validate(payload)
+
+    result = asyncio.run(
+        _service(client).evaluate_user(fragment_request, 101)
+    )
+
+    assert client.calls == []
+    assert all(
+        criterion.rating == "not_assessable" for criterion in result.criteria
+    )
+    assert all(
+        "단편적" in criterion.observation for criterion in result.criteria
+    )
+
+
+def test_service_skips_client_for_empty_transcript() -> None:
+    """빈 문자열 전사도 요청 거절 대신 판단 불가로 처리한다."""
+
+    client = MockIndividualEvaluationClient([])
+    request = _request()
+    payload = request.model_dump()
+    payload["teams"][0]["users"][0]["transcripts"][0]["content"] = ""
+    empty_request = EvaluationRequest.model_validate(payload)
+
+    result = asyncio.run(
+        _service(client).evaluate_user(empty_request, 101)
+    )
+
+    assert client.calls == []
+    assert all(
+        criterion.rating == "not_assessable" for criterion in result.criteria
+    )
+
+
 def test_service_rejects_invalid_json() -> None:
     """잘못된 provider JSON을 개인 평가 결과로 허용하지 않는다."""
 
