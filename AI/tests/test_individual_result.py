@@ -282,11 +282,11 @@ def test_assembler_stores_assessment_limitation_in_observation() -> None:
                                 ],
                                 "observation": (
                                     "발언이 너무 짧아 수행을 판단하기 "
-                                    "어렵습니다."
+                                    "어려워요."
                                 ),
                                 "improvement": (
                                     "평가 가능한 발언이 확보된 뒤 안내할 "
-                                    "수 있습니다."
+                                    "수 있어요."
                                 ),
                                 "suggested_phrase": None,
                             }
@@ -309,6 +309,6 @@ def test_assembler_stores_assessment_limitation_in_observation() -> None:
         feedback.transcript_id for feedback in result.transcript_feedbacks
     ] == [11, 12, 21]
     assert all(
-        "판단하기 어렵습니다" in feedback.feedbacks[0].observation
+        "판단하기 어려워요" in feedback.feedbacks[0].observation
         for feedback in result.transcript_feedbacks
     )

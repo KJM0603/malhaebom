@@ -63,10 +63,10 @@ def _insufficient_individual_report(
 
     observation = (
         "완료된 개인 발언이 없어 이 평가 기준의 수행 수준을 판단하기 "
-        "어렵습니다."
+        "어려워요."
         if not has_transcripts
         else "개인 발언이 비어 있거나 단편적이어서 수행 수준을 판단하기 "
-        "어렵습니다."
+        "어려워요."
     )
 
     criteria = [
@@ -76,7 +76,7 @@ def _insufficient_individual_report(
             observation=observation,
             improvement=(
                 "평가 가능한 발언이 확보된 뒤 해당 기준의 개선점을 "
-                "안내할 수 있습니다."
+                "안내할 수 있어요."
             ),
             transcript_feedbacks=[],
         )
@@ -85,7 +85,7 @@ def _insufficient_individual_report(
     return IndividualEvaluationResult(
         user_id=user_id,
         priority_improvement=(
-            "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어렵습니다."
+            "평가 자료가 충분하지 않아 우선 개선점을 제안하기 어려워요."
         ),
         criteria=criteria,
         utterance_feedbacks=[],

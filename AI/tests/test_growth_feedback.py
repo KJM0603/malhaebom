@@ -9,6 +9,7 @@ import json
 import pytest
 
 from app.errors import EvaluationRetryExhaustedError
+from app.prompts.growth_feedback import build_growth_feedback_prompts
 from app.schemas.growth import (
     GrowthEvaluationRequest,
     GrowthMetricCode,
@@ -190,6 +191,16 @@ def _history() -> list[IndividualReportHistoryItem]:
     return reports
 
 
+def test_growth_prompt_uses_student_facing_polite_language_policy() -> None:
+    analysis = analyze_growth(_request([0, 1, 2]))
+
+    prompts = build_growth_feedback_prompts(analysis)
+
+    assert '총평·관찰·요약은 "~했어요"' in prompts.system_prompt
+    assert "논증: 주장과 근거가 이어지는 흐름" in prompts.system_prompt
+    assert '"~해 보세요"처럼 존중하는 권유형' in prompts.system_prompt
+
+
 def test_less_than_three_sessions_does_not_call_llm() -> None:
     client = MockGrowthClient([])
     service = GrowthFeedbackService(client, _executor())
@@ -309,7 +320,8 @@ def test_metric_needs_opportunities_in_three_sessions() -> None:
 
     assert all(not metric.sufficient for metric in analysis.metrics)
     assert all(
-        "3건 미만" in metric.limitations[0] for metric in analysis.metrics
+        "3개보다 적어요" in metric.limitations[0]
+        for metric in analysis.metrics
     )
 
 
@@ -342,7 +354,7 @@ def test_mixed_rubric_versions_are_not_compared() -> None:
     )
 
     assert all(not metric.sufficient for metric in analysis.metrics)
-    assert "서로 다른 루브릭" in analysis.limitations[0]
+    assert "평가 기준이나 기록 방식" in analysis.limitations[0]
 
 
 def test_llm_cannot_change_deterministic_status() -> None:
