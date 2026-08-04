@@ -11,10 +11,6 @@ import { Modal } from '../components/Modal';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString('ko-KR');
-}
-
 function formatTeamSide(teamSide: string) {
   return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
 }

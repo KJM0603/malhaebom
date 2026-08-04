@@ -1010,8 +1010,10 @@ export function DiscussionLivePage() {
     connected: stateConnected,
     applyState,
     leaveRoom,
+    abortedNotice,
     liveKit,
   } = useDebateRoomRuntime();
+  const abortedHandledRef = useRef(false);
 
   const snapshotRoomState = liveRoomState ?? EMPTY_ROOM_STATE;
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -1168,13 +1170,22 @@ export function DiscussionLivePage() {
   const isActiveDebate = roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
 
   useEffect(() => {
+    if (!abortedNotice || abortedHandledRef.current) return;
+
+    abortedHandledRef.current = true;
+    window.alert(abortedNotice);
+    navigate('/', { replace: true });
+  }, [abortedNotice, navigate]);
+
+  useEffect(() => {
+    if (abortedNotice) return;
     if (liveRoomState?.status !== 'FINISHED') return;
     if (user.role === 'teacher') {
       navigate(`/teacher/rooms/${roomId}/result?spectator=1`);
       return;
     }
     navigate(`/rooms/${roomId}/result${isParticipant ? '' : '?spectator=1'}`);
-  }, [isParticipant, liveRoomState?.status, navigate, roomId, user.role]);
+  }, [abortedNotice, isParticipant, liveRoomState?.status, navigate, roomId, user.role]);
 
   const passTurn = async () => {
     if (!canPass || isAdvancing) return;
