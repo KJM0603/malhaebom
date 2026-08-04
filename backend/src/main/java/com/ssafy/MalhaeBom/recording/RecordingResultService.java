@@ -55,14 +55,15 @@ public class RecordingResultService {
     }
     transcript.recordResult(result.attempt(), result.jobId(), result.status(), result.text(),
         result.failureCode(), result.language(), result.model());
-    if (result.status().equals("COMPLETED")) {
+    if (result.status().equals("COMPLETED") || result.status().equals("FAILED")) {
       eventPublisher.publishEvent(
-          new TranscriptCompletedEvent(transcript.getId()));
+          new TranscriptFinalizedEvent(transcript.getId()));
     }
     return result;
   }
 
-  public record TranscriptCompletedEvent(Long transcriptId) {}
+  /** 전사가 종결 상태(COMPLETED 또는 FAILED)에 도달했음을 알린다. */
+  public record TranscriptFinalizedEvent(Long transcriptId) {}
 
   public record Result(Long transcriptId, String recordingId, int attempt, String jobId,
       String status, String text, String failureCode, String language, String model) {}
