@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import styled, { css } from 'styled-components';
+import { ApiError } from '../api/client';
 import { createDebateRoom } from '../api/debateRoom';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
@@ -948,7 +949,14 @@ export function DiscussionRoomCreatePage() {
       setCreatedRoomId(result.debateRoomId);
       setView('complete');
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : '토론방을 만들지 못했어요.');
+      const code = error instanceof ApiError ? error.code : '';
+      setSubmitError(
+        code === 'DEBATE_ROOM_NAME_BANNED_WORD'
+          ? '토론방 제목에 부적절한 단어가 포함되어 있어요.'
+          : error instanceof Error
+            ? error.message
+            : '토론방을 만들지 못했어요.',
+      );
     } finally {
       setIsSubmitting(false);
     }
