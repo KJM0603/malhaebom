@@ -92,7 +92,10 @@ class EvaluationFlowIntegrationTests {
 
     assertThat(evaluationRequest).contains("\"debate_room_id\":" + room.getId());
     assertThat(evaluationRequest).contains("\"transcript_id\":" + affTranscript.getId());
-    assertThat(evaluationRequest).contains("\"spoken_at\"");
+    // AI의 Pydantic은 datetime 문자열만 받는다. 숫자 배열로 나가면 422로 거부된다.
+    assertThat(evaluationRequest).containsPattern(
+        "\"spoken_at\":\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}");
+    assertThat(evaluationRequest).doesNotContain("\"spoken_at\":[");
     assertThat(response.teamReportCount()).isEqualTo(2);
     assertThat(response.individualReportCount()).isEqualTo(2);
     assertThat(response.growthGeneratedUserIds()).isEmpty();

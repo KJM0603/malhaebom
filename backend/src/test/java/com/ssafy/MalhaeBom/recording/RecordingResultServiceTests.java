@@ -43,7 +43,19 @@ class RecordingResultServiceTests {
 
     verify(repository).findByIdForUpdate(7L);
     org.assertj.core.api.Assertions.assertThat(transcript.getTranscriptContent()).isEqualTo("text");
-    verify(eventPublisher).publishEvent(any(RecordingResultService.TranscriptCompletedEvent.class));
+    verify(eventPublisher).publishEvent(any(RecordingResultService.TranscriptFinalizedEvent.class));
+  }
+
+  @Test
+  void publishesFinalizedEventOnFailedCallback() {
+    DebateTranscript transcript = DebateTranscript.create(1L, LocalDateTime.now(), LocalDateTime.now());
+    transcript.assignRecording("recording-1", LocalDateTime.now().plusMinutes(1));
+    when(repository.findByIdForUpdate(7L)).thenReturn(Optional.of(transcript));
+
+    service.apply(new RecordingResultService.Result(
+        7L, "recording-1", 1, "job", "FAILED", null, "TRACK_NO_AUDIO", null, null));
+
+    verify(eventPublisher).publishEvent(any(RecordingResultService.TranscriptFinalizedEvent.class));
   }
 
   @Test

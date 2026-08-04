@@ -55,13 +55,16 @@ public class EvaluationRequestFactory {
         new LinkedHashMap<>();
     for (DebateRoomRole role : roles) {
       String side = normalizeSide(role.getDebateRoleDefinition().getTeamSide());
+      // 녹음 실패(FAILED)나 내용이 빈 전사는 평가 대상에서 제외한다. 발언 하나가 빠졌다고
+      // 토론 전체를 평가 불가로 만들지 않는다.
       List<DebateTranscript> transcripts =
-          transcriptRepository.findAllByDebateRoomRoleIdOrderBySpokenAtAsc(role.getId());
-      if (transcripts.isEmpty() || transcripts.stream().anyMatch(transcript ->
-          transcript.getStatus() != DebateTranscriptStatus.COMPLETED
-              || transcript.getTranscriptContent() == null
-              || transcript.getTranscriptContent().isBlank())) {
-        throw new BusinessException(ErrorCode.EVALUATION_INPUT_NOT_READY);
+          transcriptRepository.findAllByDebateRoomRoleIdOrderBySpokenAtAsc(role.getId()).stream()
+              .filter(transcript -> transcript.getStatus() == DebateTranscriptStatus.COMPLETED
+                  && transcript.getTranscriptContent() != null
+                  && !transcript.getTranscriptContent().isBlank())
+              .toList();
+      if (transcripts.isEmpty()) {
+        continue;
       }
       List<TranscriptRequest> target = transcriptsBySideAndUser
           .computeIfAbsent(side, ignored -> new LinkedHashMap<>())
