@@ -50,7 +50,100 @@ dependencies {
 }
 
 tasks.named('test', Test) {
-	useJUnitPlatform()
+	useJUnitPlatform {
+		excludeTags 'performance', 'redis-performance'
+	}
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath
+}
+
+tasks.register('redisPerformanceTest', Test) {
+	group = 'verification'
+	description = 'Runs opt-in debate scheduler measurements against an isolated Redis.'
+
+	useJUnitPlatform {
+		includeTags 'redis-performance'
+	}
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	maxParallelForks = 1
+	shouldRunAfter tasks.named('test')
+
+	def redisPerformanceProperties = [
+		debateSchedulerRedisHost          : 'debate.scheduler.redis.host',
+		debateSchedulerRedisPort          : 'debate.scheduler.redis.port',
+		debateSchedulerRedisFlushAck      : 'debate.scheduler.redis.flush-ack',
+		debateSchedulerRedisRoomCounts    : 'debate.scheduler.redis.room-counts',
+		debateSchedulerRedisScenarios     : 'debate.scheduler.redis.scenarios',
+		debateSchedulerRedisTicks         : 'debate.scheduler.redis.ticks',
+		debateSchedulerRedisWarmupTicks   : 'debate.scheduler.redis.warmup-ticks',
+		debateSchedulerRedisRepetitions   : 'debate.scheduler.redis.repetitions',
+		debateSchedulerRedisBaselineCommit: 'debate.scheduler.redis.baseline-commit',
+		debateSchedulerPerfJfrOutput      : 'debate.scheduler.redis.jfr-output'
+	]
+	redisPerformanceProperties.each { gradleProperty, systemPropertyName ->
+		if (project.hasProperty(gradleProperty)) {
+			systemProperty systemPropertyName, project.property(gradleProperty)
+		}
+	}
+
+	def configuredOutput = project.findProperty('debateSchedulerRedisOutput')
+	def defaultOutput = layout.buildDirectory
+		.file('reports/performance/debate-scheduler/before-redis-harness.csv')
+		.get()
+		.asFile
+		.absolutePath
+	systemProperty 'debate.scheduler.redis.output', configuredOutput ?: defaultOutput
+
+	doFirst {
+		def requiredProperties = [
+			'debateSchedulerRedisHost',
+			'debateSchedulerRedisPort',
+			'debateSchedulerRedisFlushAck'
+		]
+		requiredProperties.each { propertyName ->
+			if (!project.hasProperty(propertyName)) {
+				throw new GradleException(
+					"redisPerformanceTest requires -P${propertyName}; it flushes the configured Redis DB.")
+			}
+		}
+		if (project.property('debateSchedulerRedisFlushAck') != 'ISOLATED_REDIS_ONLY') {
+			throw new GradleException(
+				'redisPerformanceTest requires -PdebateSchedulerRedisFlushAck=ISOLATED_REDIS_ONLY.')
+		}
+	}
+}
+
+tasks.register('performanceTest', Test) {
+	group = 'verification'
+	description = 'Runs opt-in performance measurement harnesses.'
+
+	useJUnitPlatform {
+		includeTags 'performance'
+	}
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	maxParallelForks = 1
+	shouldRunAfter tasks.named('test')
+
+	def performanceProperties = [
+		debateSchedulerPerfRoomCounts    : 'debate.scheduler.perf.room-counts',
+		debateSchedulerPerfScenarios     : 'debate.scheduler.perf.scenarios',
+		debateSchedulerPerfTicks         : 'debate.scheduler.perf.ticks',
+		debateSchedulerPerfWarmupTicks   : 'debate.scheduler.perf.warmup-ticks',
+		debateSchedulerPerfBaselineCommit: 'debate.scheduler.perf.baseline-commit'
+	]
+	performanceProperties.each { gradleProperty, systemPropertyName ->
+		if (project.hasProperty(gradleProperty)) {
+			systemProperty systemPropertyName, project.property(gradleProperty)
+		}
+	}
+
+	def configuredOutput = project.findProperty('debateSchedulerPerfOutput')
+	def defaultOutput = layout.buildDirectory
+		.file('reports/performance/debate-scheduler/before-counting-harness.csv')
+		.get()
+		.asFile
+		.absolutePath
+	systemProperty 'debate.scheduler.perf.output', configuredOutput ?: defaultOutput
 }
