@@ -37,7 +37,9 @@ public interface DebateRoomApiSpec {
         @RequestParam(defaultValue = "0") int page
     );
 
-    @Operation(summary = "토론방 삭제 API", description = "토론방을 삭제한다. (명세: PATCH)")
+    @Operation(
+        summary = "토론방 삭제 API",
+        description = "토론방을 삭제한다. (명세: PATCH) 삭제 시 접속 중인 참여자와 관전자에게 DEBATE_ABORTED 상태 이벤트를 broadcast한다.")
     @ApiResponse(useReturnTypeSchema = true)
     @PatchMapping("/api/debate-rooms/{debateRoomId}")
     ResponseEntity<DebateRoomCommonRes> deleteDebateRoom(

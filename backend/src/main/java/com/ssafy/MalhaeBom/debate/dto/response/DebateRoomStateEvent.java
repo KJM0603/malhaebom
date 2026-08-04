@@ -34,8 +34,16 @@ public class DebateRoomStateEvent {
     @Schema(description = "이벤트 발생 후의 전체 토론방 상태")
     private WaitingRoomStateRes state;
 
+    private String message;
+
     public static DebateRoomStateEvent of(
         DebateRoomStateEventType type, WaitingRoomStateRes state) {
+
+        return of(type, state, null);
+    }
+
+    public static DebateRoomStateEvent of(
+        DebateRoomStateEventType type, WaitingRoomStateRes state, String message) {
 
         Instant now = Instant.now();
 
@@ -47,6 +55,7 @@ public class DebateRoomStateEvent {
             .occurredAt(now)
             .serverNow(now)
             .state(state)
+            .message(message)
             .build();
     }
 }

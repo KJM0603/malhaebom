@@ -31,6 +31,7 @@ class DebateRoomStateEventTests {
         assertThat(event.getStateVersion()).isEqualTo(7L);
         assertThat(event.getOccurredAt()).isNotNull();
         assertThat(event.getServerNow()).isNotNull();
+        assertThat(event.getMessage()).isNull();
         assertThat(event.getState()).isSameAs(state);
         assertThat(event.getState().getCurrentSpeakerIds()).containsExactly("3", "5");
     }

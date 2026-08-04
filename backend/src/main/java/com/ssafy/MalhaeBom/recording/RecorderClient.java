@@ -62,11 +62,15 @@ public class RecorderClient {
         .body(request).retrieve().body(EventResponse.class);
   }
 
-  public EventResponse cancelAfterTransitionFailure(String sessionId, CancelRequest request) {
+  public EventResponse cancelWithTransitionTimeout(String sessionId, CancelRequest request) {
     return transitionClient.post()
         .uri("/internal/ai/v1/recording-sessions/{sessionId}/cancel", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
         .body(request).retrieve().body(EventResponse.class);
+  }
+
+  public EventResponse cancelAfterTransitionFailure(String sessionId, CancelRequest request) {
+    return cancelWithTransitionTimeout(sessionId, request);
   }
 
   private String requiredToken() {

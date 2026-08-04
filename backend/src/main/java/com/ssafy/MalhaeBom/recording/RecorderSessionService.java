@@ -61,10 +61,11 @@ public class RecorderSessionService {
     RecorderClient.CancelRequest request = new RecorderClient.CancelRequest(
         RecorderClient.eventId(), debateRoomId, reason);
     RuntimeException lastFailure = null;
-    int attempts = Math.max(1, properties.maxRetries() + 1);
+    int attempts = Math.max(1, properties.transitionMaxRetries() + 1);
     for (int attempt = 0; attempt < attempts; attempt++) {
       try {
-        RecorderClient.EventResponse response = client.cancel(sessionId, request);
+        RecorderClient.EventResponse response =
+            client.cancelWithTransitionTimeout(sessionId, request);
         if (response != null && response.status() != null
             && ("CANCELLED".equalsIgnoreCase(response.status())
             || "ACCEPTED".equalsIgnoreCase(response.status())

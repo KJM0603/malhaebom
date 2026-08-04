@@ -7,6 +7,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,23 +20,29 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.dto.request.DebateRoomCreateReq;
 import com.ssafy.MalhaeBom.debate.dto.request.DebateStepReq;
+import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomCommonRes;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomDetailRes;
+import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
+import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
+import com.ssafy.MalhaeBom.recording.RecorderSessionService;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.mockito.InOrder;
 
 class DebateRoomServiceTests {
 
@@ -44,6 +53,9 @@ class DebateRoomServiceTests {
   private final DebateRoomRepository roomRepository = mock(DebateRoomRepository.class);
   private final DebateRoomSessionRepository sessionRepository =
       mock(DebateRoomSessionRepository.class);
+  private final DebateRoomStatePublisher statePublisher = mock(DebateRoomStatePublisher.class);
+  private final DebateRoomLockRegistry roomLockRegistry = spy(new DebateRoomLockRegistry());
+  private final RecorderSessionService recorderSessionService = mock(RecorderSessionService.class);
   private DebateRoomService service;
 
   @BeforeEach
@@ -55,7 +67,10 @@ class DebateRoomServiceTests {
             groupRepository,
             groupMemberRepository,
             roomRepository,
-            sessionRepository);
+            sessionRepository,
+            statePublisher,
+            roomLockRegistry,
+            recorderSessionService);
   }
 
   @Test
@@ -149,5 +164,126 @@ class DebateRoomServiceTests {
             tuple(DebateRoomSession.STATUS_IN_PROGRESS, true),
             tuple(DebateRoomSession.STATUS_FINISHED, false));
     assertThat(rooms.get(0).getParticipantCount()).isEqualTo(1);
+  }
+
+  @Test
+  void publishesAbortedStateBeforeDeletingAnActiveRoom() {
+    User teacher = new User(1L, 1_001L, "teacher@example.com");
+    teacher.completeOnboarding("교사", 1, UserRole.ROLE_TEACHER);
+    DebateRoom room = mock(DebateRoom.class);
+    DebateRoomSession session =
+        DebateRoomSession.builder()
+            .debateRoomId(77L)
+            .status(DebateRoomSession.STATUS_IN_PROGRESS)
+            .stateVersion(10L)
+            .recorderSessionId("recorder-77")
+            .build();
+
+    when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+    when(userRepository.findById(1L)).thenReturn(Optional.of(teacher));
+    when(roomRepository.findById(77L)).thenReturn(Optional.of(room));
+    when(room.getId()).thenReturn(77L);
+    when(room.getGroupId()).thenReturn(30L);
+    when(groupRepository.existsByGroupIdAndOwnerUserId(30L, 1L)).thenReturn(true);
+    when(sessionRepository.findById(77L)).thenReturn(Optional.of(session));
+
+    service.deleteDebateRoom(77L);
+
+    InOrder order = inOrder(sessionRepository, statePublisher, recorderSessionService, room);
+    order.verify(sessionRepository).findById(77L);
+    var stateCaptor = org.mockito.ArgumentCaptor.forClass(WaitingRoomStateRes.class);
+    order.verify(statePublisher)
+        .publish(
+            org.mockito.ArgumentMatchers.eq(DebateRoomStateEventType.DEBATE_ABORTED),
+            stateCaptor.capture(),
+            org.mockito.ArgumentMatchers.eq("토론이 종료되었습니다"));
+    order.verify(recorderSessionService).cancel(77L, "recorder-77", "ROOM_DELETED");
+    order.verify(room).softDelete();
+    order.verify(sessionRepository).deleteById(77L);
+    verify(roomLockRegistry)
+        .withLock(eq(77L), org.mockito.ArgumentMatchers.<Supplier<DebateRoomCommonRes>>any());
+
+    assertThat(stateCaptor.getValue().getDebateRoomId()).isEqualTo(77L);
+    assertThat(stateCaptor.getValue().getStatus()).isEqualTo(DebateRoomSession.STATUS_FINISHED);
+    assertThat(stateCaptor.getValue().getStateVersion()).isEqualTo(10L);
+  }
+
+  @Test
+  void deletesRoomWithoutPublishingWhenRedisSessionIsMissing() {
+    User teacher = new User(1L, 1_001L, "teacher@example.com");
+    teacher.completeOnboarding("교사", 1, UserRole.ROLE_TEACHER);
+    DebateRoom room = mock(DebateRoom.class);
+
+    when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+    when(userRepository.findById(1L)).thenReturn(Optional.of(teacher));
+    when(roomRepository.findById(77L)).thenReturn(Optional.of(room));
+    when(room.getId()).thenReturn(77L);
+    when(room.getGroupId()).thenReturn(30L);
+    when(groupRepository.existsByGroupIdAndOwnerUserId(30L, 1L)).thenReturn(true);
+    when(sessionRepository.findById(77L)).thenReturn(Optional.empty());
+
+    service.deleteDebateRoom(77L);
+
+    verify(statePublisher, never()).publish(any(), any(), any());
+    verify(recorderSessionService, never()).cancel(any(), any(), any());
+    verify(room).softDelete();
+    verify(sessionRepository).deleteById(77L);
+  }
+
+  @Test
+  void doesNotCancelRecorderForWaitingRoomSession() {
+    User teacher = new User(1L, 1_001L, "teacher@example.com");
+    teacher.completeOnboarding("교사", 1, UserRole.ROLE_TEACHER);
+    DebateRoom room = mock(DebateRoom.class);
+    DebateRoomSession session =
+        DebateRoomSession.builder()
+            .debateRoomId(77L)
+            .status(DebateRoomSession.STATUS_WAITING)
+            .recorderSessionId("recorder-77")
+            .build();
+
+    when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+    when(userRepository.findById(1L)).thenReturn(Optional.of(teacher));
+    when(roomRepository.findById(77L)).thenReturn(Optional.of(room));
+    when(room.getId()).thenReturn(77L);
+    when(room.getGroupId()).thenReturn(30L);
+    when(groupRepository.existsByGroupIdAndOwnerUserId(30L, 1L)).thenReturn(true);
+    when(sessionRepository.findById(77L)).thenReturn(Optional.of(session));
+
+    service.deleteDebateRoom(77L);
+
+    verify(recorderSessionService, never()).cancel(any(), any(), any());
+    verify(room).softDelete();
+    verify(sessionRepository).deleteById(77L);
+  }
+
+  @Test
+  void deletesRoomEvenWhenRecorderCancellationFails() {
+    User teacher = new User(1L, 1_001L, "teacher@example.com");
+    teacher.completeOnboarding("교사", 1, UserRole.ROLE_TEACHER);
+    DebateRoom room = mock(DebateRoom.class);
+    DebateRoomSession session =
+        DebateRoomSession.builder()
+            .debateRoomId(77L)
+            .status(DebateRoomSession.STATUS_IN_PROGRESS)
+            .recorderSessionId("recorder-77")
+            .build();
+
+    when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+    when(userRepository.findById(1L)).thenReturn(Optional.of(teacher));
+    when(roomRepository.findById(77L)).thenReturn(Optional.of(room));
+    when(room.getId()).thenReturn(77L);
+    when(room.getGroupId()).thenReturn(30L);
+    when(groupRepository.existsByGroupIdAndOwnerUserId(30L, 1L)).thenReturn(true);
+    when(sessionRepository.findById(77L)).thenReturn(Optional.of(session));
+    doThrow(new IllegalStateException("recorder unavailable"))
+        .when(recorderSessionService)
+        .cancel(77L, "recorder-77", "ROOM_DELETED");
+
+    service.deleteDebateRoom(77L);
+
+    verify(recorderSessionService).cancel(77L, "recorder-77", "ROOM_DELETED");
+    verify(room).softDelete();
+    verify(sessionRepository).deleteById(77L);
   }
 }

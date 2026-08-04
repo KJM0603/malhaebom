@@ -242,7 +242,6 @@ function formatTime(value: string) {
 function toDiscussionResult(
   detail: StudentDebateDetailResponse,
   studentName: string,
-  avatarId: string,
   viewedUserId?: number,
 ): DiscussionResult {
   return {
@@ -729,7 +728,7 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     request
       .then((detail) => {
         if (!cancelled) {
-          setStudentResult(toDiscussionResult(detail, studentName, studentAvatar.id, viewedUserId));
+          setStudentResult(toDiscussionResult(detail, studentName, viewedUserId));
         }
       })
       .catch((error) => {

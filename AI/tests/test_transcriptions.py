@@ -17,7 +17,7 @@ from app.schemas.transcription import TranscriptionRequest, TranscriptionRespons
 from app.services.recorder import RecorderManager
 from app.services.transcription import TranscriptionService, validate_audio
 from app.services.wav_writer import AudioChunk, WavArtifactWriter
-from app.stores.debate_context import DebateContextStore, debate_context_store
+from app.stores.debate_context import DebateContextStore, DebateStatus, debate_context_store
 from app.services.jobs import job_store, process_transcription_job
 from app.schemas.jobs import JobType, JobStatus
 
@@ -581,6 +581,78 @@ def test_delivery_failure_cancel_projects_pending_transcripts(tmp_path):
         assert pending.failure_code == "RECORDER_DELIVERY_FAILED"
         assert processing.transcription_status == "PROCESSING"
         assert context.projection_degraded is True
+        await manager.close()
+
+    asyncio.run(run())
+
+
+def test_room_deleted_cancel_aborts_recorder_context(tmp_path):
+    async def run():
+        store = DebateContextStore()
+        manager = RecorderManager(
+            settings(recorder_temp_dir=str(tmp_path)),
+            room_factory=FakeRoom,
+            context_store=store,
+        )
+        await manager.prepare(
+            PrepareRequest(
+                event_id="prepare",
+                session_id="session",
+                debate_room_id=10,
+                room_name="room",
+                livekit_token="token",
+                expected_participant_identities=["user-1", "user-2"],
+            )
+        )
+        first = TurnManifest(
+            transcript_id=101,
+            recording_id="session:101:1",
+            user_id=1,
+            participant_identity="user-1",
+            stage_order=1,
+            team="pro",
+            role="opening",
+        )
+        second = TurnManifest(
+            transcript_id=102,
+            recording_id="session:102:1",
+            user_id=2,
+            participant_identity="user-2",
+            stage_order=2,
+            team="con",
+            role="opening",
+        )
+        await manager.activate(
+            ActivateRequest(
+                event_id="activate",
+                session_id="session",
+                debate_room_id=10,
+                topic="topic",
+                format="minsa",
+                armed_state_version=1,
+                turns=[first, second],
+            )
+        )
+
+        request = CancelRequest(
+            event_id="cancel-room-deleted",
+            debate_room_id=10,
+            reason="ROOM_DELETED",
+        )
+        response = await manager.cancel("session", request)
+        replay = await manager.cancel("session", request)
+
+        context = store.require("10")
+        assert response == replay
+        assert context.status == DebateStatus.ENDED
+        assert context.projection_degraded is True
+        assert all(
+            utterance.transcription_status == "FAILED"
+            and utterance.failure_code == "ROOM_DELETED"
+            for team in context.teams.values()
+            for user in team.users.values()
+            for utterance in user.utterances.values()
+        )
         await manager.close()
 
     asyncio.run(run())

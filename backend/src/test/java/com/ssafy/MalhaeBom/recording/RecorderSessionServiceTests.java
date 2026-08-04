@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -79,7 +80,7 @@ class RecorderSessionServiceTests {
 
   @Test
   void cancelRetriesWithTheSameIdempotencyEvent() {
-    when(client.cancel(eq("session"), any()))
+    when(client.cancelWithTransitionTimeout(eq("session"), any()))
         .thenThrow(new IllegalStateException("temporary"))
         .thenAnswer(invocation -> {
           RecorderClient.CancelRequest request = invocation.getArgument(1);
@@ -90,7 +91,9 @@ class RecorderSessionServiceTests {
 
     ArgumentCaptor<RecorderClient.CancelRequest> captor =
         ArgumentCaptor.forClass(RecorderClient.CancelRequest.class);
-    verify(client, org.mockito.Mockito.times(2)).cancel(eq("session"), captor.capture());
+    verify(client, org.mockito.Mockito.times(2))
+        .cancelWithTransitionTimeout(eq("session"), captor.capture());
+    verify(client, never()).cancel(eq("session"), any());
     assertThat(captor.getAllValues().get(0).eventId())
         .isEqualTo(captor.getAllValues().get(1).eventId());
   }
