@@ -160,6 +160,11 @@ const TeacherCodeInput = styled.input<{ $error: boolean }>`
   &:focus {
     border-color: ${({ $error, theme }) => ($error ? theme.colors.danger : theme.colors.primary)};
   }
+
+  /* 테두리 색 변화가 이미 포커스 표시 역할을 하므로 전역 outline은 중복이라 끔 */
+  &:focus-visible {
+    outline: none;
+  }
 `;
 
 const TeacherCodeStatus = styled.p<{ $tone: 'success' | 'error' | 'muted' }>`
