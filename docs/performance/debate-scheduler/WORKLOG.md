@@ -588,3 +588,61 @@ CPU와 RSS는 환경 변동이 크기 때문에 단독 합격 기준으로 사�
 - 영향: 기존 개발 Redis를 실수로 초기화할 가능성을 줄였다. 이전 Before 측정 결과와 운영 코드 동작에는 영향이 없다. 재현 명령에는 `-PdebateSchedulerRedisFlushAck=ISOLATED_REDIS_ONLY`가 추가됐다.
 - 관련 파일/명령: `backend/build.gradle`, `backend/src/test/java/com/ssafy/MalhaeBom/debate/service/DebateSchedulerRedisPerformanceTests.java`, `docs/performance/debate-scheduler/before-environment.md`; `redisPerformanceTest`, `redis-cli DBSIZE`, `backend\gradlew.bat test`.
 - 다음 작업: Phase 2 진입 전에 Deadline ZSET의 정합성 acceptance test로 사용할 S3/S5/S6 최소 fixture를 정리한다.
+
+### EVT-0009 — Stage Deadline ZSET 저장소 계약 구현
+
+- 시각: 2026-08-04T18:43:48+09:00
+- 유형: DECISION | CHANGE | TEST | FAILURE | FIX
+- 단계: Phase 2
+- 상태: SUCCESS
+- 작업: 기준 HEAD `b18a4d1eeaaa7d957756996fd171b652a95a6351`에서 `debate:schedule:stage-deadline` ZSET의 저장소 계약과 Redis 구현을 추가했다. 이번 단계는 `scheduleStage`, `findDueStages`, `removeStage`까지만 포함하고 기존 scheduler와 상태 전환 서비스에는 연결하지 않았다.
+- 근거: ZSET은 권위 있는 상태가 아니라 due room 후보를 찾는 파생 인덱스다. 따라서 실제 전환 경로를 바꾸기 전에 score 정렬·batch limit·멱등 score 갱신·제거 동작을 실제 Redis에서 독립 검증해야 한다. S3 분산 만료는 서로 다른 score 정렬, S4 동시 만료는 동일 score 다중 member, S5 수동 전환과 S6 실패 backoff는 동일 room score overwrite fixture로 최소화했다.
+- 결과: 동일 시각 다중 방 조회, due score 정렬과 limit, 같은 방 재등록 시 단일 member score 덮어쓰기, 존재하거나 없는 방의 멱등 제거를 격리 Redis 통합 테스트 4개로 검증했다. 테스트 종료 후 deadline key 0건, `DBSIZE=0`을 확인하고 임시 Redis 컨테이너를 삭제했다. 인수 없는 `redisIntegrationTest`도 Redis 연결 전에 차단되는 것을 확인했다.
+- 실패 및 수정: 계약 테스트를 구현보다 먼저 추가해 `DebateScheduleIndex`, `RedisDebateScheduleIndex` 부재로 `compileTestJava`가 의도대로 실패했다. 인터페이스와 `StringRedisTemplate.opsForZSet()` 구현을 추가한 뒤 컴파일과 통합 테스트가 성공했다.
+- 영향: Deadline 인덱스를 독립적으로 사용할 수 있게 됐지만 아직 운영 scheduler는 기존 `findAll()` 경로를 사용하므로 성능과 런타임 동작은 바뀌지 않는다. 기본 `test`는 외부 Redis가 필요한 `redis-integration` 태그를 제외하며 기존 65 suites·264 tests가 failure/error 0으로 통과했다.
+- 관련 파일/명령: `backend/build.gradle`, `backend/src/main/java/com/ssafy/MalhaeBom/debate/repository/DebateScheduleIndex.java`, `backend/src/main/java/com/ssafy/MalhaeBom/debate/repository/RedisDebateScheduleIndex.java`, `backend/src/test/java/com/ssafy/MalhaeBom/debate/repository/RedisDebateScheduleIndexTests.java`; `backend\gradlew.bat compileTestJava`, `backend\gradlew.bat redisIntegrationTest`, `backend\gradlew.bat test`, `redis-cli EXISTS`, `redis-cli DBSIZE`.
+- 다음 작업: EVT-0010에서 scheduler가 due room ID만 조회하도록 전환 경로를 분리하고, room lock 안에서 실제 `DebateRoomSession.stageEndsAtEpochMillis`를 재검증한 뒤 성공·종료·실패 backoff에 맞춰 ZSET score를 갱신한다.
+
+### EVT-0010 — Redis 통합 테스트 직접 실행 안전 경계 보강
+
+- 시각: 2026-08-04T18:47:04+09:00
+- 유형: REVIEW | FIX | TEST
+- 단계: Phase 2
+- 상태: SUCCESS
+- 작업: Gradle 전용 태스크를 거치지 않고 IDE에서 `RedisDebateScheduleIndexTests`를 직접 실행할 때도 격리 Redis 확인값을 요구하도록 테스트 클래스의 Dynamic Property 초기화 경계에 검증을 추가했다.
+- 근거: 통합 테스트는 전체 DB를 비우지는 않지만 실제 `debate:schedule:stage-deadline` 키를 전후 삭제한다. Gradle `doFirst` 가드만으로는 IDE 직접 실행을 막지 못하므로 테스트 자체도 방어해야 한다.
+- 결과: `debate.scheduler.redis.flush-ack=ISOLATED_REDIS_ONLY`를 포함한 격리 Redis 통합 테스트 4개가 다시 통과했고 종료 후 deadline key 0건, `DBSIZE=0`을 확인했다. 임시 컨테이너를 삭제한 뒤 기본 65 suites·264 tests도 failure/error 0으로 재검증했다.
+- 영향: 운영 구현과 저장소 계약은 바뀌지 않았고 테스트 실행 안전성만 강화됐다. 다음 scheduler 연결 이벤트 ID는 `EVT-0011`로 이어간다.
+- 관련 파일/명령: `backend/src/test/java/com/ssafy/MalhaeBom/debate/repository/RedisDebateScheduleIndexTests.java`; `backend\gradlew.bat redisIntegrationTest`, `redis-cli EXISTS`, `redis-cli DBSIZE`, `backend\gradlew.bat test`.
+- 다음 작업: EVT-0011에서 due room 기반 자동 전환과 성공·종료·실패 backoff의 deadline 갱신을 연결한다.
+
+### EVT-0011 — Stage Deadline 생명주기 동기화 연결
+
+- 시각: 2026-08-04T19:06:03+09:00
+- 유형: DECISION | CHANGE | TEST | FAILURE | FIX
+- 단계: Phase 2
+- 상태: SUCCESS
+- 작업: `DebateRoomSession` 저장 결과를 Deadline ZSET에 반영하는 `DebateStageDeadlineSynchronizer`를 추가하고 토론 시작, 자동·수동 단계 전환, 일시정지·재개, 토론방 삭제 경로에 연결했다. 활성 상태(`PREPARING`, `IN_PROGRESS`)이면서 일시정지가 아니고 deadline이 존재할 때만 등록하며, 나머지 상태와 삭제 시에는 member를 제거한다.
+- 근거: scheduler를 곧바로 due-room 조회로 전환하면 기존 진행 세션이나 갱신 누락 세션이 ZSET에 없어서 자동 전환이 멈출 수 있다. 먼저 권위 있는 Redis session의 저장이 성공한 뒤 파생 인덱스를 동기화하고, 현재 전체 scan scheduler를 fallback으로 유지하는 순서가 안전하다.
+- 결과: 시작 성공 후 deadline 등록, 단계 전환 성공 후 score 갱신 또는 종료 시 제거, pause 시 제거와 resume 시 재등록, 방 삭제 시 제거가 연결됐다. LiveKit 또는 RDB 반영 실패로 session 저장이 취소되는 경로와 deadline과 무관한 참가자 media override 변경은 인덱스를 건드리지 않는다. 실제 Redis에서 `speech 등록 → pause 제거 → resume 재등록` 생명주기를 포함한 통합 테스트 5개가 통과했다.
+- 실패 및 수정: 구현 전 계약 테스트는 동기화 클래스 부재로 의도대로 컴파일 실패했다. 첫 서비스 연결 패치에서 media override 저장 직후 동기화 호출이 잘못 들어간 것을 코드 점검으로 발견해 제거하고 pause/resume 저장 경로로 이동했다. 파생 인덱스 장애가 이미 저장된 권위 session과 사용자 요청까지 실패시키지 않도록 동기화 예외는 로그만 남기고 기존 전체 scan fallback이 처리하게 했다. 최종 검증을 묶은 첫 PowerShell 명령은 Git의 LF→CRLF 경고를 terminating error로 취급해 중단됐고, 검증 항목을 분리해 실제 종료 코드 기준으로 `git diff --check`, conflict marker 0건, 임시 Redis container 0건을 재확인했다.
+- 영향: Deadline ZSET이 실제 session 생명주기를 따라 채워지기 시작하지만 scheduler는 아직 `findAll()`을 사용하므로 런타임 성능은 바뀌지 않는다. 전체 scan을 제거하기 전에는 동기화 실패나 기존 세션의 인덱스 누락을 복구하는 60초 integrity scan 또는 동등한 fallback을 먼저 보강해야 한다.
+- 관련 파일/명령: `DebateStageDeadlineSynchronizer.java`, `DebateStartService.java`, `DebateStageTransitionService.java`, `DebateControlService.java`, `DebateRoomService.java`, `DebateStageDeadlineSynchronizerTests.java`, `RedisDebateScheduleIndexTests.java`; 관련 서비스 테스트 성공, 격리 Redis 통합 테스트 1 suite·5 tests 성공, `backend\gradlew.bat test` 66 suites·268 tests failure/error 0, 1방·2 tick counting 성능 하네스 smoke 성공.
+- 다음 작업: EVT-0012에서 deadline 누락 복구 안전장치를 먼저 추가한 뒤 scheduler가 batch 단위 due room ID를 조회하도록 전환하고, room lock 내부에서 권위 session의 상태·deadline을 재검증한다.
+
+### EVT-0012 — Due-room scheduler 전환과 Deadline integrity scan 추가
+
+- 시각: 2026-08-04T19:34:16+09:00
+- 유형: DECISION | CHANGE | TEST | BENCHMARK | FAILURE | FIX
+- 단계: Phase 2·3·5·6 일부
+- 상태: SUCCESS
+- 작업: 500ms 자동 전환 hot path를 `DebateRoomSessionRepository.findAll()` 전체 조회에서 `debate:schedule:stage-deadline` ZSET의 due room ID batch 조회로 교체했다. 기본 batch는 100이며 `debate.state.scheduler-batch-size`로 조정할 수 있다. 후보마다 기존 striped room lock 안에서 권위 session을 다시 읽어 상태·pause·실제 deadline을 재검증하고, 삭제된 session은 ZSET에서 제거하며 future deadline과 inactive 상태는 현재 session 기준으로 인덱스를 덮어쓴다. 자동 전환 실패는 기존 지수 backoff의 retry 시각을 ZSET score로 등록해 같은 실패 방이 매 tick 제어를 재시도하지 않게 했다.
+- integrity scan: `DebateStageDeadlineIntegrityService`와 60초 scheduler를 추가했다. 전체 session ID와 전체 ZSET member의 합집합을 만든 뒤 각 room lock 안에서 session을 다시 조회하므로 scan snapshot 이후 생성·변경·삭제 경합에서도 최신 session을 기준으로 등록하거나 제거한다. 이 서비스는 LiveKit 제어 의존성을 갖지 않으며 파생 인덱스만 복구한다. 기본 주기와 최초 지연은 각각 `debate.state.integrity-scan-delay-ms`, `debate.state.integrity-scan-initial-delay-ms`로 조정할 수 있다.
+- 상태 전환 결과: 성공하면 EVT-0011 synchronizer가 다음 stage deadline을 등록하고 종료 시 제거한다. stale due candidate가 현재 future deadline을 가진 경우 score만 바로잡고 전환하지 않는다. 한 room의 session 조회나 전환이 실패해도 retry score를 등록한 뒤 같은 batch의 다음 room을 계속 처리한다. 수동 전환과 자동 후보가 경합해도 lock 내부 재조회에서 새 deadline을 확인하므로 중복 전환하지 않는다.
+- 미디어 경계: 기존 500ms 전체 scan에 섞여 있던 `enforceCurrentPolicy` 반복 호출을 hot path에서 제거했다. 시작·단계 전환·pause/resume·교사 제어 시 정상 미디어 정책은 기존 경로에서 즉시 적용된다. 주기적 drift 복구는 다음 media reconcile 단계에서 저빈도 별도 인덱스로 복원한다.
+- 성능 결과: 1·10·100·500방, 6 tick counting smoke에서 모든 시나리오의 `findAll=0`, due index 조회=6을 확인했다. 500개 WAITING/비만료 진행 방은 `findById=0`, `enforceCurrentPolicy=0`이었고, 동시 만료 500방은 batch 100으로 6 tick 안에 `findById=500`, media apply=500, 실제 전환=500을 완료했다. 격리 Redis의 500방·5 tick 보조 표본은 WAITING과 비만료 진행 모두 `ZRANGEBYSCORE=5`, `SMEMBERS=0`, `HGETALL=0`, 전체 command=6이었다. 같은 Before 표본은 전체 command=5,006, `SMEMBERS=5`, `HGETALL=5,000`이었다. WAITING tick p50은 849.610ms에서 0.682ms, 비만료 진행은 817.187ms에서 0.594ms로 감소했다. 이 수치는 동일 로컬 격리 Redis의 1회 short smoke 비교이며 최종 Phase 7 반복 측정값은 아니다.
+- 실패 및 수정: 구현 전 테스트는 `DebateStageDeadlineIntegrityService`, `findAllStageIds`, retry score API 부재로 의도대로 컴파일 실패했다. 제품 코드 연결 직후에는 기존 counting/Redis 하네스 생성자가 새 `DebateScheduleIndex` 의존성을 전달하지 않아 컴파일이 실패했고, 하네스를 due-room 기준 카운터와 실제 ZSET 조회로 갱신해 해결했다. 이후 제품 테스트 실패는 없었다.
+- 검증: due/stale/pause/backoff/room별 실패 격리와 scheduler 위임 단위 테스트 성공, 격리 Redis 통합 테스트 1 suite·6 tests 성공 후 `DBSIZE=0`·deadline key 0건 확인, Backend 전체 68 suites·275 tests failure/error 0, counting·실제 Redis 성능 smoke 성공, 임시 Redis 컨테이너 삭제 확인.
+- 영향 및 한계: 자동 전환 idle 비용은 전체 방 수가 아니라 due 후보 수에 비례한다. batch 100은 이번 기준값이며 대규모 동시 만료와 실제 LiveKit 지연을 포함한 최종값은 아니다. 60초 integrity scan 자체의 500방 duration과 단일 Spring scheduler thread에서의 지연 영향은 아직 별도 측정하지 않았다. 완전한 Backend 재시작 복구와 다중 replica 중복 처리는 계속 비범위다.
+- 관련 파일: `DebateScheduleIndex.java`, `RedisDebateScheduleIndex.java`, `DebateStageDeadlineSynchronizer.java`, `DebateStageDeadlineIntegrityService.java`, `DebateStageTransitionService.java`, `DebateStateScheduler.java`, 각 단위·Redis 통합·성능 하네스 테스트, `docs/ai/ARCHITECTURE.md`.
+- 다음 작업: EVT-0013에서 stage deadline과 분리된 media reconcile 인덱스를 추가하고 1초·2초·5초 후보 주기를 비교해 정상 즉시 제어를 유지하면서 저빈도 drift 복구 비용을 측정한다.

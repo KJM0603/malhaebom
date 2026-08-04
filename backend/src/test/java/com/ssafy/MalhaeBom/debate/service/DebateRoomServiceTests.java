@@ -53,6 +53,8 @@ class DebateRoomServiceTests {
   private final DebateRoomRepository roomRepository = mock(DebateRoomRepository.class);
   private final DebateRoomSessionRepository sessionRepository =
       mock(DebateRoomSessionRepository.class);
+  private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer =
+      mock(DebateStageDeadlineSynchronizer.class);
   private final DebateRoomStatePublisher statePublisher = mock(DebateRoomStatePublisher.class);
   private final DebateRoomLockRegistry roomLockRegistry = spy(new DebateRoomLockRegistry());
   private final RecorderSessionService recorderSessionService = mock(RecorderSessionService.class);
@@ -68,6 +70,7 @@ class DebateRoomServiceTests {
             groupMemberRepository,
             roomRepository,
             sessionRepository,
+            stageDeadlineSynchronizer,
             statePublisher,
             roomLockRegistry,
             recorderSessionService);
@@ -189,7 +192,8 @@ class DebateRoomServiceTests {
 
     service.deleteDebateRoom(77L);
 
-    InOrder order = inOrder(sessionRepository, statePublisher, recorderSessionService, room);
+    InOrder order = inOrder(
+        sessionRepository, statePublisher, recorderSessionService, room, stageDeadlineSynchronizer);
     order.verify(sessionRepository).findById(77L);
     var stateCaptor = org.mockito.ArgumentCaptor.forClass(WaitingRoomStateRes.class);
     order.verify(statePublisher)
@@ -200,6 +204,7 @@ class DebateRoomServiceTests {
     order.verify(recorderSessionService).cancel(77L, "recorder-77", "ROOM_DELETED");
     order.verify(room).softDelete();
     order.verify(sessionRepository).deleteById(77L);
+    order.verify(stageDeadlineSynchronizer).remove(77L);
     verify(roomLockRegistry)
         .withLock(eq(77L), org.mockito.ArgumentMatchers.<Supplier<DebateRoomCommonRes>>any());
 

@@ -13,6 +13,7 @@ import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
+import com.ssafy.MalhaeBom.debate.repository.DebateScheduleIndex;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import com.ssafy.MalhaeBom.recording.RecorderProperties;
 import com.ssafy.MalhaeBom.recording.RecorderTransitionDispatcher;
@@ -36,7 +37,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 
 /**
- * Counts the current full-scan scheduler path without Redis, LiveKit, or fixed-delay sleeps.
+ * Counts the current due-room scheduler path without Redis, LiveKit, or fixed-delay sleeps.
  *
  * <p>The wall-clock percentiles are useful only for Before/After comparisons on the same machine.
  * Redis command, container resource, and real LiveKit measurements are collected separately.
@@ -54,7 +55,7 @@ class DebateSchedulerPerformanceTests {
   private static final String CSV_HEADER =
       "baseline_commit,mode,scenario,room_count,participants_per_room,"
           + "scheduler_delay_ms,ticks,logical_window_seconds,warmup_ticks,"
-          + "find_all_calls,find_by_id_calls,enforce_current_policy_calls,"
+          + "find_all_calls,find_due_stage_calls,find_by_id_calls,enforce_current_policy_calls,"
           + "media_apply_calls,actual_transitions,tick_p50_ms,tick_p95_ms,"
           + "tick_p99_ms,tick_max_ms";
 
@@ -100,19 +101,21 @@ class DebateSchedulerPerformanceTests {
 
   private void assertExpectedCounts(
       Scenario scenario, int roomCount, int ticks, Counters counters) {
-    long roomVisits = (long) roomCount * ticks;
-    assertThat(counters.findAllCalls()).isEqualTo(ticks);
-    assertThat(counters.findByIdCalls()).isEqualTo(roomVisits);
+    assertThat(counters.findAllCalls()).isZero();
+    assertThat(counters.findDueStageCalls()).isEqualTo(ticks);
+    assertThat(counters.enforceCurrentPolicyCalls()).isZero();
 
     if (scenario == Scenario.EXPIRED_PREPARING_BURST) {
-      assertThat(counters.enforceCurrentPolicyCalls())
-          .isEqualTo((long) roomCount * Math.max(0, ticks - 1));
-      assertThat(counters.mediaApplyCalls()).isEqualTo(roomCount);
-      assertThat(counters.actualTransitions()).isEqualTo(roomCount);
+      long transitions = Math.min(
+          roomCount,
+          (long) DebateStageTransitionService.DEFAULT_EXPIRED_STAGE_BATCH_SIZE * ticks);
+      assertThat(counters.findByIdCalls()).isEqualTo(transitions);
+      assertThat(counters.mediaApplyCalls()).isEqualTo(transitions);
+      assertThat(counters.actualTransitions()).isEqualTo(transitions);
       return;
     }
 
-    assertThat(counters.enforceCurrentPolicyCalls()).isEqualTo(roomVisits);
+    assertThat(counters.findByIdCalls()).isZero();
     assertThat(counters.mediaApplyCalls()).isZero();
     assertThat(counters.actualTransitions()).isZero();
   }
@@ -169,7 +172,7 @@ class DebateSchedulerPerformanceTests {
           "debate.scheduler.perf.baseline-commit", "UNSPECIFIED");
       Path output = Path.of(System.getProperty(
           "debate.scheduler.perf.output",
-          "build/reports/performance/debate-scheduler/before-counting-harness.csv"));
+          "build/reports/performance/debate-scheduler/current-counting-harness.csv"));
 
       if (scenarios.isEmpty()) {
         throw new IllegalArgumentException("At least one performance scenario is required.");
@@ -255,6 +258,7 @@ class DebateSchedulerPerformanceTests {
           format(logicalWindowSeconds),
           Integer.toString(warmupTicks),
           Long.toString(counters.findAllCalls()),
+          Long.toString(counters.findDueStageCalls()),
           Long.toString(counters.findByIdCalls()),
           Long.toString(counters.enforceCurrentPolicyCalls()),
           Long.toString(counters.mediaApplyCalls()),
@@ -285,6 +289,7 @@ class DebateSchedulerPerformanceTests {
 
   private record Counters(
       AtomicLong findAll,
+      AtomicLong findDueStage,
       AtomicLong findById,
       AtomicLong enforceCurrentPolicy,
       AtomicLong mediaApply,
@@ -292,6 +297,7 @@ class DebateSchedulerPerformanceTests {
 
     private static Counters create() {
       return new Counters(
+          new AtomicLong(),
           new AtomicLong(),
           new AtomicLong(),
           new AtomicLong(),
@@ -305,6 +311,10 @@ class DebateSchedulerPerformanceTests {
 
     private long findByIdCalls() {
       return findById.get();
+    }
+
+    private long findDueStageCalls() {
+      return findDueStage.get();
     }
 
     private long enforceCurrentPolicyCalls() {
@@ -332,6 +342,7 @@ class DebateSchedulerPerformanceTests {
       CurrentUserIdProvider currentUserIdProvider = mock(CurrentUserIdProvider.class);
       DebateRoomRepository roomRepository = mock(DebateRoomRepository.class);
       DebateRoomSessionRepository sessionRepository = mock(DebateRoomSessionRepository.class);
+      DebateScheduleIndex scheduleIndex = mock(DebateScheduleIndex.class);
       DebateTranscriptRepository transcriptRepository = mock(DebateTranscriptRepository.class);
       DebateRoomStatePublisher statePublisher = mock(DebateRoomStatePublisher.class);
       DebateControlExecutor controlExecutor = mock(DebateControlExecutor.class);
@@ -343,6 +354,20 @@ class DebateSchedulerPerformanceTests {
       when(sessionRepository.findAll()).thenAnswer(invocation -> {
         counters.findAll().incrementAndGet();
         return sessions.values();
+      });
+      when(scheduleIndex.findDueStages(anyLong(), anyInt())).thenAnswer(invocation -> {
+        counters.findDueStage().incrementAndGet();
+        long now = invocation.getArgument(0, Long.class);
+        int limit = invocation.getArgument(1, Integer.class);
+        return sessions.values().stream()
+            .filter(session -> !session.isPaused())
+            .filter(session -> DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
+                || DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus()))
+            .filter(session -> session.getStageEndsAtEpochMillis() != null)
+            .filter(session -> session.getStageEndsAtEpochMillis() <= now)
+            .limit(limit)
+            .map(DebateRoomSession::getDebateRoomId)
+            .toList();
       });
       when(sessionRepository.findById(anyLong())).thenAnswer(invocation -> {
         counters.findById().incrementAndGet();
@@ -372,6 +397,8 @@ class DebateSchedulerPerformanceTests {
           currentUserIdProvider,
           roomRepository,
           sessionRepository,
+          scheduleIndex,
+          mock(DebateStageDeadlineSynchronizer.class),
           transcriptRepository,
           new DebateStateMachine(),
           statePublisher,

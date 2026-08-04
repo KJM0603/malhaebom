@@ -51,6 +51,8 @@ class DebateStartServiceTests {
       mock(DebateTranscriptRepository.class);
   private final DebateRoomStatePublisher statePublisher = mock(DebateRoomStatePublisher.class);
   private final DebateControlExecutor controlExecutor = mock(DebateControlExecutor.class);
+  private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer =
+      mock(DebateStageDeadlineSynchronizer.class);
   private final DebateRoomAccessService accessService = mock(DebateRoomAccessService.class);
   private final com.ssafy.MalhaeBom.recording.RecorderSessionService recorderSessionService =
       mock(com.ssafy.MalhaeBom.recording.RecorderSessionService.class);
@@ -63,9 +65,10 @@ class DebateStartServiceTests {
 
     service.start(10L);
 
-    InOrder order = inOrder(transactionManager, sessionRepository);
+    InOrder order = inOrder(transactionManager, sessionRepository, stageDeadlineSynchronizer);
     order.verify(transactionManager).commit(any());
     order.verify(sessionRepository).save(session);
+    order.verify(stageDeadlineSynchronizer).synchronize(session);
     assertThat(session.getStatus()).isEqualTo(DebateRoomSession.STATUS_PREPARING);
     verify(statePublisher).publish(any(), any());
   }
@@ -128,6 +131,7 @@ class DebateStartServiceTests {
 
     verify(controlExecutor).compensate(any(), any());
     verify(sessionRepository, never()).save(session);
+    verify(stageDeadlineSynchronizer, never()).synchronize(any());
     verify(statePublisher, never()).publish(any(), any());
   }
 
@@ -284,6 +288,7 @@ class DebateStartServiceTests {
         userRepository,
         roomRepository,
         sessionRepository,
+        stageDeadlineSynchronizer,
         definitionRepository,
         roomRoleRepository,
         transcriptRepository,

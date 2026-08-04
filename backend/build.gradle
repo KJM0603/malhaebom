@@ -51,10 +51,52 @@ dependencies {
 
 tasks.named('test', Test) {
 	useJUnitPlatform {
-		excludeTags 'performance', 'redis-performance'
+		excludeTags 'performance', 'redis-performance', 'redis-integration'
 	}
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath
+}
+
+tasks.register('redisIntegrationTest', Test) {
+	group = 'verification'
+	description = 'Runs Redis integration tests against an explicitly configured isolated Redis.'
+
+	useJUnitPlatform {
+		includeTags 'redis-integration'
+	}
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	maxParallelForks = 1
+	shouldRunAfter tasks.named('test')
+
+	def redisIntegrationProperties = [
+		debateSchedulerRedisHost    : 'debate.scheduler.redis.host',
+		debateSchedulerRedisPort    : 'debate.scheduler.redis.port',
+		debateSchedulerRedisFlushAck: 'debate.scheduler.redis.flush-ack'
+	]
+	redisIntegrationProperties.each { gradleProperty, systemPropertyName ->
+		if (project.hasProperty(gradleProperty)) {
+			systemProperty systemPropertyName, project.property(gradleProperty)
+		}
+	}
+
+	doFirst {
+		def requiredProperties = [
+			'debateSchedulerRedisHost',
+			'debateSchedulerRedisPort',
+			'debateSchedulerRedisFlushAck'
+		]
+		requiredProperties.each { propertyName ->
+			if (!project.hasProperty(propertyName)) {
+				throw new GradleException(
+					"redisIntegrationTest requires -P${propertyName}; use an isolated Redis.")
+			}
+		}
+		if (project.property('debateSchedulerRedisFlushAck') != 'ISOLATED_REDIS_ONLY') {
+			throw new GradleException(
+				'redisIntegrationTest requires -PdebateSchedulerRedisFlushAck=ISOLATED_REDIS_ONLY.')
+		}
+	}
 }
 
 tasks.register('redisPerformanceTest', Test) {
@@ -89,7 +131,7 @@ tasks.register('redisPerformanceTest', Test) {
 
 	def configuredOutput = project.findProperty('debateSchedulerRedisOutput')
 	def defaultOutput = layout.buildDirectory
-		.file('reports/performance/debate-scheduler/before-redis-harness.csv')
+		.file('reports/performance/debate-scheduler/current-redis-harness.csv')
 		.get()
 		.asFile
 		.absolutePath
@@ -141,7 +183,7 @@ tasks.register('performanceTest', Test) {
 
 	def configuredOutput = project.findProperty('debateSchedulerPerfOutput')
 	def defaultOutput = layout.buildDirectory
-		.file('reports/performance/debate-scheduler/before-counting-harness.csv')
+		.file('reports/performance/debate-scheduler/current-counting-harness.csv')
 		.get()
 		.asFile
 		.absolutePath

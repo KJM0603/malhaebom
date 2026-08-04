@@ -10,6 +10,7 @@ import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.debate.dto.response.WaitingRoomStateRes;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
+import com.ssafy.MalhaeBom.debate.repository.DebateScheduleIndex;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -32,9 +33,13 @@ import com.ssafy.MalhaeBom.recording.RecorderProperties;
 @Slf4j
 public class DebateStageTransitionService {
 
+    static final int DEFAULT_EXPIRED_STAGE_BATCH_SIZE = 100;
+
     private final CurrentUserIdProvider currentUserIdProvider;
     private final DebateRoomRepository roomRepository;
     private final DebateRoomSessionRepository sessionRepository;
+    private final DebateScheduleIndex scheduleIndex;
+    private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer;
     private final DebateTranscriptRepository transcriptRepository;
     private final DebateStateMachine stateMachine;
     private final DebateRoomStatePublisher statePublisher;
@@ -47,36 +52,63 @@ public class DebateStageTransitionService {
     private final RecorderProperties recorderProperties;
 
     public void advanceExpiredStages() {
-        Instant now = Instant.now();
-        for (DebateRoomSession listedSession : sessionRepository.findAll()) {
-            // Redis TTL can expire the hash while its keyspace index entry remains, especially
-            // while the application is stopped. Spring Data then exposes a null element from
-            // findAll(); one stale entry must not stop transitions for every active debate.
-            if (listedSession == null) {
-                continue;
-            }
-            roomLockRegistry.withLock(listedSession.getDebateRoomId(), () -> {
-                try {
-                    DebateRoomSession session = sessionRepository
-                        .findById(listedSession.getDebateRoomId())
-                        .orElse(null);
-                    if (session == null) {
-                        return;
-                    }
-                    if (isSchedulable(session, now)) {
-                        advance(session, now, false);
-                    } else if (hasActiveMediaPolicy(session)) {
-                        controlExecutor.enforceCurrentPolicy(session);
-                    }
-                } catch (RuntimeException exception) {
-                    scheduleRetry(listedSession.getDebateRoomId(), now);
-                    log.error(
-                        "자동 토론 단계 전환에 실패했습니다. roomId={}",
-                        listedSession.getDebateRoomId(),
-                        exception);
-                }
-            });
+        advanceExpiredStages(DEFAULT_EXPIRED_STAGE_BATCH_SIZE);
+    }
+
+    public void advanceExpiredStages(int batchSize) {
+        if (batchSize <= 0) {
+            throw new IllegalArgumentException("batch size must be greater than zero");
         }
+        Instant now = Instant.now();
+        List<Long> dueRoomIds;
+        try {
+            dueRoomIds = scheduleIndex.findDueStages(now.toEpochMilli(), batchSize);
+        } catch (RuntimeException exception) {
+            log.error("자동 토론 단계 전환 대상 조회에 실패했습니다.", exception);
+            return;
+        }
+
+        for (Long debateRoomId : dueRoomIds) {
+            if (debateRoomId != null) {
+                processDueStage(debateRoomId, now);
+            }
+        }
+    }
+
+    private void processDueStage(Long debateRoomId, Instant now) {
+        roomLockRegistry.withLock(debateRoomId, () -> {
+            try {
+                DebateRoomSession session = sessionRepository.findById(debateRoomId).orElse(null);
+                if (session == null) {
+                    retryBackoffs.remove(debateRoomId);
+                    stageDeadlineSynchronizer.remove(debateRoomId);
+                    return;
+                }
+                if (!hasActiveDeadline(session)) {
+                    retryBackoffs.remove(debateRoomId);
+                    stageDeadlineSynchronizer.synchronize(session);
+                    return;
+                }
+
+                long stageEndsAt = session.getStageEndsAtEpochMillis();
+                if (stageEndsAt > now.toEpochMilli()) {
+                    retryBackoffs.remove(debateRoomId);
+                    stageDeadlineSynchronizer.synchronize(session);
+                    return;
+                }
+
+                RetryBackoff retryBackoff = retryBackoffs.get(debateRoomId);
+                if (retryBackoff != null && now.isBefore(retryBackoff.retryAt())) {
+                    stageDeadlineSynchronizer.scheduleAt(
+                        debateRoomId, retryBackoff.retryAt().toEpochMilli());
+                    return;
+                }
+                advance(session, now, false);
+            } catch (RuntimeException exception) {
+                scheduleRetry(debateRoomId, now);
+                log.error("자동 토론 단계 전환에 실패했습니다. roomId={}", debateRoomId, exception);
+            }
+        });
     }
 
     public WaitingRoomStateRes advanceByCurrentSpeaker(Long debateRoomId) {
@@ -99,6 +131,8 @@ public class DebateStageTransitionService {
         DebateRoomSession previous = copyOf(session);
         DebateStateMachine.Transition transition = stateMachine.advance(session, now);
         if (!transition.changed()) {
+            scheduleRetry(session.getDebateRoomId(), now);
+            log.warn("만료된 토론 단계가 변경되지 않았습니다. roomId={}", session.getDebateRoomId());
             return;
         }
         applyTransition(session, previous, transition, now, throwOnControlFailure);
@@ -131,6 +165,7 @@ public class DebateStageTransitionService {
                         persistRelationalTransition(session, previous, transition, now));
             session.advanceStateVersion();
             sessionRepository.save(session);
+            stageDeadlineSynchronizer.synchronize(session);
         } catch (RuntimeException exception) {
             compensateMedia(previous, session);
             if (!throwOnControlFailure) {
@@ -272,37 +307,23 @@ public class DebateStageTransitionService {
             .orElseThrow(() -> new BusinessException(ErrorCode.DEBATE_ROOM_SESSION_NOT_FOUND));
     }
 
-    private boolean isSchedulable(DebateRoomSession session, Instant now) {
-        if (session.isPaused()) {
-            return false;
-        }
-        if (!DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
-            && !DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
-            retryBackoffs.remove(session.getDebateRoomId());
-            return false;
-        }
-        RetryBackoff retryBackoff = retryBackoffs.get(session.getDebateRoomId());
-        if (retryBackoff != null && now.isBefore(retryBackoff.retryAt())) {
-            return false;
-        }
-        Long stageEndsAt = session.getStageEndsAtEpochMillis();
-        return stageEndsAt != null && stageEndsAt <= now.toEpochMilli();
-    }
-
-    private boolean hasActiveMediaPolicy(DebateRoomSession session) {
-        return DebateRoomSession.STATUS_WAITING.equals(session.getStatus())
-            || DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
-            || DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus());
+    private boolean hasActiveDeadline(DebateRoomSession session) {
+        return !session.isPaused()
+            && session.getStageEndsAtEpochMillis() != null
+            && (DebateRoomSession.STATUS_PREPARING.equals(session.getStatus())
+                || DebateRoomSession.STATUS_IN_PROGRESS.equals(session.getStatus()));
     }
 
     private void scheduleRetry(Long debateRoomId, Instant now) {
-        retryBackoffs.compute(
+        RetryBackoff retryBackoff = retryBackoffs.compute(
             debateRoomId,
             (ignored, previous) -> {
                 int failures = previous == null ? 1 : previous.failureCount() + 1;
                 long delayMillis = Math.min(5_000L, 500L << Math.min(failures - 1, 3));
                 return new RetryBackoff(failures, now.plusMillis(delayMillis));
             });
+        stageDeadlineSynchronizer.scheduleAt(
+            debateRoomId, retryBackoff.retryAt().toEpochMilli());
     }
 
     private DebateRoomSession copyOf(DebateRoomSession session) {

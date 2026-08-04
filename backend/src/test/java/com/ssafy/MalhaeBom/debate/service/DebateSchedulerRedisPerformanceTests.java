@@ -13,7 +13,9 @@ import com.ssafy.MalhaeBom.config.RedisRepositoryConfig;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
+import com.ssafy.MalhaeBom.debate.repository.DebateScheduleIndex;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import com.ssafy.MalhaeBom.debate.repository.RedisDebateScheduleIndex;
 import com.ssafy.MalhaeBom.recording.RecorderProperties;
 import com.ssafy.MalhaeBom.recording.RecorderTransitionDispatcher;
 import java.io.IOException;
@@ -43,7 +45,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 
-/** Measures the current scheduler path against an explicitly configured isolated Redis. */
+/** Measures the due-room scheduler path against an explicitly configured isolated Redis. */
 @Tag("redis-performance")
 @org.springframework.boot.test.context.SpringBootTest(
     classes = DebateSchedulerRedisPerformanceTests.RedisPerformanceApplication.class,
@@ -60,9 +62,12 @@ class DebateSchedulerRedisPerformanceTests {
       "run,baseline_commit,mode,scenario,room_count,participants_per_room,"
           + "scheduler_delay_ms,ticks,logical_window_seconds,warmup_ticks,"
           + "redis_total_calls,redis_total_usec,smembers_calls,hgetall_calls,pttl_calls,"
-          + "expire_calls,sadd_calls,tick_p50_ms,tick_p95_ms,tick_p99_ms,tick_max_ms";
+          + "expire_calls,sadd_calls,zrange_calls,zrangebyscore_calls,zadd_calls,zrem_calls,"
+          + "tick_p50_ms,tick_p95_ms,tick_p99_ms,tick_max_ms";
 
   @Autowired private DebateRoomSessionRepository sessionRepository;
+  @Autowired private DebateScheduleIndex scheduleIndex;
+  @Autowired private DebateStageDeadlineSynchronizer stageDeadlineSynchronizer;
   @Autowired private RedisConnectionFactory connectionFactory;
 
   @DynamicPropertySource
@@ -114,7 +119,7 @@ class DebateSchedulerRedisPerformanceTests {
       Files.createDirectories(output.toAbsolutePath().getParent());
     }
     Recording recording = new Recording(Configuration.getConfiguration("profile"));
-    recording.setName("debate-scheduler-before");
+    recording.setName("debate-scheduler-current");
     recording.start();
     return recording;
   }
@@ -147,9 +152,10 @@ class DebateSchedulerRedisPerformanceTests {
     }
 
     CommandStats commandStats = commandStats();
-    assertThat(commandStats.calls("smembers")).isEqualTo(config.ticks());
-    assertThat(commandStats.calls("hgetall")).isGreaterThanOrEqualTo(
-        (long) roomCount * config.ticks());
+    assertThat(commandStats.calls("smembers")).isZero();
+    assertThat(commandStats.calls("hgetall")).isZero();
+    assertThat(commandStats.calls("zrange") + commandStats.calls("zrangebyscore"))
+        .isEqualTo(config.ticks());
     return Result.of(run, scenario, roomCount, config, commandStats, tickDurations);
   }
 
@@ -159,6 +165,7 @@ class DebateSchedulerRedisPerformanceTests {
       sessions.add(session(roomId, scenario));
     }
     sessionRepository.saveAll(sessions);
+    sessions.forEach(stageDeadlineSynchronizer::synchronize);
     assertThat(sessionRepository.count()).isEqualTo(roomCount);
   }
 
@@ -186,6 +193,8 @@ class DebateSchedulerRedisPerformanceTests {
         currentUserIdProvider,
         roomRepository,
         sessionRepository,
+        scheduleIndex,
+        stageDeadlineSynchronizer,
         transcriptRepository,
         new DebateStateMachine(),
         statePublisher,
@@ -368,7 +377,7 @@ class DebateSchedulerRedisPerformanceTests {
           Path.of(
               System.getProperty(
                   "debate.scheduler.redis.output",
-                  "build/reports/performance/debate-scheduler/before-redis-harness.csv"));
+                  "build/reports/performance/debate-scheduler/current-redis-harness.csv"));
       String configuredJfrOutput = System.getProperty("debate.scheduler.redis.jfr-output");
       Path jfrOutput =
           configuredJfrOutput == null || configuredJfrOutput.isBlank()
@@ -504,6 +513,10 @@ class DebateSchedulerRedisPerformanceTests {
           Long.toString(stats.calls("pttl")),
           Long.toString(stats.calls("expire")),
           Long.toString(stats.calls("sadd")),
+          Long.toString(stats.calls("zrange")),
+          Long.toString(stats.calls("zrangebyscore")),
+          Long.toString(stats.calls("zadd")),
+          Long.toString(stats.calls("zrem")),
           format(tickP50Millis),
           format(tickP95Millis),
           format(tickP99Millis),
@@ -529,7 +542,11 @@ class DebateSchedulerRedisPerformanceTests {
   }
 
   @SpringBootConfiguration
-  @Import(RedisRepositoryConfig.class)
+  @Import({
+    RedisRepositoryConfig.class,
+    RedisDebateScheduleIndex.class,
+    DebateStageDeadlineSynchronizer.class
+  })
   @ImportAutoConfiguration(DataRedisAutoConfiguration.class)
   static class RedisPerformanceApplication {}
 }

@@ -30,6 +30,7 @@ public class DebateControlService {
   private final UserRepository userRepository;
   private final DebateRoomRepository roomRepository;
   private final DebateRoomSessionRepository sessionRepository;
+  private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer;
   private final LearningGroupRepository learningGroupRepository;
   private final DebateRoomLockRegistry roomLockRegistry;
   private final DebateRoomStatePublisher statePublisher;
@@ -117,6 +118,7 @@ public class DebateControlService {
 
           session.advanceStateVersion();
           sessionRepository.save(session);
+          stageDeadlineSynchronizer.synchronize(session);
           WaitingRoomStateRes state = WaitingRoomStateRes.of(session);
           statePublisher.publish(
               pause ? DebateRoomStateEventType.DEBATE_PAUSED : DebateRoomStateEventType.DEBATE_RESUMED,
