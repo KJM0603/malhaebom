@@ -452,7 +452,7 @@ function toCallLogEntry(log: HelpRequestLog): CallLogEntry {
   const elapsedDays = Math.max(0, Date.now() - new Date(log.createdAt).getTime()) / 86_400_000;
   return {
     id: String(log.requestId),
-    avatarId: AVATARS[Math.abs(log.requesterUserId) % AVATARS.length].id,
+    avatarId: findAvatarByProfileImageId(log.requesterProfileImageId).id,
     sender: log.requesterName,
     reason: log.etcText ? `${log.reason} · ${log.etcText}` : log.reason,
     room: log.roomName,

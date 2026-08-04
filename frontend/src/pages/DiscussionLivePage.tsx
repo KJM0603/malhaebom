@@ -11,7 +11,7 @@ import {
 } from '../api/waitingRoom';
 import { ApiError } from '../api/client';
 import { Button } from '../components/Button';
-import { AVATARS } from '../constants/avatars';
+import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useDebateRoomRuntime } from '../hooks/useDebateRoomRuntime';
 import type { AppTheme } from '../styles/theme';
@@ -753,14 +753,6 @@ function getStageSeconds(state: DebateRoomState, stepOrder: number) {
   );
 }
 
-function getAvatarId(userId: string | null) {
-  const avatarIds = ['fox', 'rabbit', 'cat', 'panda', 'tiger', 'dog', 'wolf', 'hamster'];
-  if (!userId) return avatarIds[0];
-  const idSuffix = Number(userId.slice(-6));
-  const remainder = (Number.isSafeInteger(idSuffix) ? idSuffix : 1) % avatarIds.length;
-  return avatarIds[(remainder - 1 + avatarIds.length) % avatarIds.length];
-}
-
 function getSpeakerOrderItems(state: DebateRoomState): SpeakerOrderItem[] {
   return [...state.slots]
     .sort((left, right) => left.stepOrder - right.stepOrder)
@@ -768,7 +760,7 @@ function getSpeakerOrderItems(state: DebateRoomState): SpeakerOrderItem[] {
       id: `slot-${slot.stepOrder}-${slot.side}`,
       userId: toUserKey(slot.occupantUserId) ?? `slot-${slot.stepOrder}-${slot.side}`,
       name: slot.occupantName ?? '미배정',
-      avatarId: getAvatarId(slot.occupantUserId),
+      avatarId: findAvatarByProfileImageId(slot.occupantProfileImageId).id,
       side: slot.side === 'con' ? 'con' : 'pro',
       order: slot.stepOrder,
       speechLabel: slot.roleLabel,
@@ -859,7 +851,7 @@ function getPausedParticipantTiles(
           id: `participant-${participant.userId}`,
           userId,
           name: participant.userName,
-          avatarId: getAvatarId(participant.userId),
+          avatarId: findAvatarByProfileImageId(participant.profileImageId).id,
           side: participant.team === 'con' ? 'con' : 'pro',
           order: participant.slotOrders[0] ?? index + 1,
           speechLabel: '',
@@ -1347,7 +1339,16 @@ export function DiscussionLivePage() {
                     {teacherVideoTrack ? (
                       <AttachedTrack track={teacherVideoTrack} />
                     ) : (
-                      <MainAvatar src={getAvatarSrc(getAvatarId(roomState.teacherUserId))} alt="" />
+                      <MainAvatar
+                        src={getAvatarSrc(
+                          findAvatarByProfileImageId(
+                            roomState.participants.find(
+                              (participant) => participant.userId === roomState.teacherUserId,
+                            )?.profileImageId ?? null,
+                          ).id,
+                        )}
+                        alt=""
+                      />
                     )}
                     <PausedStageLabel>토론 일시정지</PausedStageLabel>
                   </>

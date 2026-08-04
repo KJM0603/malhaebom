@@ -68,6 +68,7 @@ export interface TranscriptResponse {
   transcriptId: number;
   userId: number;
   name: string | null;
+  profileImageId: number | null;
   teamSide: string;
   roleName: string;
   content: string;

@@ -227,11 +227,6 @@ function toTeam(teamSide: string): TranscriptLine['team'] {
   return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
 }
 
-function toParticipantAvatarId(userId: number | undefined, fallbackAvatarId: string) {
-  if (!userId) return fallbackAvatarId;
-  return AVATARS[Math.abs(userId) % AVATARS.length]?.id ?? fallbackAvatarId;
-}
-
 function getEvaluationStatusMessage(status: StudentDebateDetailResponse['evaluationStatus']) {
   if (status === 'NOT_STARTED') return '토론이 종료되면 AI 평가가 시작돼요.';
   if (status === 'IN_PROGRESS')
@@ -286,7 +281,7 @@ function toDiscussionResult(
         userId: transcript.userId,
         speaker: transcript.name ?? (isViewedStudent ? studentName : '참가자'),
         team: toTeam(transcript.teamSide),
-        avatarId: isViewedStudent ? avatarId : toParticipantAvatarId(transcript.userId, avatarId),
+        avatarId: findAvatarByProfileImageId(transcript.profileImageId).id,
         phase: transcript.roleName,
         time: formatTime(transcript.spokenAt),
         text: transcript.content,

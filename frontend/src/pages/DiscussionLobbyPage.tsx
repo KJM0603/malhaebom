@@ -787,10 +787,6 @@ function roleSlotId(side: TeamSide, stepOrder: number) {
   return `${side}:${stepOrder}`;
 }
 
-function sideEmoji(side: TeamSide) {
-  return side === 'pro' ? '👍' : '👎';
-}
-
 export function DiscussionLobbyPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -837,34 +833,25 @@ export function DiscussionLobbyPage() {
   const [chatNoticeError, setChatNoticeError] = useState(false);
   const chatListRef = useRef<HTMLDivElement>(null);
   const abortedHandledRef = useRef(false);
-  const toAvatarId = useCallback(
-    (userId: string) => {
-      if (userId === currentUserId) return findAvatarByProfileImageId(user.profileImageId).id;
-      const idSuffix = Number(userId.slice(-6));
-      const index = (Number.isSafeInteger(idSuffix) ? idSuffix : 0) % AVATARS.length;
-      return AVATARS[index].id;
-    },
-    [currentUserId, user.profileImageId],
-  );
   const apiParticipants = useMemo<LobbyParticipant[]>(
     () =>
       (waitingState?.participants ?? []).map((participant) => ({
         id: participant.userId,
         name: participant.userName,
-        avatarId: toAvatarId(participant.userId),
+        avatarId: findAvatarByProfileImageId(participant.profileImageId).id,
         status: participant.ready ? 'ready' : 'waiting',
       })),
-    [toAvatarId, waitingState],
+    [waitingState],
   );
   const apiSpectators = useMemo<LobbyParticipant[]>(
     () =>
       (waitingState?.spectators ?? []).map((spectator) => ({
         id: spectator.userId,
         name: spectator.userName,
-        avatarId: toAvatarId(spectator.userId),
+        avatarId: findAvatarByProfileImageId(spectator.profileImageId).id,
         status: 'waiting',
       })),
-    [toAvatarId, waitingState],
+    [waitingState],
   );
   const roleSlots = useMemo<DebateRoleSlot[]>(
     () =>
@@ -1380,9 +1367,7 @@ export function DiscussionLobbyPage() {
                   $side={side}
                   $disabled={isSpectating || (!!selectedSide && selectedSide !== side)}
                 >
-                  <TeamTitle>
-                    {sideEmoji(side)} {sideLabel(side)}
-                  </TeamTitle>
+                  <TeamTitle>{sideLabel(side)}</TeamTitle>
                   <TeamHint>
                     {selectedSide === side
                       ? '이 팀 안에서 여러 발언 역할을 고를 수 있어요'

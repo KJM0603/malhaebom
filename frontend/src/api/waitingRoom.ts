@@ -3,6 +3,7 @@ import { apiFetch } from './client';
 export interface WaitingRoomParticipant {
   userId: string;
   userName: string;
+  profileImageId: number | null;
   team: string | null;
   ready: boolean;
   audioEnabled: boolean;
@@ -13,6 +14,7 @@ export interface WaitingRoomParticipant {
 export interface WaitingRoomSpectator {
   userId: string;
   userName: string;
+  profileImageId: number | null;
 }
 
 export interface WaitingRoomSlot {
@@ -22,6 +24,7 @@ export interface WaitingRoomSlot {
   speechSeconds: number;
   occupantUserId: string | null;
   occupantName: string | null;
+  occupantProfileImageId: number | null;
 }
 
 export type WaitingRoomStatus = 'WAITING' | 'PREPARING' | 'IN_PROGRESS' | 'FINISHED';

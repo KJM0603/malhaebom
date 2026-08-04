@@ -22,6 +22,7 @@ export interface HelpRequestLog {
   roomName: string;
   requesterUserId: number;
   requesterName: string;
+  requesterProfileImageId: number | null;
   reason: string;
   etcText: string | null;
   createdAt: string;
