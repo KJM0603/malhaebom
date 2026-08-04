@@ -15,6 +15,7 @@ public enum ErrorCode {
   INVALID_TEACHER_INVITE_CODE(HttpStatus.BAD_REQUEST, "유효하지 않은 교사 인증코드입니다."),
   RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다."),
   GROUP_NOT_FOUND(HttpStatus.NOT_FOUND, "그룹을 찾을 수 없습니다."),
+  DEBATE_ROOM_NAME_BANNED_WORD(HttpStatus.BAD_REQUEST, "욕설을 포함하면 생성이 안됩니다."),
   DEBATE_ROOM_NOT_FOUND(HttpStatus.NOT_FOUND, "토론방을 찾을 수 없습니다."),
   DEBATE_ROOM_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "토론방 세션을 찾을 수 없습니다."),
   DEBATE_ROOM_FULL(HttpStatus.CONFLICT, "토론 참여 인원이 모두 찼습니다."),

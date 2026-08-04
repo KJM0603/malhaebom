@@ -30,6 +30,7 @@ import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
+import com.ssafy.MalhaeBom.moderation.service.BannedWordFilter;
 import com.ssafy.MalhaeBom.recording.RecorderSessionService;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
@@ -56,6 +57,7 @@ class DebateRoomServiceTests {
   private final DebateRoomStatePublisher statePublisher = mock(DebateRoomStatePublisher.class);
   private final DebateRoomLockRegistry roomLockRegistry = spy(new DebateRoomLockRegistry());
   private final RecorderSessionService recorderSessionService = mock(RecorderSessionService.class);
+  private final BannedWordFilter bannedWordFilter = mock(BannedWordFilter.class);
   private DebateRoomService service;
 
   @BeforeEach
@@ -70,7 +72,29 @@ class DebateRoomServiceTests {
             sessionRepository,
             statePublisher,
             roomLockRegistry,
-            recorderSessionService);
+            recorderSessionService,
+            bannedWordFilter);
+  }
+
+  @Test
+  void rejectsRoomCreationWhenRoomNameContainsBannedWord() {
+    User teacher = new User(1L, 1_001L, "teacher@example.com");
+    teacher.completeOnboarding("교사", 1, UserRole.ROLE_TEACHER);
+    DebateRoomCreateReq request = mock(DebateRoomCreateReq.class);
+    when(request.getRoomName()).thenReturn("욕설 포함 방제목");
+    when(currentUserIdProvider.currentUserId()).thenReturn(1L);
+    when(userRepository.findById(1L)).thenReturn(Optional.of(teacher));
+    when(bannedWordFilter.containsBannedWord("욕설 포함 방제목")).thenReturn(true);
+
+    assertThatThrownBy(() -> service.createDebateRoom(request))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.errorCode())
+                    .isEqualTo(ErrorCode.DEBATE_ROOM_NAME_BANNED_WORD));
+
+    verify(roomRepository, never()).save(any());
+    verify(sessionRepository, never()).save(any());
   }
 
   @Test

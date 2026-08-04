@@ -16,6 +16,7 @@ import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
+import com.ssafy.MalhaeBom.moderation.service.BannedWordFilter;
 import com.ssafy.MalhaeBom.recording.RecorderSessionService;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
@@ -50,11 +51,16 @@ public class DebateRoomService {
     private final DebateRoomStatePublisher debateRoomStatePublisher;
     private final DebateRoomLockRegistry roomLockRegistry;
     private final RecorderSessionService recorderSessionService;
+    private final BannedWordFilter bannedWordFilter;
 
     @Transactional
     public DebateRoomCommonRes createDebateRoom(DebateRoomCreateReq request) {
 
         User user = getCurrentUser();
+
+        if (bannedWordFilter.containsBannedWord(request.getRoomName())) {
+            throw new BusinessException(ErrorCode.DEBATE_ROOM_NAME_BANNED_WORD);
+        }
 
         validateGroupExistence(request.getGroupId());
         requireGroupOwnerOrMember(user.getId(), request.getGroupId());
