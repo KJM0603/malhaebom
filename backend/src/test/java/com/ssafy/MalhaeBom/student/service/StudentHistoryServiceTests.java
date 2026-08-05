@@ -91,7 +91,7 @@ class StudentHistoryServiceTests {
     UserAiReport overall = mock(UserAiReport.class);
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
-    when(debateRoomRoleRepository.findAllByUserIdOrderByDebateRoomCreatedAtDesc(20L))
+    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomDeletedAtIsNullOrderByDebateRoomCreatedAtDesc(20L))
         .thenReturn(List.of(role, secondRoleInSameRoom));
     when(userAiReportRepository.findFirstByUserIdOrderByCreatedAtDesc(20L))
         .thenReturn(Optional.of(overall));
@@ -134,7 +134,7 @@ class StudentHistoryServiceTests {
     AiReportCriterion criterion = mock(AiReportCriterion.class);
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
-    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdOrderByIdAsc(20L, 40L))
+    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdAndDebateRoomDeletedAtIsNullOrderByIdAsc(20L, 40L))
         .thenReturn(List.of(myRole));
     when(debateRoomRoleRepository.findAllByDebateRoomId(40L))
         .thenReturn(List.of(myRole, opponentRole));
@@ -181,7 +181,7 @@ class StudentHistoryServiceTests {
     AiReport aiReport = mock(AiReport.class);
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
-    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdOrderByIdAsc(20L, 40L))
+    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdAndDebateRoomDeletedAtIsNullOrderByIdAsc(20L, 40L))
         .thenReturn(List.of(myRole));
     when(debateRoomRoleRepository.findAllByDebateRoomId(40L)).thenReturn(List.of(myRole));
     when(debateTranscriptRepository.findAllByDebateRoomRoleIdIn(Set.of(30L))).thenReturn(List.of());
@@ -217,7 +217,7 @@ class StudentHistoryServiceTests {
     DebateRoomRole myRole = speaker(role(30L, 40L, 1L), 20L, "최유나", "AFF", "입론");
     when(currentUserIdProvider.currentUserId()).thenReturn(20L);
     when(userRepository.findById(20L)).thenReturn(Optional.of(student));
-    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdOrderByIdAsc(20L, 40L))
+    when(debateRoomRoleRepository.findAllByUserIdAndDebateRoomIdAndDebateRoomDeletedAtIsNullOrderByIdAsc(20L, 40L))
         .thenReturn(List.of(myRole));
     when(debateRoomRoleRepository.findAllByDebateRoomId(40L)).thenReturn(List.of(myRole));
     when(debateTranscriptRepository.findAllByDebateRoomRoleIdIn(Set.of(30L))).thenReturn(List.of());

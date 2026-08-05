@@ -76,7 +76,9 @@ public class StudentHistoryService {
   public StudentProfileResponse getMyProfile() {
     User student = requireCurrentUser(UserRole.ROLE_STUDENT);
     List<DebateRoomRole> roles =
-        debateRoomRoleRepository.findAllByUserIdOrderByDebateRoomCreatedAtDesc(student.getId());
+        debateRoomRoleRepository
+            .findAllByUserIdAndDebateRoomDeletedAtIsNullOrderByDebateRoomCreatedAtDesc(
+                student.getId());
     return toProfile(student, roles);
   }
 
@@ -86,7 +88,8 @@ public class StudentHistoryService {
     User student = requireVisibleStudent(studentId);
     List<DebateRoomRole> roles =
         debateRoomRoleRepository
-            .findAllByUserIdAndDebateRoomGroupIdOrderByDebateRoomCreatedAtDesc(studentId, groupId);
+            .findAllByUserIdAndDebateRoomGroupIdAndDebateRoomDeletedAtIsNullOrderByDebateRoomCreatedAtDesc(
+                studentId, groupId);
     return toProfile(student, roles);
   }
 
@@ -122,7 +125,8 @@ public class StudentHistoryService {
       Long studentId, Long debateRoomId, Long requiredGroupId) {
     List<DebateRoomRole> roles =
         debateRoomRoleRepository
-            .findAllByUserIdAndDebateRoomIdOrderByIdAsc(studentId, debateRoomId);
+            .findAllByUserIdAndDebateRoomIdAndDebateRoomDeletedAtIsNullOrderByIdAsc(
+                studentId, debateRoomId);
     if (roles.isEmpty()) {
       throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
     }
