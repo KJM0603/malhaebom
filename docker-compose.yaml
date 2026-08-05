@@ -35,6 +35,24 @@ services:
       timeout: 3s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: malhaebom-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-malhaebom}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-malhaebom-local}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
   livekit:
     image: livekit/livekit-server:v1.13.3
     container_name: malhaebom-livekit
@@ -79,6 +97,10 @@ services:
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-malhaebom}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-malhaebom-local}
       DUMMY_AUTH_ENABLED: ${DUMMY_AUTH_ENABLED:-true}
       DUMMY_AUTH_SEED_DATA: ${DUMMY_AUTH_SEED_DATA:-true}
       KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
@@ -111,6 +133,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     ports:
       # LAN의 다른 개발 PC에서도 개발 API를 호출할 수 있도록 호스트 전체 인터페이스에 바인딩한다.
@@ -167,10 +191,13 @@ services:
       MAX_AUDIO_BYTES: ${MAX_AUDIO_BYTES:-26214400}
       DATABASE_URL: postgresql://${POSTGRES_USER:-malhaebom}:${POSTGRES_PASSWORD:-malhaebom-local}@postgres:5432/${POSTGRES_DB:-malhaebom}
       REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-malhaebom}:${RABBITMQ_PASSWORD:-malhaebom-local}@rabbitmq:5672/
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     ports:
       - "127.0.0.1:${AI_PORT:-8000}:8000"
@@ -230,5 +257,6 @@ volumes:
   backend_gradle_cache:
   frontend_node_modules:
   redis_data:
+  rabbitmq_data:
   prometheus_data:
   grafana_data:

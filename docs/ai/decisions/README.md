@@ -58,3 +58,7 @@ S15P11A605-207의 LiveKit 자동 room 생성과 Backend 토큰 경계는 [제안
 ## S15P11A605-212 recorder STT
 
 [LiveKit Python recorder STT 제안](./S15P11A605-212-livekit-python-recorder-stt.md)이 Backend 발언 순서, FastAPI 직접 수신, transcript별 WAV, GMS multipart 경계를 정의한다. 기존 [MinIO 오디오 저장 제안](./S15P11A605-214-minio-audio-storage.md)은 이 결정으로 대체되었다.
+
+## S15P11A605-294 RabbitMQ 평가 파이프라인
+
+[RabbitMQ 평가·성장 파이프라인 제안](./S15P11A605-294-rabbitmq-evaluation-pipeline.md)이 평가·성장 리포트 경로의 durable queue 전환, HTTP 유지 경계(recorder lifecycle·STT callback), 멱등 소비와 DLQ 정책, 개인 평가 병렬화를 정의한다.

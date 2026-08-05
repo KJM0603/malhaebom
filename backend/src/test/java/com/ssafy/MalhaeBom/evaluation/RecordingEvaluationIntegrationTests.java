@@ -1,11 +1,16 @@
 package com.ssafy.MalhaeBom.evaluation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.MalhaeBom.config.TestRedisRepositoryConfig;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoleDefinition;
 import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
@@ -15,6 +20,8 @@ import com.ssafy.MalhaeBom.debate.repository.DebateRoleDefinitionRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRoleRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import com.ssafy.MalhaeBom.evaluation.EvaluationMessages.EvaluationRequestMessage;
+import com.ssafy.MalhaeBom.evaluation.EvaluationMessages.EvaluationResultMessage;
 import com.ssafy.MalhaeBom.group.domain.LearningGroup;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
 import com.ssafy.MalhaeBom.report.repository.FinalReportRepository;
@@ -23,17 +30,13 @@ import com.ssafy.MalhaeBom.report.repository.TeamReportRepository;
 import com.ssafy.MalhaeBom.report.repository.TranscriptAiReportRepository;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.repository.UserRepository;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -41,6 +44,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
@@ -49,10 +53,6 @@ import org.springframework.test.web.servlet.MockMvc;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class RecordingEvaluationIntegrationTests {
   private static final String CALLBACK_TOKEN = "recording-evaluation-token";
-  private static final HttpServer AI_SERVER = startAiServer();
-  private static final AtomicInteger EVALUATION_REQUEST_COUNT = new AtomicInteger();
-  private static volatile String evaluationRequest;
-  private static volatile String jobResponse;
 
   @Autowired MockMvc mockMvc;
   @Autowired UserRepository userRepository;
@@ -65,6 +65,9 @@ class RecordingEvaluationIntegrationTests {
   @Autowired IndividualReportRepository individualReportRepository;
   @Autowired TranscriptAiReportRepository transcriptReportRepository;
   @Autowired FinalReportRepository finalReportRepository;
+  @Autowired EvaluationResultListener resultListener;
+  @Autowired @Qualifier("evaluationObjectMapper") ObjectMapper evaluationObjectMapper;
+  @MockitoBean RabbitTemplate rabbitTemplate;
 
   @DynamicPropertySource
   static void evaluationProperties(DynamicPropertyRegistry registry) {
@@ -74,27 +77,11 @@ class RecordingEvaluationIntegrationTests {
     registry.add("spring.datasource.password", () -> "");
     registry.add("spring.datasource.driver-class-name", () -> "org.h2.Driver");
     registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
-    registry.add("recorder.ai-base-url",
-        () -> "http://127.0.0.1:" + AI_SERVER.getAddress().getPort());
-    registry.add("recorder.backend-callback-token", () -> CALLBACK_TOKEN);
     registry.add("recorder.ai-to-backend-token", () -> CALLBACK_TOKEN);
-    registry.add("recorder.result-timeout-seconds", () -> "10");
-  }
-
-  @BeforeEach
-  void resetAiServerState() {
-    EVALUATION_REQUEST_COUNT.set(0);
-    evaluationRequest = null;
-    jobResponse = null;
-  }
-
-  @AfterAll
-  static void stopServer() {
-    AI_SERVER.stop(0);
   }
 
   @Test
-  void completedCallbacksTriggerOneEvaluationOnlyAfterTheLastTranscript() throws Exception {
+  void completedCallbacksPublishOneEvaluationOnlyAfterTheLastTranscript() throws Exception {
     User affUser = userRepository.save(new User(301L, 9301L, "auto-aff@example.test"));
     User negUser = userRepository.save(new User(302L, 9302L, "auto-neg@example.test"));
     LearningGroup group = groupRepository.save(
@@ -106,37 +93,67 @@ class RecordingEvaluationIntegrationTests {
         room, affUser, "AFF", "찬성 입론", 1, "recording-aff");
     DebateTranscript negTranscript = savePendingTranscript(
         room, negUser, "NEG", "반대 입론", 2, "recording-neg");
-    jobResponse = completedJob(room.getId(), affUser.getId(), negUser.getId(),
-        affTranscript.getId(), negTranscript.getId());
 
     sendCompletedCallback(
         affTranscript.getId(), "recording-aff", "job-aff",
         "긴급 연락을 위해 스마트폰이 필요합니다.");
 
     Thread.sleep(300);
-    assertThat(EVALUATION_REQUEST_COUNT).hasValue(0);
+    verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(Object.class));
     assertThat(finalReportRepository.existsById(room.getId())).isFalse();
 
     sendCompletedCallback(
         negTranscript.getId(), "recording-neg", "job-neg",
         "수업 집중을 위해 사용을 제한해야 합니다.");
 
-    await(Duration.ofSeconds(10), () -> finalReportRepository.existsById(room.getId()));
+    // 마지막 전사가 종결된 뒤에만 평가 요청 한 건이 큐로 발행된다.
+    ArgumentCaptor<Object> messageCaptor = ArgumentCaptor.forClass(Object.class);
+    verify(rabbitTemplate, timeout(10_000)).convertAndSend(
+        eq(EvaluationMessages.EXCHANGE),
+        eq(EvaluationMessages.EVALUATION_REQUEST_ROUTING_KEY),
+        messageCaptor.capture());
+    EvaluationRequestMessage published =
+        (EvaluationRequestMessage) messageCaptor.getValue();
+    String publishedJson = evaluationObjectMapper.writeValueAsString(published);
+    assertThat(publishedJson).contains("\"debate_room_id\":" + room.getId());
+    assertThat(publishedJson).contains("긴급 연락을 위해 스마트폰이 필요합니다.");
+    assertThat(publishedJson).contains("수업 집중을 위해 사용을 제한해야 합니다.");
 
-    assertThat(EVALUATION_REQUEST_COUNT).hasValue(1);
-    assertThat(evaluationRequest).contains("\"debate_room_id\":" + room.getId());
-    assertThat(evaluationRequest).contains("긴급 연락을 위해 스마트폰이 필요합니다.");
-    assertThat(evaluationRequest).contains("수업 집중을 위해 사용을 제한해야 합니다.");
+    // AI 결과가 도착하면 리포트가 저장된다.
+    resultListener.onEvaluationResult(new EvaluationResultMessage(
+        room.getId(),
+        Instant.now(),
+        "COMPLETED",
+        null,
+        evaluationObjectMapper.readTree(completedResult(
+            room.getId(), affUser.getId(), negUser.getId(),
+            affTranscript.getId(), negTranscript.getId()))));
+
     assertThat(teamReportRepository.count()).isEqualTo(2);
     assertThat(individualReportRepository.count()).isEqualTo(2);
     assertThat(transcriptReportRepository.count()).isEqualTo(2);
+    assertThat(finalReportRepository.existsById(room.getId())).isTrue();
 
+    // 결과 메시지가 재전달되어도 이미 저장된 방은 멱등하게 무시한다.
+    resultListener.onEvaluationResult(new EvaluationResultMessage(
+        room.getId(),
+        Instant.now(),
+        "COMPLETED",
+        null,
+        evaluationObjectMapper.readTree(completedResult(
+            room.getId(), affUser.getId(), negUser.getId(),
+            affTranscript.getId(), negTranscript.getId()))));
+    assertThat(teamReportRepository.count()).isEqualTo(2);
+
+    // 같은 전사의 중복 callback도 추가 발행을 만들지 않는다.
     sendCompletedCallback(
         negTranscript.getId(), "recording-neg", "job-neg",
         "수업 집중을 위해 사용을 제한해야 합니다.");
     Thread.sleep(300);
-
-    assertThat(EVALUATION_REQUEST_COUNT).hasValue(1);
+    verify(rabbitTemplate).convertAndSend(
+        eq(EvaluationMessages.EXCHANGE),
+        eq(EvaluationMessages.EVALUATION_REQUEST_ROUTING_KEY),
+        any(Object.class));
   }
 
   private DebateTranscript savePendingTranscript(
@@ -180,50 +197,10 @@ class RecordingEvaluationIntegrationTests {
         .andExpect(status().isOk());
   }
 
-  private static void await(Duration timeout, BooleanSupplier condition)
-      throws InterruptedException {
-    long deadline = System.nanoTime() + timeout.toNanos();
-    while (!condition.getAsBoolean() && System.nanoTime() < deadline) {
-      Thread.sleep(50);
-    }
-    assertThat(condition.getAsBoolean()).isTrue();
-  }
-
-  private static HttpServer startAiServer() {
-    try {
-      HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      server.createContext("/internal/ai/v1/evaluations", exchange -> {
-        evaluationRequest = new String(
-            exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        EVALUATION_REQUEST_COUNT.incrementAndGet();
-        respond(exchange, 202, "{\"success\":true,\"data\":{\"jobId\":\"job-auto\"}}");
-      });
-      server.createContext("/internal/ai/v1/jobs/job-auto", exchange ->
-          respond(exchange, 200, jobResponse));
-      server.start();
-      return server;
-    } catch (IOException exception) {
-      throw new IllegalStateException(exception);
-    }
-  }
-
-  private static void respond(HttpExchange exchange, int status, String body) throws IOException {
-    if (!CALLBACK_TOKEN.equals(exchange.getRequestHeaders().getFirst("X-Recorder-Token"))) {
-      exchange.sendResponseHeaders(401, -1);
-      exchange.close();
-      return;
-    }
-    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-    exchange.getResponseHeaders().add("Content-Type", "application/json; charset=UTF-8");
-    exchange.sendResponseHeaders(status, bytes.length);
-    exchange.getResponseBody().write(bytes);
-    exchange.close();
-  }
-
-  private static String completedJob(
+  private static String completedResult(
       Long roomId, Long affUserId, Long negUserId, Long affTranscriptId, Long negTranscriptId) {
     return """
-        {"success":true,"data":{"status":"COMPLETED","result":{
+        {
           "debate_room_id":%d,
           "team_reports":[
             {"team_name":"찬성팀","side":"AFF","strategy_summary":"긴급 연락 필요성을 중심으로 논지를 전개했다.","priority_improvement":"근거를 구체화한다.","criteria":[{"criterion_code":"T1","rating":"strong","observation":"입장이 분명하다.","improvement":"수치를 추가한다."}]},
@@ -234,7 +211,7 @@ class RecordingEvaluationIntegrationTests {
             {"user_id":%d,"priority_improvement":"대안을 구체화한다.","growth_observation":{"metrics":[]},"criteria":[{"criterion_code":"P1","rating":"partial","observation":"입장이 드러난다.","improvement":"대안을 추가한다."}],"utterance_feedbacks":[{"transcript_id":%d,"feedbacks":[{"criterion_code":"P1","quoted_text":"사용을 제한해야","observation":"반대 입장을 제시했다.","improvement":"허용 범위를 제안한다.","suggested_phrase":"수업 외 시간에는 허용할 수 있습니다."}]}]}
           ],
           "transcript_feedbacks":[]
-        }}}
+        }
         """.formatted(roomId, affUserId, affTranscriptId, negUserId, negTranscriptId);
   }
 }

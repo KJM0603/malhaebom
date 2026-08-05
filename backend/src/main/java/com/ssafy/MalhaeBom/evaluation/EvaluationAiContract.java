@@ -31,9 +31,5 @@ public final class EvaluationAiContract {
       @JsonProperty("spoken_at") LocalDateTime spokenAt,
       @JsonProperty("ended_at") LocalDateTime endedAt) {}
 
-  public record ExecutionResponse(
-      Long debateRoomId,
-      int teamReportCount,
-      int individualReportCount,
-      List<Long> growthGeneratedUserIds) {}
+  public record QueuedEvaluationResponse(Long debateRoomId, String status) {}
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 
 from app.clients.evaluation_llm import EvaluationLlmClient
@@ -457,14 +458,21 @@ class IndividualEvaluationService:
         self,
         request: EvaluationRequest,
     ) -> IndividualEvaluationBatchResult:
-        """입력 순서대로 모든 참여자의 개인 평가를 생성한다."""
+        """모든 참여자의 개인 평가를 동시에 생성하고 입력 순서로 반환한다."""
 
         user_ids = [
             user.user_id for team in request.teams for user in team.users
         ]
-        reports = [
-            await self.evaluate_user(request, user_id) for user_id in user_ids
-        ]
+        # 사용자별 평가는 서로 독립이므로 GMS 호출을 병렬로 보낸다.
+        # gather는 입력 순서를 보존하므로 기존 순차 결과와 순서가 같다.
+        reports = list(
+            await asyncio.gather(
+                *(
+                    self.evaluate_user(request, user_id)
+                    for user_id in user_ids
+                )
+            )
+        )
         return IndividualEvaluationBatchResult(
             debate_room_id=request.debate_room_id,
             individual_reports=reports,
