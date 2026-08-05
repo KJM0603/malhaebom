@@ -10,15 +10,20 @@ public interface DebateRoomRoleRepository extends JpaRepository<DebateRoomRole, 
 
   @Query(
       "select count(distinct role.debateRoomId) from DebateRoomRole role "
-          + "where role.userId = :userId and role.debateRoom.groupId = :groupId")
+          + "where role.userId = :userId and role.debateRoom.groupId = :groupId "
+          + "and role.debateRoom.deletedAt is null")
   long countParticipatedDebates(@Param("userId") Long userId, @Param("groupId") Long groupId);
 
-  List<DebateRoomRole> findAllByUserIdOrderByDebateRoomCreatedAtDesc(Long userId);
+  // 교사가 토론 중/후 방을 삭제하면 그 방의 토론 이력은 더 이상 노출되지 않아야 하므로
+  // debateRoom.deletedAt 이 null 인 것만 조회한다.
+  List<DebateRoomRole> findAllByUserIdAndDebateRoomDeletedAtIsNullOrderByDebateRoomCreatedAtDesc(
+      Long userId);
 
-  List<DebateRoomRole> findAllByUserIdAndDebateRoomGroupIdOrderByDebateRoomCreatedAtDesc(
-      Long userId, Long groupId);
+  List<DebateRoomRole>
+      findAllByUserIdAndDebateRoomGroupIdAndDebateRoomDeletedAtIsNullOrderByDebateRoomCreatedAtDesc(
+          Long userId, Long groupId);
 
-  List<DebateRoomRole> findAllByUserIdAndDebateRoomIdOrderByIdAsc(
+  List<DebateRoomRole> findAllByUserIdAndDebateRoomIdAndDebateRoomDeletedAtIsNullOrderByIdAsc(
       Long userId, Long debateRoomId);
 
   boolean existsByUserIdAndDebateRoomId(Long userId, Long debateRoomId);
