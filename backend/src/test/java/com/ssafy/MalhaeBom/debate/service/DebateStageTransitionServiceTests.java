@@ -21,10 +21,10 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateRoomStateEventType;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
+import com.ssafy.MalhaeBom.debate.repository.DebateScheduleIndex;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +39,11 @@ class DebateStageTransitionServiceTests {
     private final DebateRoomRepository roomRepository = Mockito.mock(DebateRoomRepository.class);
     private final DebateRoomSessionRepository sessionRepository =
         Mockito.mock(DebateRoomSessionRepository.class);
+    private final DebateScheduleIndex scheduleIndex = Mockito.mock(DebateScheduleIndex.class);
+    private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer =
+        Mockito.mock(DebateStageDeadlineSynchronizer.class);
+    private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer =
+        Mockito.mock(DebateMediaReconcileSynchronizer.class);
     private final DebateTranscriptRepository transcriptRepository =
         Mockito.mock(DebateTranscriptRepository.class);
     private final DebateRoomStatePublisher statePublisher = Mockito.mock(DebateRoomStatePublisher.class);
@@ -54,6 +59,9 @@ class DebateStageTransitionServiceTests {
         currentUserIdProvider,
         roomRepository,
         sessionRepository,
+        scheduleIndex,
+        stageDeadlineSynchronizer,
+        mediaReconcileSynchronizer,
         transcriptRepository,
         new DebateStateMachine(),
         statePublisher,
@@ -74,6 +82,7 @@ class DebateStageTransitionServiceTests {
         when(roomAccessService.canAccess(any(), any())).thenReturn(true);
         when(recorderDispatcher.dispatch(any(), any(), anyLong(), any(), any(), anyBoolean()))
             .thenReturn(true);
+        when(scheduleIndex.findDueStages(anyLong(), anyInt())).thenReturn(List.of());
     }
 
     @Test
@@ -105,6 +114,8 @@ class DebateStageTransitionServiceTests {
         verify(statePublisher).publish(
             eq(DebateRoomStateEventType.TURN_STARTED), any());
         verify(sessionRepository).save(session);
+        verify(stageDeadlineSynchronizer).synchronize(session);
+        verify(mediaReconcileSynchronizer, never()).remove(10L);
         assertThat(currentTranscript.getEndedAt()).isEqualTo(nextTranscript.getSpokenAt());
         assertThat(nextTranscript.getEndedAt())
             .isEqualTo(nextTranscript.getSpokenAt().plusSeconds(60));
@@ -150,15 +161,17 @@ class DebateStageTransitionServiceTests {
         assertThat(state.getStatus()).isEqualTo(DebateRoomSession.STATUS_FINISHED);
         assertThat(room.getEndedAt()).isNotNull();
         verify(roomRepository).save(room);
+        verify(stageDeadlineSynchronizer).synchronize(session);
+        verify(mediaReconcileSynchronizer).remove(10L);
         verify(statePublisher).publish(
             eq(DebateRoomStateEventType.DEBATE_FINISHED), any());
     }
 
     @Test
-    void skipsExpiredRedisIndexEntriesAndAdvancesActiveSessions() {
+    void advancesOnlyTheRoomsReturnedByTheDeadlineIndex() {
         DebateRoomSession session = session();
         session.beginPreparing(1, List.of(1L), 0, 0L);
-        when(sessionRepository.findAll()).thenReturn(Arrays.asList(null, session));
+        when(scheduleIndex.findDueStages(anyLong(), eq(100))).thenReturn(List.of(10L));
         when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
 
         service.advanceExpiredStages();
@@ -167,31 +180,57 @@ class DebateStageTransitionServiceTests {
         assertThat(session.getCurrentStageOrder()).isEqualTo(1);
         verify(statePublisher).publish(eq(DebateRoomStateEventType.TURN_STARTED), any());
         verify(sessionRepository).save(session);
+        verify(stageDeadlineSynchronizer).synchronize(session);
+        verify(sessionRepository, never()).findAll();
     }
 
     @Test
-    void periodicallyReappliesMediaPolicyBeforeTheStageExpires() {
-        DebateRoomSession session = session();
-        when(sessionRepository.findAll()).thenReturn(List.of(session));
-        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+    void doesNotLoadSessionsOrReapplyMediaWhenNoDeadlineIsDue() {
+        when(scheduleIndex.findDueStages(anyLong(), eq(100))).thenReturn(List.of());
 
         service.advanceExpiredStages();
 
-        verify(controlExecutor).enforceCurrentPolicy(session);
+        verify(sessionRepository, never()).findAll();
+        verify(sessionRepository, never()).findById(anyLong());
+        verify(controlExecutor, never()).enforceCurrentPolicy(any());
         verify(controlExecutor, never()).apply(any(), any());
     }
 
     @Test
-    void reappliesMediaPolicyWhileTheDebateIsPausedWithoutAdvancingTheStage() {
+    void removesAPausedSessionReturnedByAStaleDueEntry() {
         DebateRoomSession session = session();
         session.beginSpeech(60, 0L);
         session.pause(1_000L);
-        when(sessionRepository.findAll()).thenReturn(List.of(session));
+        when(scheduleIndex.findDueStages(anyLong(), eq(100))).thenReturn(List.of(10L));
         when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
 
         service.advanceExpiredStages();
 
-        verify(controlExecutor).enforceCurrentPolicy(session);
+        verify(stageDeadlineSynchronizer).synchronize(session);
+        verify(controlExecutor, never()).enforceCurrentPolicy(any());
+        verify(controlExecutor, never()).apply(any(), any());
+    }
+
+    @Test
+    void removesADeadlineEntryWhenItsSessionNoLongerExists() {
+        when(scheduleIndex.findDueStages(anyLong(), eq(100))).thenReturn(List.of(99L));
+        when(sessionRepository.findById(99L)).thenReturn(Optional.empty());
+
+        service.advanceExpiredStages();
+
+        verify(stageDeadlineSynchronizer).remove(99L);
+        verify(controlExecutor, never()).apply(any(), any());
+    }
+
+    @Test
+    void overwritesAStaleDueScoreWithTheCurrentFutureDeadline() {
+        DebateRoomSession session = session();
+        when(scheduleIndex.findDueStages(anyLong(), eq(100))).thenReturn(List.of(10L));
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        service.advanceExpiredStages();
+
+        verify(stageDeadlineSynchronizer).synchronize(session);
         verify(controlExecutor, never()).apply(any(), any());
     }
 
@@ -210,10 +249,9 @@ class DebateStageTransitionServiceTests {
 
     @Test
     void backsOffAutomaticTransitionAfterMediaControlFailure() {
-        DebateRoomSession listedSession = expiredPreparingSession();
         DebateRoomSession firstAttempt = expiredPreparingSession();
         DebateRoomSession secondAttempt = expiredPreparingSession();
-        when(sessionRepository.findAll()).thenReturn(List.of(listedSession));
+        when(scheduleIndex.findDueStages(anyLong(), eq(100))).thenReturn(List.of(10L));
         when(sessionRepository.findById(10L))
             .thenReturn(Optional.of(firstAttempt), Optional.of(secondAttempt));
         when(controlExecutor.apply(any(), any())).thenReturn(false);
@@ -223,6 +261,22 @@ class DebateStageTransitionServiceTests {
 
         verify(controlExecutor, times(1)).apply(any(), any());
         verify(controlExecutor, times(1)).compensate(any(), any());
+        verify(stageDeadlineSynchronizer, never()).synchronize(any());
+        verify(stageDeadlineSynchronizer, times(2)).scheduleAt(eq(10L), anyLong());
+    }
+
+    @Test
+    void continuesWithTheNextDueRoomWhenOneRoomFails() {
+        DebateRoomSession nextRoom = expiredPreparingSession(20L);
+        when(scheduleIndex.findDueStages(anyLong(), eq(100))).thenReturn(List.of(10L, 20L));
+        when(sessionRepository.findById(10L)).thenThrow(new IllegalStateException("redis read failed"));
+        when(sessionRepository.findById(20L)).thenReturn(Optional.of(nextRoom));
+
+        service.advanceExpiredStages();
+
+        verify(stageDeadlineSynchronizer).scheduleAt(eq(10L), anyLong());
+        verify(sessionRepository).save(nextRoom);
+        verify(statePublisher).publish(eq(DebateRoomStateEventType.TURN_STARTED), any());
     }
 
     @Test
@@ -238,6 +292,9 @@ class DebateStageTransitionServiceTests {
                 currentUserIdProvider,
                 roomRepository,
                 sessionRepository,
+                scheduleIndex,
+                stageDeadlineSynchronizer,
+                mediaReconcileSynchronizer,
                 transcriptRepository,
                 new DebateStateMachine(),
                 statePublisher,
@@ -257,12 +314,17 @@ class DebateStageTransitionServiceTests {
 
         verify(controlExecutor).compensate(any(), any());
         verify(sessionRepository, never()).save(session);
+        verify(stageDeadlineSynchronizer, never()).synchronize(any());
         verify(statePublisher, never()).publish(any(), any());
     }
 
     private DebateRoomSession session() {
+        return session(10L);
+    }
+
+    private DebateRoomSession session(long debateRoomId) {
         return DebateRoomSession.builder()
-            .debateRoomId(10L)
+            .debateRoomId(debateRoomId)
             .status(DebateRoomSession.STATUS_IN_PROGRESS)
             .prepBetweenEnabled(false)
             .currentStageOrder(1)
@@ -343,7 +405,11 @@ class DebateStageTransitionServiceTests {
     }
 
     private DebateRoomSession expiredPreparingSession() {
-        DebateRoomSession session = session();
+        return expiredPreparingSession(10L);
+    }
+
+    private DebateRoomSession expiredPreparingSession(long debateRoomId) {
+        DebateRoomSession session = session(debateRoomId);
         session.beginPreparing(1, List.of(1L), 0, 0L);
         return session;
     }

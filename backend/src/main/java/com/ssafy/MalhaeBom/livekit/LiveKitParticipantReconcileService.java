@@ -8,6 +8,7 @@ import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.service.DebateControlExecutor;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomLockRegistry;
+import com.ssafy.MalhaeBom.debate.service.DebateMediaReconcileSynchronizer;
 import com.ssafy.MalhaeBom.livekit.exception.LiveKitControlException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class LiveKitParticipantReconcileService {
   private final DebateControlExecutor controlExecutor;
   private final DebateRoomLockRegistry roomLockRegistry;
   private final LiveKitParticipantRoleService participantRoleService;
+  private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer;
 
   public void reconcile(Long debateRoomId) {
     Long userId = currentUserIdProvider.currentUserId();
@@ -48,6 +50,7 @@ public class LiveKitParticipantReconcileService {
           }
           try {
             controlExecutor.reconcileParticipantOrThrow(session, userId);
+            mediaReconcileSynchronizer.register(debateRoomId);
           } catch (LiveKitControlException exception) {
             try {
               participantRoleService.revokeParticipantConnection(debateRoomId, userId);

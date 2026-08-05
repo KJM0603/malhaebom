@@ -1,0 +1,377 @@
+<meta charset="utf-8">
+<title>토론 스케줄러 Before/After 홈서버 실측 보고서</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --page: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --baseline: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; /* Before */
+    --series-2: #eb6834; /* After */
+    --good: #006300;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --page: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --muted: #898781;
+      --grid: #2c2c2a;
+      --baseline: #383835;
+      --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5;
+      --series-2: #d95926;
+      --good: #0ca30c;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --page: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --baseline: #383835;
+    --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --good: #0ca30c;
+  }
+  .viz-root {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+    margin: 0;
+    padding: 24px 16px 48px;
+    line-height: 1.55;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: 1.45rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 36px 0 10px; }
+  .sub { color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 20px; }
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin: 12px 0;
+  }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .k { font-size: 0.78rem; color: var(--text-secondary); }
+  .tile .v { font-size: 1.5rem; font-weight: 650; margin-top: 2px; }
+  .tile .d { font-size: 0.78rem; color: var(--good); margin-top: 2px; }
+  .legend { display: flex; gap: 18px; font-size: 0.8rem; color: var(--text-secondary); margin: 4px 2px 6px; }
+  .legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+  .sw1 { background: var(--series-1); } .sw2 { background: var(--series-2); }
+  .card svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .ax { fill: var(--muted); font-size: 11px; }
+  .axt { fill: var(--text-secondary); font-size: 11px; }
+  .gl { stroke: var(--grid); stroke-width: 1; }
+  .bl { stroke: var(--baseline); stroke-width: 1; }
+  .l1 { stroke: var(--series-1); stroke-width: 2; fill: none; }
+  .l2 { stroke: var(--series-2); stroke-width: 2; fill: none; }
+  .m1 { fill: var(--series-1); }
+  .m2 { fill: var(--series-2); }
+  .ring { stroke: var(--surface-1); stroke-width: 2; }
+  .dl { fill: var(--text-secondary); font-size: 11px; }
+  .band { fill: var(--grid); opacity: 0.35; }
+  .bandlab { fill: var(--muted); font-size: 10px; }
+  .chart-note { font-size: 0.76rem; color: var(--muted); margin-top: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.82rem; margin: 8px 0; }
+  th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  th { color: var(--text-secondary); font-weight: 600; }
+  th:first-child, td:first-child { text-align: left; }
+  .small { font-size: 0.8rem; color: var(--text-secondary); }
+  ul { padding-left: 20px; } li { margin: 4px 0; }
+  code { background: var(--grid); border-radius: 4px; padding: 1px 5px; font-size: 0.85em; }
+  .tooltip {
+    position: fixed; pointer-events: none; display: none;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 9px; font-size: 0.75rem; color: var(--text-primary);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.18); z-index: 10; white-space: nowrap;
+  }
+</style>
+<div class="viz-root"><div class="wrap">
+  <h1>토론 상태 스케줄러 Before/After — 홈서버 실측 보고서</h1>
+  <div class="sub">
+    S15P11A605-284 스케줄러 개선(dev 미병합 perf 브랜치)을 실제 Spring 스케줄러 스레드 + 실제 Redis +
+    실제 LiveKit 서버로 구동해 REST API로 생성한 WAITING 토론방 부하에서 비교했다.
+    측정일 2026-08-05 (KST) · 반복 1회 · 단계당 240초 측정 창
+  </div>
+
+  <h2>1. 핵심 결과 (방 200개 기준)</h2>
+  <div class="tiles">
+    <div class="tile"><div class="k">스케줄러 tick p50</div><div class="v">3,087 → 1.2 ms</div><div class="d">약 1/2,570</div></div>
+    <div class="tile"><div class="k">240초당 tick 처리 횟수</div><div class="v">66 → 478회</div><div class="d">500ms 주기 완전 회복</div></div>
+    <div class="tile"><div class="k">240초당 LiveKit 호출</div><div class="v">13,417 → 0회</div><div class="d">100% 제거</div></div>
+    <div class="tile"><div class="k">Backend JVM CPU</div><div class="v">29.9 → 0.7%</div><div class="d">약 1/43</div></div>
+  </div>
+  <p class="small">
+    Before(구 스케줄러, 현 dev)는 방 수에 비례해 붕괴한다: 200방에서 실효 tick 주기가 500ms → 약 3.6초로 늘어져
+    <b>단계 만료를 최대 3.6초 이상 늦게 감지</b>하는 상태였다. After(ZSET 인덱스 스케줄러)는 방 수와 무관하게
+    tick p99 4ms 미만, 500ms 주기를 유지했다.
+  </p>
+
+  <h2>2. 방 수별 tick 지연 (로그 스케일)</h2>
+  <div class="card">
+    <div class="legend"><span><span class="sw sw1"></span>Before (전체 스캔)</span><span><span class="sw sw2"></span>After (ZSET 인덱스)</span></div>
+    <div id="chartA"></div>
+    <div class="chart-note">y축 로그 스케일 · 값 = 240초 측정 창의 tick 소요시간 p50(ms) · 선 위 직접 라벨은 p50</div>
+  </div>
+
+  <h2>3. 측정 전체 타임라인 — tick p99</h2>
+  <div class="card">
+    <div class="legend"><span><span class="sw sw1"></span>Before 런 (18.5분)</span></div>
+    <div id="chartB1"></div>
+    <div class="legend" style="margin-top:14px"><span><span class="sw sw2"></span>After 런 (18.5분)</span></div>
+    <div id="chartB2"></div>
+    <div class="chart-note">두 패널은 동일한 로그 스케일 y축(1ms–5s)을 공유 · 음영 구간 = 각 방 수 단계의 측정 창 · 마우스를 올리면 시점별 값 표시</div>
+  </div>
+
+  <h2>4. 240초 창당 외부 호출량</h2>
+  <div class="card">
+    <div class="legend"><span><span class="sw sw1"></span>Before</span><span><span class="sw sw2"></span>After</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0" id="chartCD"></div>
+    <div class="chart-note">왼쪽: Redis 명령 총수 · 오른쪽: LiveKit RoomService 호출(ListParticipants) 총수 · After의 Redis 명령 중 방 수 비례 성분은 60초 주기 무결성 스캔(설계된 저주기 비용)</div>
+  </div>
+
+  <h2>5. 상세 수치</h2>
+  <div class="card">
+    <b class="small">Before — 구 스케줄러 (dev, 500ms마다 전체 세션 스캔 + 방마다 LiveKit 정책 확인)</b>
+    <table>
+      <thead><tr><th>방 수</th><th>tick 수/240s</th><th>p50 (ms)</th><th>p99 (ms)</th><th>max (ms)</th><th>JVM CPU</th><th>SMEMBERS</th><th>HGETALL</th><th>LiveKit 호출</th></tr></thead>
+      <tbody>
+        <tr><td>10</td><td>407</td><td>91.2</td><td>111.6</td><td>269.5</td><td>4.9%</td><td>407</td><td>8,150</td><td>4,078</td></tr>
+        <tr><td>50</td><td>258</td><td>422.5</td><td>617.3</td><td>596.7</td><td>17.2%</td><td>258</td><td>25,807</td><td>12,885</td></tr>
+        <tr><td>100</td><td>128</td><td>1,345.5</td><td>1,779.2</td><td>1,749.0</td><td>27.1%</td><td>128</td><td>25,566</td><td>12,797</td></tr>
+        <tr><td>200</td><td>66</td><td>3,087.0</td><td>3,704.4</td><td>3,588.1</td><td>29.9%</td><td>67</td><td>26,877</td><td>13,417</td></tr>
+      </tbody>
+    </table>
+    <p class="small">100방 이상에서 HGETALL·LiveKit 호출이 26k/13k 부근에서 멈추는 것은 개선이 아니라 <b>포화</b>다 —
+    tick이 길어져 초당 tick 수가 무너지면서(2회/s → 0.27회/s) 시스템이 더 이상 처리하지 못하는 상태다.</p>
+    <b class="small">After — 신 스케줄러 (perf 브랜치, ZSET due 조회 + 60초 무결성 스캔 + 5초 media reconcile)</b>
+    <table>
+      <thead><tr><th>방 수</th><th>tick 수/240s</th><th>p50 (ms)</th><th>p99 (ms)</th><th>max (ms)</th><th>JVM CPU</th><th>ZRANGEBYSCORE</th><th>HGETALL</th><th>SMEMBERS</th><th>ZREM</th><th>LiveKit 호출</th></tr></thead>
+      <tbody>
+        <tr><td>10</td><td>479</td><td>1.4</td><td>3.2</td><td>11.8</td><td>0.8%</td><td>718</td><td>82</td><td>4</td><td>31</td><td>0</td></tr>
+        <tr><td>50</td><td>479</td><td>1.2</td><td>2.1</td><td>2.9</td><td>0.7%</td><td>718</td><td>409</td><td>4</td><td>204</td><td>0</td></tr>
+        <tr><td>100</td><td>478</td><td>1.2</td><td>2.8</td><td>3.0</td><td>0.7%</td><td>719</td><td>817</td><td>4</td><td>409</td><td>0</td></tr>
+        <tr><td>200</td><td>478</td><td>1.2</td><td>2.6</td><td>3.9</td><td>0.7%</td><td>718</td><td>1,634</td><td>4</td><td>817</td><td>0</td></tr>
+      </tbody>
+    </table>
+    <p class="small">After의 hot path는 ZRANGEBYSCORE 718회/240s(스테이지 2회/s + 미디어 1회/s)로 방 수와 무관하게 일정하다.
+    HGETALL·ZREM·SMEMBERS의 방 수 비례 성분은 전부 60초 주기 무결성 스캔 4회분(4 × 2 × 방 수 HGETALL)이며 설계된 저주기 비용이다.
+    WAITING 방은 deadline이 없어 두 ZSET 모두 크기 0을 유지했고, LiveKit 정책 확인은 participant activate 성공 방에만 예약되므로 0회다.</p>
+  </div>
+
+  <h2>6. 측정 환경과 방법</h2>
+  <div class="card small">
+    <ul>
+      <li><b>하드웨어:</b> Intel N100 4코어 / 15GiB RAM / Ubuntu 24.04.4, Docker 29.6.1 (홈서버, 측정 전 유휴 상태)</li>
+      <li><b>구성:</b> 저장소 로컬 compose(<code>docker-compose.yaml</code>) 기반 backend(gradle bootRun) + PostgreSQL + Redis 7 + LiveKit v1.13.3 실서버, dummy auth 활성</li>
+      <li><b>계측:</b> 두 브랜치에 동일한 패치 1커밋(Actuator + Micrometer Prometheus, 스케줄러 코드 무수정) — Spring Boot 4가 <code>@Scheduled</code>를 자동 계측한 <code>tasks_scheduled_execution</code> 히스토그램 사용. Redis는 redis_exporter(INFO commandstats), LiveKit은 자체 Prometheus 메트릭(twirp 카운터). Prometheus 5초 스크레이프</li>
+      <li><b>Before:</b> dev 브랜치 f0dfbbe (구 스케줄러) / <b>After:</b> perf/S15P11A605-284 8e40ea8 + 동일 패치</li>
+      <li><b>부하:</b> REST API(<code>POST /api/debate-rooms</code>)로 WAITING 방을 10 → 50 → 100 → 200개 누적 생성. 단계마다 30초 안정화 후 240초 측정 창. Before/After 사이 Redis FLUSHDB로 초기화, 동일 프로토콜 반복</li>
+      <li><b>수치 산출:</b> 각 창의 Prometheus 집계 — p50/p99는 히스토그램 분위수, 호출량은 counter increase, CPU는 <code>process_cpu_usage</code> 평균</li>
+    </ul>
+  </div>
+
+  <h2>7. 해석 제한 (읽을 때 주의)</h2>
+  <div class="card small">
+    <ul>
+      <li>홈서버(N100) 절대값이며 <b>운영 EC2 지연이 아니다</b>. 같은 호스트에서 같은 프로토콜로 잰 <b>상대 비교만 유효</b>하다.</li>
+      <li>시나리오는 <b>WAITING 방 전용</b>(idle 비용)이다. 단계 전환 burst, IN_PROGRESS 대량 방, 실제 참가자 미디어 연결, media reconcile 실동작은 이번 측정에 없다.</li>
+      <li>Before의 LiveKit 호출은 참가자 없는 방에 대한 ListParticipants(200 OK, 빈 응답)라 실제 운영보다 <b>가벼운 호출</b>이다 — 즉 Before의 실제 비용은 이 수치가 하한선이다.</li>
+      <li>backend는 프로덕션 jar가 아닌 <code>gradlew bootRun</code>(devtools 포함)으로 구동했다. 양쪽 동일 조건이므로 비교에는 영향 없다.</li>
+      <li>조합별 1회 실행이다(로컬 하네스의 5회 반복과 다름). 240초 창 내 시계열이 안정 구간을 형성함을 확인하고 창 전체를 집계했다.</li>
+      <li>After 런 시작 직후 p99 스파이크(~3.7s)는 backend 기동 직후 첫 tick(JIT/초기화)이며 측정 창 밖이라 집계에서 제외됐다.</li>
+    </ul>
+  </div>
+
+  <h2>8. 결론</h2>
+  <div class="card small">
+    <p>로컬 mock 하네스에서 확인했던 개선 효과가 <b>실제 LiveKit·Redis·스케줄러 스레드를 포함한 full-stack에서 더 크게 재현</b>됐다.
+    특히 기존 측정(final-results.md)에서 "실제 LiveKit 포함 검증은 미확립"으로 남겼던 공백에 대해:
+    구 스케줄러는 200 WAITING 방만으로 실효 주기가 7배 늘어지는 포화에 도달하는 반면,
+    신 스케줄러는 동일 부하에서 hot path 비용이 방 수와 완전히 무관함을 실측으로 보였다.</p>
+    <p style="margin-bottom:0">원시 데이터: 홈서버 <code>~/results.json</code>, Prometheus(15일 보존) <code>http://100.99.243.98:9090</code>,
+    Grafana 대시보드 <code>http://100.99.243.98:3000/d/debate-perf</code></p>
+  </div>
+</div>
+<div class="tooltip" id="tt"></div>
+</div>
+<script>
+const ROOMS = [10, 50, 100, 200];
+const A = {
+  before: [91.2, 422.5, 1345.5, 3087.0],
+  after: [1.4, 1.2, 1.2, 1.2],
+};
+const C = { // Redis 명령 총수 / 240s
+  before: [8557, 26065, 25694, 26944],
+  after: [835, 1335, 1949, 3173],
+};
+const D = { // LiveKit 호출 / 240s
+  before: [4078, 12885, 12797, 13417],
+  after: [0, 0, 0, 0],
+};
+const TL = {"before":{"phases":{"50":[271,511],"100":[542,782],"10":[0,240],"200":[814,1054]},"points":[[-20,111.75],[-10,111.83],[0,112.07],[10,112.52],[20,112.97],[30,111.5],[40,111.46],[50,111.34],[60,111.12],[70,110.8],[80,110.45],[90,110.1],[100,110.89],[110,111.07],[120,113.19],[130,113.41],[140,113.41],[150,113.41],[160,123.82],[170,113.41],[180,113.41],[190,113.41],[200,113.41],[210,111.55],[220,111.55],[230,111.56],[240,111.57],[250,366.86],[260,432.18],[270,440.88],[280,443.2],[290,444.55],[300,445.24],[310,445.45],[320,445.55],[330,445.6],[340,569.98],[350,598.61],[360,608.16],[370,608.75],[380,613.15],[390,613.15],[400,599.95],[410,571.77],[420,571.77],[430,571.77],[440,571.77],[450,572.66],[460,608.75],[470,617.7],[480,621.25],[490,623.01],[500,623.45],[510,623.81],[520,1026.32],[530,1066.29],[540,1390.5],[550,1639.25],[560,1649.98],[570,1667.88],[580,1671.46],[590,1734.09],[600,1734.09],[610,1735.88],[620,1767.38],[630,1771.67],[640,1772.27],[650,1778.83],[660,1780.92],[670,1782.16],[680,1781.59],[690,1781.59],[700,1779.81],[710,1778.83],[720,1778.04],[730,1776.6],[740,1779.19],[750,1780.46],[760,1781.59],[770,1783.08],[780,1783.67],[790,1783.53],[800,3176.49],[810,3496.82],[820,3503.98],[830,3872.63],[840,3879.79],[850,3883.37],[860,3879.79],[870,3879.79],[880,3521.87],[890,3521.87],[900,3521.87],[910,3521.87],[920,3552.3],[930,3552.3],[940,3550.51],[950,3521.87],[960,3521.87],[970,3521.87],[980,3552.3],[990,3565.72],[1000,3571.47],[1010,3572.88],[1020,3573.57],[1030,3574.26],[1040,3574.13],[1050,3574.67]]},"after":{"phases":{"50":[271,511],"100":[542,782],"10":[0,240],"200":[814,1054]},"points":[[-20,3754.52],[-10,4.75],[0,4.47],[10,4.21],[20,4],[30,4],[40,4],[50,4],[60,4],[70,4],[80,3.11],[90,3.11],[100,3.13],[110,3.11],[120,3.11],[130,3.11],[140,3.11],[150,2.07],[160,2.07],[170,1.72],[180,1.7],[190,1.69],[200,1.7],[210,1.74],[220,2.41],[230,2.41],[240,2.41],[250,2.41],[260,1.74],[270,1.74],[280,1.74],[290,1.74],[300,1.74],[310,1.74],[320,1.74],[330,1.74],[340,1.56],[350,1.62],[360,1.65],[370,1.74],[380,2.06],[390,2.08],[400,2.08],[410,2.09],[420,2.42],[430,2.09],[440,2.42],[450,2.42],[460,2.42],[470,1.74],[480,1.74],[490,1.69],[500,1.69],[510,1.74],[520,1.74],[530,1.74],[540,2.95],[550,3.02],[560,3.02],[570,2.96],[580,2.96],[590,2.08],[600,1.91],[610,1.91],[620,1.74],[630,1.74],[640,1.74],[650,1.74],[660,1.74],[670,1.74],[680,1.74],[690,2.06],[700,1.74],[710,2.96],[720,2.96],[730,3.02],[740,2.96],[750,2.96],[760,3.02],[770,3.02],[780,3.02],[790,2.95],[800,2.95],[810,1.74],[820,1.74],[830,1.68],[840,1.74],[850,1.74],[860,3.11],[870,3.11],[880,3.11],[890,2.07],[900,2.07],[910,2.06],[920,1.74],[930,2.06],[940,1.74],[950,2.06],[960,2.76],[970,2.76],[980,2.76],[990,2.95],[1000,2.96],[1010,2.96],[1020,2.07],[1030,1.74],[1040,1.65],[1050,1.68]]}};
+
+const fmt = n => n.toLocaleString("en-US");
+const fmtMs = v => v >= 1000 ? (v / 1000).toFixed(2).replace(/\.?0+$/, "") + " s"
+  : v >= 100 ? Math.round(v) + " ms"
+  : v >= 10 ? v.toFixed(1).replace(/\.0$/, "") + " ms"
+  : v.toFixed(1) + " ms";
+
+function logY(v, min, max, h, pad) {
+  const t = (Math.log10(v) - Math.log10(min)) / (Math.log10(max) - Math.log10(min));
+  return pad.t + (h - pad.t - pad.b) * (1 - t);
+}
+function linY(v, max, h, pad) {
+  return pad.t + (h - pad.t - pad.b) * (1 - v / max);
+}
+
+// ── Chart A: 방 수별 p50, 로그 y ──
+function buildChartA() {
+  const W = 820, H = 320, pad = { t: 16, r: 30, b: 34, l: 52 };
+  const xs = ROOMS.map((_, i) => pad.l + (W - pad.l - pad.r) * (i / (ROOMS.length - 1)));
+  const yMin = 0.8, yMax = 6000;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="방 수별 스케줄러 tick p50 비교">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="var(--surface-1)" rx="8"/>`;
+  for (const tick of [1, 10, 100, 1000]) {
+    const y = logY(tick, yMin, yMax, H, pad);
+    s += `<line class="gl" x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}"/>`;
+    s += `<text class="ax" x="${pad.l - 8}" y="${y + 4}" text-anchor="end">${tick >= 1000 ? tick / 1000 + "s" : tick + "ms"}</text>`;
+  }
+  s += `<line class="bl" x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}"/>`;
+  ROOMS.forEach((r, i) => {
+    s += `<text class="axt" x="${xs[i]}" y="${H - pad.b + 20}" text-anchor="middle">${r}방</text>`;
+  });
+  [["before", "l1", "m1", A.before, -14], ["after", "l2", "m2", A.after, 20]].forEach(([name, lc, mc, vals, dy]) => {
+    const pts = vals.map((v, i) => [xs[i], logY(v, yMin, yMax, H, pad)]);
+    s += `<path class="${lc}" d="M${pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" L")}"/>`;
+    pts.forEach((p, i) => {
+      s += `<circle class="${mc} ring" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5"><title>${name === "before" ? "Before" : "After"} · ${ROOMS[i]}방 · p50 ${fmtMs(vals[i])}</title></circle>`;
+      const anchor = i === 0 ? "start" : i === ROOMS.length - 1 ? "end" : "middle";
+      s += `<text class="dl" x="${p[0].toFixed(1)}" y="${(p[1] + dy).toFixed(1)}" text-anchor="${anchor}">${fmtMs(vals[i])}</text>`;
+    });
+  });
+  return s + `</svg>`;
+}
+
+// ── Chart B: 타임라인 (공유 로그 y) ──
+function buildTimeline(id, run, cls, mcls) {
+  const W = 820, H = 210, pad = { t: 20, r: 14, b: 24, l: 52 };
+  const data = TL[run].points.filter(p => p[0] >= 0);
+  const tMax = 1060, yMin = 1, yMax = 5000;
+  const X = t => pad.l + (W - pad.l - pad.r) * (t / tMax);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${run} 런 tick p99 타임라인" data-run="${run}" class="tl">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="var(--surface-1)" rx="8"/>`;
+  const ph = TL[run].phases;
+  for (const rooms of Object.keys(ph).sort((a, b) => a - b)) {
+    const [a, b] = ph[rooms];
+    s += `<rect class="band" x="${X(a).toFixed(1)}" y="${pad.t}" width="${(X(b) - X(a)).toFixed(1)}" height="${H - pad.t - pad.b}"/>`;
+    s += `<text class="bandlab" x="${((X(a) + X(b)) / 2).toFixed(1)}" y="${pad.t - 6}" text-anchor="middle">${rooms}방</text>`;
+  }
+  for (const tick of [1, 10, 100, 1000]) {
+    const y = logY(tick, yMin, yMax, H, pad);
+    s += `<line class="gl" x1="${pad.l}" x2="${W - pad.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/>`;
+    s += `<text class="ax" x="${pad.l - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${tick >= 1000 ? tick / 1000 + "s" : tick + "ms"}</text>`;
+  }
+  for (const m of [0, 300, 600, 900]) {
+    s += `<text class="ax" x="${X(m).toFixed(1)}" y="${H - pad.b + 16}" text-anchor="middle">${m / 60}분</text>`;
+  }
+  s += `<line class="bl" x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}"/>`;
+  const pts = data.map(p => [X(p[0]), logY(Math.max(p[1], yMin), yMin, yMax, H, pad)]);
+  s += `<path class="${cls}" d="M${pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" L")}"/>`;
+  s += `<line class="crosshair gl" y1="${pad.t}" y2="${H - pad.b}" x1="-10" x2="-10" style="display:none"/>`;
+  s += `<circle class="${mcls} ring hoverdot" r="4" cx="-10" cy="-10" style="display:none"/>`;
+  return s + `</svg>`;
+}
+
+// ── Chart C/D: 창당 호출량 (선형 y) ──
+function buildCount(title, data, yMax, unit) {
+  const W = 402, H = 260, pad = { t: 26, r: 16, b: 32, l: 56 };
+  const xs = ROOMS.map((_, i) => pad.l + (W - pad.l - pad.r) * (i / (ROOMS.length - 1)));
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" fill="var(--surface-1)" rx="8"/>`;
+  s += `<text class="axt" x="${pad.l}" y="15" font-weight="600">${title}</text>`;
+  const step = yMax / 4;
+  for (let i = 0; i <= 4; i++) {
+    const v = step * i, y = linY(v, yMax, H, pad);
+    s += `<line class="gl" x1="${pad.l}" x2="${W - pad.r}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/>`;
+    s += `<text class="ax" x="${pad.l - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end">${v >= 1000 ? v / 1000 + "k" : v}</text>`;
+  }
+  ROOMS.forEach((r, i) => {
+    s += `<text class="axt" x="${xs[i]}" y="${H - pad.b + 18}" text-anchor="middle">${r}방</text>`;
+  });
+  s += `<line class="bl" x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}"/>`;
+  [["Before", "l1", "m1", data.before, -10], ["After", "l2", "m2", data.after, 18]].forEach(([name, lc, mc, vals, dy]) => {
+    const pts = vals.map((v, i) => [xs[i], linY(v, yMax, H, pad)]);
+    s += `<path class="${lc}" d="M${pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" L")}"/>`;
+    pts.forEach((p, i) => {
+      s += `<circle class="${mc} ring" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4.5"><title>${name} · ${ROOMS[i]}방 · ${fmt(vals[i])}${unit}</title></circle>`;
+      if (i === vals.length - 1) {
+        s += `<text class="dl" x="${p[0].toFixed(1)}" y="${(p[1] + dy).toFixed(1)}" text-anchor="end">${fmt(vals[i])}</text>`;
+      }
+    });
+  });
+  return s + `</svg>`;
+}
+
+function renderAll() {
+  document.getElementById("chartA").innerHTML = buildChartA();
+  document.getElementById("chartB1").innerHTML = buildTimeline("chartB1", "before", "l1", "m1");
+  document.getElementById("chartB2").innerHTML = buildTimeline("chartB2", "after", "l2", "m2");
+  document.getElementById("chartCD").innerHTML =
+    buildCount("Redis 명령 총수 / 240s", C, 28000, "회") +
+    buildCount("LiveKit RoomService 호출 / 240s", D, 14000, "회");
+
+  // 타임라인 hover: 최근접 포인트 crosshair + tooltip
+  const tt = document.getElementById("tt");
+  document.querySelectorAll("svg.tl").forEach(svg => {
+    const run = svg.dataset.run;
+    const data = TL[run].points.filter(p => p[0] >= 0);
+    const pad = { t: 20, r: 14, b: 24, l: 52 }, W = 820, H = 210, tMax = 1060;
+    svg.addEventListener("mousemove", e => {
+      const r = svg.getBoundingClientRect();
+      const vx = (e.clientX - r.left) / r.width * W;
+      const t = (vx - pad.l) / (W - pad.l - pad.r) * tMax;
+      let best = data[0];
+      for (const p of data) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+      const X = pad.l + (W - pad.l - pad.r) * (best[0] / tMax);
+      const Y = logY(Math.max(best[1], 1), 1, 5000, H, pad);
+      const ch = svg.querySelector(".crosshair"), dot = svg.querySelector(".hoverdot");
+      ch.style.display = ""; ch.setAttribute("x1", X); ch.setAttribute("x2", X);
+      dot.style.display = ""; dot.setAttribute("cx", X); dot.setAttribute("cy", Y);
+      tt.style.display = "block";
+      tt.style.left = (e.clientX + 12) + "px"; tt.style.top = (e.clientY - 12) + "px";
+      tt.innerHTML = `${Math.floor(best[0] / 60)}분 ${best[0] % 60}초 · tick p99 <b>${fmtMs(best[1])}</b>`;
+    });
+    svg.addEventListener("mouseleave", () => {
+      tt.style.display = "none";
+      svg.querySelector(".crosshair").style.display = "none";
+      svg.querySelector(".hoverdot").style.display = "none";
+    });
+  });
+}
+if (typeof document !== "undefined") {
+  renderAll();
+} else {
+  // node 환경 스모크 테스트: NaN/undefined 좌표가 없는지 검사
+  const out = [buildChartA(), buildTimeline("b1", "before", "l1", "m1"),
+    buildTimeline("b2", "after", "l2", "m2"),
+    buildCount("redis", C, 28000, "회"), buildCount("livekit", D, 14000, "회")].join("");
+  if (/NaN|undefined|Infinity/.test(out)) { console.error("BAD COORDS"); process.exit(1); }
+  console.log("SVG OK, length=" + out.length);
+}
+</script>

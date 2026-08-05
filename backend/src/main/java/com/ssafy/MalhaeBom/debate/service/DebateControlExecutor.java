@@ -51,11 +51,13 @@ public class DebateControlExecutor {
    *
    * <p>클라이언트가 reconcile을 생략하거나 기존 track을 임의로 unmute해도 다음 scheduler tick에서
    * 서버 정책을 다시 적용한다. 연결 이탈이나 일시 실패는 단계 전환을 막지 않고 다음 tick에서 재시도한다.
+   *
+   * @return 연결된 track 제어에 실패하지 않았으면 {@code true}; 단순 미접속은 성공으로 본다.
    */
-  public void enforceCurrentPolicy(DebateRoomSession session) {
+  public boolean enforceCurrentPolicy(DebateRoomSession session) {
     Set<Long> userIds = controlledUserIds(session);
     if (userIds.isEmpty()) {
-      return;
+      return true;
     }
     try {
       LiveKitControlPort.Result result = controlPort.apply(session, userIds);
@@ -64,12 +66,15 @@ public class DebateControlExecutor {
             "LiveKit 미디어 정책 주기 검증에 실패했습니다. roomId={}, userIds={}",
             session.getDebateRoomId(),
             result.failedUserIds());
+        return false;
       }
+      return true;
     } catch (RuntimeException exception) {
       log.warn(
           "LiveKit 미디어 정책 주기 검증 중 예외가 발생했습니다. roomId={}",
           session.getDebateRoomId(),
           exception);
+      return false;
     }
   }
 

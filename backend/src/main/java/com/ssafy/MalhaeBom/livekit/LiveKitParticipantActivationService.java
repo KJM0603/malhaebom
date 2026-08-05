@@ -7,6 +7,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoomSession;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomLockRegistry;
+import com.ssafy.MalhaeBom.debate.service.DebateMediaReconcileSynchronizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +28,7 @@ public class LiveKitParticipantActivationService {
   private final DebateRoomLockRegistry roomLockRegistry;
   private final LiveKitTokenService tokenService;
   private final LiveKitRoomAdminClient roomAdminClient;
+  private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer;
 
   public void activate(Long debateRoomId) {
     Long userId = currentUserIdProvider.currentUserId();
@@ -59,6 +61,7 @@ public class LiveKitParticipantActivationService {
           String identity = tokenService.identity(userId);
           for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             if (roomAdminClient.updateParticipantPermission(roomName, identity, true)) {
+              mediaReconcileSynchronizer.register(debateRoomId);
               return;
             }
             if (attempt < MAX_ATTEMPTS) {

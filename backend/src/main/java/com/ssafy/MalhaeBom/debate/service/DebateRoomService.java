@@ -48,6 +48,8 @@ public class DebateRoomService {
     private final GroupMemberRepository groupMemberRepository;
     private final DebateRoomRepository debateRoomRepository;
     private final DebateRoomSessionRepository debateRoomSessionRepository;
+    private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer;
+    private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer;
     private final DebateRoomStatePublisher debateRoomStatePublisher;
     private final DebateRoomLockRegistry roomLockRegistry;
     private final RecorderSessionService recorderSessionService;
@@ -172,6 +174,8 @@ public class DebateRoomService {
 
         debateRoom.softDelete();
         debateRoomSessionRepository.deleteById(debateRoomId);
+        stageDeadlineSynchronizer.remove(debateRoomId);
+        mediaReconcileSynchronizer.remove(debateRoomId);
 
         return DebateRoomCommonRes.from(debateRoom.getId());
     }

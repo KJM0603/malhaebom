@@ -46,6 +46,7 @@ public class DebateStartService {
     private final UserRepository userRepository;
     private final DebateRoomRepository debateRoomRepository;
     private final DebateRoomSessionRepository debateRoomSessionRepository;
+    private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer;
     private final DebateRoleDefinitionRepository debateRoleDefinitionRepository;
     private final DebateRoomRoleRepository debateRoomRoleRepository;
     private final DebateTranscriptRepository debateTranscriptRepository;
@@ -133,6 +134,7 @@ public class DebateStartService {
             controlExecutor.applyOrThrow(session, previous);
             session.advanceStateVersion();
             persistSession(session);
+            stageDeadlineSynchronizer.synchronize(session);
         } catch (LiveKitControlException exception) {
             compensateMedia(previous, session);
             cancelRecorder(debateRoomId, recorderSessionId, recorderPrepared, "START_FAILED");

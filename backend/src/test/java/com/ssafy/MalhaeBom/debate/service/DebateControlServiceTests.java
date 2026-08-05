@@ -36,6 +36,8 @@ class DebateControlServiceTests {
   private final UserRepository userRepository = mock(UserRepository.class);
   private final DebateRoomRepository roomRepository = mock(DebateRoomRepository.class);
   private final DebateRoomSessionRepository sessionRepository = mock(DebateRoomSessionRepository.class);
+  private final DebateStageDeadlineSynchronizer stageDeadlineSynchronizer =
+      mock(DebateStageDeadlineSynchronizer.class);
   private final LearningGroupRepository learningGroupRepository = mock(LearningGroupRepository.class);
   private final DebateRoomStatePublisher statePublisher = mock(DebateRoomStatePublisher.class);
   private final RecorderTransitionDispatcher recorderDispatcher = mock(RecorderTransitionDispatcher.class);
@@ -47,6 +49,7 @@ class DebateControlServiceTests {
       userRepository,
       roomRepository,
       sessionRepository,
+      stageDeadlineSynchronizer,
       learningGroupRepository,
       new DebateRoomLockRegistry(),
       statePublisher,
@@ -86,6 +89,7 @@ class DebateControlServiceTests {
     verify(recorderDispatcher).resume(anyLong(), any(), anyLong(), any());
     verify(recorderDeadlineService).extendNonTerminalDeadlines(anyLong(), anyLong());
     verify(sessionRepository, org.mockito.Mockito.times(2)).save(session);
+    verify(stageDeadlineSynchronizer, org.mockito.Mockito.times(2)).synchronize(session);
   }
 
   @Test
@@ -116,6 +120,7 @@ class DebateControlServiceTests {
     assertThat(state.getParticipants().get(0).isVideoEnabled()).isTrue();
     verify(liveKitControlService).applyParticipantTrackPolicy(session, 2L, true);
     verify(sessionRepository).save(session);
+    verify(stageDeadlineSynchronizer, never()).synchronize(any());
   }
 
   @Test

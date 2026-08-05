@@ -16,6 +16,7 @@ import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.debate.service.DebateControlExecutor;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomAccessService;
 import com.ssafy.MalhaeBom.debate.service.DebateRoomLockRegistry;
+import com.ssafy.MalhaeBom.debate.service.DebateMediaReconcileSynchronizer;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,8 @@ class LiveKitParticipantReconcileServiceTests {
   private final DebateControlExecutor controlExecutor = mock(DebateControlExecutor.class);
   private final LiveKitParticipantRoleService participantRoleService =
       mock(LiveKitParticipantRoleService.class);
+  private final DebateMediaReconcileSynchronizer mediaReconcileSynchronizer =
+      mock(DebateMediaReconcileSynchronizer.class);
   private final LiveKitParticipantReconcileService service =
       new LiveKitParticipantReconcileService(
           currentUserIdProvider,
@@ -36,7 +39,8 @@ class LiveKitParticipantReconcileServiceTests {
           accessService,
           controlExecutor,
           new DebateRoomLockRegistry(),
-          participantRoleService);
+          participantRoleService,
+          mediaReconcileSynchronizer);
 
   @Test
   void reappliesCurrentMediaPolicyOnlyForAnAuthorizedParticipant() {
@@ -48,6 +52,7 @@ class LiveKitParticipantReconcileServiceTests {
     service.reconcile(10L);
 
     verify(controlExecutor).reconcileParticipantOrThrow(session, 20L);
+    verify(mediaReconcileSynchronizer).register(10L);
   }
 
   @Test
@@ -80,6 +85,7 @@ class LiveKitParticipantReconcileServiceTests {
                     .isEqualTo(ErrorCode.DEBATE_MEDIA_CONTROL_FAILED));
 
     verify(participantRoleService).revokeParticipantConnection(10L, 20L);
+    verify(mediaReconcileSynchronizer, never()).register(10L);
   }
 
   private DebateRoomSession participantSession() {
