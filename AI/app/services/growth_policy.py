@@ -8,6 +8,7 @@ from statistics import median
 from app.schemas.evaluation import IndividualCriterionCode
 from app.schemas.growth import (
     GrowthAnalysis,
+    GrowthCriterionAnalysis,
     GrowthEvaluationRequest,
     GrowthMetricAnalysis,
     GrowthMetricCode,
@@ -24,6 +25,17 @@ GROWTH_POLICY_VERSION = "growth-policy-v2"
 MINIMUM_SESSIONS = 2
 MAXIMUM_SESSIONS = 5
 MINIMUM_RELIABILITY = 0.70
+
+# 기준 하나에 여러 지표가 묶이므로 그중 무엇을 대표로 쓸지 정해야 한다. 학생에게
+# 먼저 알려야 하는 판정을 앞에 두고, 변화가 없는 stable을 가장 뒤에 둔다.
+CRITERION_STATUS_PRIORITY: dict[GrowthStatus, int] = {
+    GrowthStatus.DECLINING: 0,
+    GrowthStatus.NEEDS_FOCUS: 1,
+    GrowthStatus.IMPROVING: 2,
+    GrowthStatus.CONSISTENTLY_STRONG: 3,
+    GrowthStatus.STABLE: 4,
+    GrowthStatus.INSUFFICIENT_EVIDENCE: 5,
+}
 
 
 @dataclass(frozen=True)
@@ -128,6 +140,7 @@ def analyze_growth(request: GrowthEvaluationRequest) -> GrowthAnalysis:
             ),
             session_contexts=session_contexts,
             metrics=[],
+            criteria=[],
             limitations=[
                 "완료된 토론이 2개 이상 모이면 성장 리포트를 볼 수 있어요."
             ],
@@ -188,8 +201,67 @@ def analyze_growth(request: GrowthEvaluationRequest) -> GrowthAnalysis:
         ),
         session_contexts=session_contexts,
         metrics=metrics,
+        criteria=analyze_criteria(metrics),
         limitations=limitations,
     )
+
+
+def analyze_criteria(
+    metrics: list[GrowthMetricAnalysis],
+) -> list[GrowthCriterionAnalysis]:
+    """지표 판정을 P1~P4 기준 단위 판정으로 집계한다."""
+
+    criteria = []
+    for criterion_code in IndividualCriterionCode:
+        owned = [
+            metric
+            for metric in metrics
+            if metric.criterion_code == criterion_code
+        ]
+        sufficient = [metric for metric in owned if metric.sufficient]
+        criteria.append(
+            GrowthCriterionAnalysis(
+                criterion_code=criterion_code,
+                growth_status=_criterion_status(sufficient),
+                current_band=_criterion_band(sufficient),
+                sufficient=bool(sufficient),
+                source_metric_codes=[
+                    metric.metric_code for metric in sufficient
+                ],
+                insufficient_metric_codes=[
+                    metric.metric_code
+                    for metric in owned
+                    if not metric.sufficient
+                ],
+            )
+        )
+    return criteria
+
+
+def _criterion_status(
+    sufficient: list[GrowthMetricAnalysis],
+) -> GrowthStatus:
+    """근거가 부족한 지표는 제외하고 우선순위가 가장 높은 판정을 고른다."""
+
+    if not sufficient:
+        return GrowthStatus.INSUFFICIENT_EVIDENCE
+    return min(
+        (metric.growth_status for metric in sufficient),
+        key=lambda status: CRITERION_STATUS_PRIORITY[status],
+    )
+
+
+def _criterion_band(
+    sufficient: list[GrowthMetricAnalysis],
+) -> int | None:
+    rates = [
+        metric.window_rate
+        for metric in sufficient
+        if metric.window_rate is not None
+    ]
+    if not rates:
+        return None
+    return _band(sum(rates) / len(rates))
 
 
 def _session_audit(session: GrowthSessionInput) -> GrowthSessionAudit:
