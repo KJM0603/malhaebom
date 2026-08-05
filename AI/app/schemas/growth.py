@@ -109,11 +109,11 @@ class GrowthMetricAnalysis(BaseModel):
 
 
 class GrowthAnalysis(BaseModel):
-    """최신 3~5건을 선택한 정책 엔진 결과이자 내부 감사 자료."""
+    """최신 2~5건을 선택한 정책 엔진 결과이자 내부 감사 자료."""
 
     status: GrowthReportStatus
     user_id: int = Field(gt=0)
-    required_session_count: int = 3
+    required_session_count: int = 2
     session_count: int = Field(ge=0, le=5)
     source_individual_report_ids: list[int]
     source_debate_room_ids: list[int]
@@ -171,7 +171,7 @@ class GrowthCriterionReport(BaseModel):
 
 class GrowthPublicReport(BaseModel):
     user_id: int = Field(gt=0)
-    session_count: int = Field(ge=3, le=5)
+    session_count: int = Field(ge=2, le=5)
     window_from: datetime
     window_to: datetime
     consistent_strengths_summary: str = Field(min_length=1)
@@ -190,7 +190,7 @@ class GrowthEvaluationResult(BaseModel):
 
     status: GrowthReportStatus
     current_session_count: int = Field(ge=0, le=5)
-    required_session_count: int = 3
+    required_session_count: int = 2
     source_individual_report_ids: list[int]
     public_report: GrowthPublicReport | None
     audit: GrowthAnalysis

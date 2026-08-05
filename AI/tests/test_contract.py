@@ -104,7 +104,7 @@ def test_growth_evaluation_endpoint_uses_internal_contract() -> None:
             return {
                 "status": "not_eligible",
                 "current_session_count": len(payload.sessions),
-                "required_session_count": 3,
+                "required_session_count": 2,
                 "source_individual_report_ids": [],
                 "public_report": None,
                 "audit": {},

@@ -1,4 +1,4 @@
-"""Run AI-017 with three synthetic completed reports for one student."""
+"""Run AI-017 with two synthetic completed reports for one student."""
 
 from __future__ import annotations
 
@@ -30,12 +30,12 @@ from app.services.structured_llm import StructuredLlmExecutor  # noqa: E402
 
 
 def synthetic_history() -> list[IndividualReportHistoryItem]:
-    """Create three debates with different roles and improving observations."""
+    """Create two debates with different roles and improving observations."""
 
     start = datetime(2026, 7, 1, tzinfo=timezone.utc)
-    roles = ["opening", "cross_examination", "final_statement"]
+    roles = ["opening", "final_statement"]
     reports = []
-    for session_index, normalized_success in enumerate((0, 1, 2), start=1):
+    for session_index, normalized_success in enumerate((0, 2), start=1):
         metrics = []
         for metric_index, metric_code in enumerate(GrowthMetricCode, start=1):
             observed_success = (
@@ -127,7 +127,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--validate-only",
         action="store_true",
-        help="Validate the three-report input without calling GMS.",
+        help="Validate the two-report input without calling GMS.",
     )
     return parser.parse_args()
 

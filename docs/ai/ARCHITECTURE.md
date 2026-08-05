@@ -171,9 +171,9 @@ AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 callback이 커밋된 뒤 Backend가 해당 토론방의 모든 발언이 `COMPLETED`인지 확인하고,
 단일 평가 executor에서 AI 평가 job을 생성·조회한다. 검증을 마친 결과만
 `team_report`, `individual_report`, `ai_report_criterion`,
-`transcript_ai_report`, `final_report`에 저장한다. 개인 리포트가 3건 이상인 학생은
+`transcript_ai_report`, `final_report`에 저장한다. 개인 리포트가 2건 이상인 학생은
 최근 5건까지를 `/growth-evaluations`에 전달하고 `user_ai_report`에 공개 문단과 내부
-감사 JSON을 함께 저장한다. 운영용 durable queue와 실패 job 재구동은 아직 추가
+감사 JSON을 `growth-policy-v2`로 함께 저장한다. 운영용 durable queue와 실패 job 재구동은 아직 추가
 논의가 필요하다.
 
 개인 발언별 피드백은 전체 발언에 일괄 생성하지 않는다. v1.11 주요 발언 정책에 따라
