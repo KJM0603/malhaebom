@@ -8,6 +8,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import com.ssafy.MalhaeBom.recording.RecordingResultService.TranscriptFinalizedEvent;
 import com.ssafy.MalhaeBom.report.repository.FinalReportRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -20,7 +21,7 @@ class EvaluationTriggerListenerTests {
   private final EvaluationExecutionService executionService =
       Mockito.mock(EvaluationExecutionService.class);
   private final EvaluationTriggerListener listener = new EvaluationTriggerListener(
-      transcriptRepository, finalReportRepository, executionService);
+      transcriptRepository, finalReportRepository, executionService, new SimpleMeterRegistry());
 
   @Test
   void startsEvaluationOnlyAfterEveryTranscriptIsCompleted() {

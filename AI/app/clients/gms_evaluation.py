@@ -7,6 +7,7 @@ from time import perf_counter
 from typing import Any
 
 import httpx
+from prometheus_client import Histogram
 from pydantic import BaseModel
 
 from app.clients.structured_output import build_strict_response_format
@@ -27,6 +28,13 @@ from app.schemas.growth import GrowthNarrativeResult
 logger = logging.getLogger(__name__)
 
 _RETRYABLE_HTTP_STATUS_CODES = {408, 409, 425, 429}
+
+GMS_EVALUATION_SECONDS = Histogram(
+    "gms_evaluation_seconds",
+    "GMS 평가 LLM 요청이 끝날 때까지 걸린 시간",
+    labelnames=("schema", "outcome"),
+    buckets=(1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0),
+)
 
 
 class GmsEvaluationLlmClient:
@@ -86,6 +94,33 @@ class GmsEvaluationLlmClient:
         )
 
     async def _generate(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        result_schema: type[BaseModel],
+        schema_name: str,
+    ) -> str:
+        started = perf_counter()
+        outcome = "error"
+        try:
+            content = await self._generate_once(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                result_schema=result_schema,
+                schema_name=schema_name,
+            )
+            outcome = "success"
+            return content
+        except EvaluationTimeoutError:
+            outcome = "timeout"
+            raise
+        finally:
+            GMS_EVALUATION_SECONDS.labels(
+                schema=schema_name, outcome=outcome
+            ).observe(perf_counter() - started)
+
+    async def _generate_once(
         self,
         *,
         system_prompt: str,

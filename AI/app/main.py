@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.api.health import router as health_router
 from app.api.debate_contexts import router as debate_contexts_router
@@ -149,6 +150,11 @@ def create_app() -> FastAPI:
     application.include_router(debate_contexts_router, prefix=settings.api_prefix)
     application.include_router(jobs_router, prefix=settings.api_prefix)
     application.include_router(recorder_router, prefix=settings.api_prefix)
+
+    # Prometheus가 endpoint별 요청 수·지연을 수집할 수 있도록 /metrics를 노출한다.
+    Instrumentator(excluded_handlers=["/metrics"]).instrument(application).expose(
+        application, endpoint="/metrics", include_in_schema=False
+    )
     return application
 
 

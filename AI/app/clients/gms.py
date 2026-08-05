@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import httpx
+from prometheus_client import Histogram
 
 from app.core.config import Settings
 
 
 logger = logging.getLogger(__name__)
+
+GMS_TRANSCRIPTION_SECONDS = Histogram(
+    "gms_transcription_seconds",
+    "GMS Whisper 전사 요청이 끝날 때까지 걸린 시간",
+    labelnames=("outcome",),
+    buckets=(0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0),
+)
 
 
 class GmsError(Exception):
@@ -59,6 +68,33 @@ class GmsTranscriptionClient:
     ) -> str:
         """GMS를 호출하고 provider 응답의 text 필드만 반환한다."""
 
+        started = perf_counter()
+        outcome = "error"
+        try:
+            text = await self._transcribe(
+                filename=filename,
+                content=content,
+                content_type=content_type,
+                language=language,
+            )
+            outcome = "success"
+            return text
+        except GmsTimeoutError:
+            outcome = "timeout"
+            raise
+        finally:
+            GMS_TRANSCRIPTION_SECONDS.labels(outcome=outcome).observe(
+                perf_counter() - started
+            )
+
+    async def _transcribe(
+        self,
+        *,
+        filename: str,
+        content: bytes,
+        content_type: str,
+        language: str,
+    ) -> str:
         if not self.settings.gms_key:
             raise GmsConfigurationError("GMS key is not configured")
 
