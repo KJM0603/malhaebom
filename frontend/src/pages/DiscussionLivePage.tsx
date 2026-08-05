@@ -11,9 +11,12 @@ import {
 } from '../api/waitingRoom';
 import { ApiError } from '../api/client';
 import { Button } from '../components/Button';
+import { HelpRequestToastStack } from '../components/HelpRequestToastStack';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useDebateRoomRuntime } from '../hooks/useDebateRoomRuntime';
+import { useHelpRequestEnter } from '../hooks/useHelpRequestEnter';
+import { useNotifications } from '../hooks/useNotifications';
 import type { AppTheme } from '../styles/theme';
 
 type SpeakerSide = 'pro' | 'con' | 'both';
@@ -1410,6 +1413,9 @@ export function DiscussionLivePage() {
   const canLeave = isTeacher || !isParticipant;
   const isActiveDebate = roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
 
+  const { helpRequestToasts, dismissToast, markRead } = useNotifications(isTeacher);
+  const handleHelpRequestEnter = useHelpRequestEnter(markRead);
+
   useEffect(() => {
     if (!abortedNotice || abortedHandledRef.current) return;
 
@@ -1825,6 +1831,13 @@ export function DiscussionLivePage() {
           </FooterBar>
         </DebateShell>
       </Main>
+      {isTeacher && (
+        <HelpRequestToastStack
+          toasts={helpRequestToasts}
+          onSelect={(toast) => void handleHelpRequestEnter(toast.requestId, toast.notificationId)}
+          onDismiss={dismissToast}
+        />
+      )}
     </Page>
   );
 }
