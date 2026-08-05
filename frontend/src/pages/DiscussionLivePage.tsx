@@ -1316,7 +1316,6 @@ export function DiscussionLivePage() {
     !roomState.paused &&
     roomState.currentSpeakerIds.length === 1 &&
     roomState.currentSpeakerIds[0] === currentUserId &&
-    progress.personalElapsedSeconds >= PASS_ENABLE_DELAY_SECONDS &&
     !isAdvancing;
   const completedCount = speakerRows.filter((speaker) => speaker.status === 'completed').length;
   const activeSpeakers = useMemo(
