@@ -60,6 +60,8 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:7880:7880"
+      # HAProxy가 외부 443의 TURN/TLS를 종료하고 이 포트로 전달한다.
+      - "127.0.0.1:7990:443"
       - "7881:7881"
       - "7882:7882/udp"
     environment:
@@ -71,6 +73,11 @@ services:
           tcp_port: 7881
           udp_port: 7882
           node_ip: ${LIVEKIT_NODE_IP:?LIVEKIT_NODE_IP is required}
+        turn:
+          enabled: true
+          domain: ${LIVEKIT_TURN_DOMAIN:-i15a605.p.ssafy.io}
+          tls_port: 443
+          external_tls: true
         room:
           enable_remote_unmute: true
         keys:
