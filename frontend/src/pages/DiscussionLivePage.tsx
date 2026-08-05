@@ -224,16 +224,14 @@ const Body = styled.div`
   }
 `;
 
-const SpectatorPanel = styled.aside`
+const SpectatorColumn = styled.div`
   min-width: 0;
   min-height: 0;
   max-height: 100%;
   display: flex;
   flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.sm};
   overflow: hidden;
-  border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => theme.spacing.md};
-  background: #fffbf3;
 
   @media (max-width: 1180px) {
     grid-column: 1 / -1;
@@ -241,8 +239,20 @@ const SpectatorPanel = styled.aside`
   }
 
   @media (max-width: 960px) {
-    max-height: none;
+    max-height: 260px;
   }
+`;
+
+const SpectatorPanel = styled.aside`
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing.md};
+  background: #fffbf3;
 `;
 
 const SpectatorHeader = styled.div`
@@ -340,6 +350,47 @@ const SpectatorEmpty = styled.div`
   font-size: ${({ theme }) => theme.fontSizes.xs};
   line-height: ${({ theme }) => theme.lineHeights.base};
   text-align: center;
+`;
+
+const MemoPanel = styled.div`
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing.md};
+  background: #fffbf3;
+`;
+
+const MemoTitle = styled.h2`
+  margin: 0 0 ${({ theme }) => theme.spacing.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+`;
+
+const MemoTextarea = styled.textarea`
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.sm};
+  background: ${({ theme }) => theme.colors.backwhite};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+  font-family: inherit;
+
+  &:focus {
+    outline: none;
+    border-color: ${({ theme }) => theme.colors.accent};
+  }
+
+  &::placeholder {
+    color: ${({ theme }) => theme.colors.textSubtle};
+  }
 `;
 
 const MainColumn = styled.div`
@@ -1565,30 +1616,37 @@ export function DiscussionLivePage() {
           </StatusStack>
 
           <Body>
-            <SpectatorPanel>
-              <SpectatorHeader>
-                <SpectatorTitle>관전자 목록</SpectatorTitle>
-                <SpectatorCount>{roomState.spectators.length}명</SpectatorCount>
-              </SpectatorHeader>
-              <SpectatorList>
-                {roomState.spectators.length === 0 ? (
-                  <SpectatorEmpty>현재 관전자가 없습니다.</SpectatorEmpty>
-                ) : (
-                  roomState.spectators.map((spectator) => (
-                    <SpectatorRow
-                      key={spectator.userId}
-                      $current={spectator.userId === currentUserId}
-                    >
-                      <SpectatorAvatar
-                        src={findAvatarByProfileImageId(spectator.profileImageId).icon}
-                        alt=""
-                      />
-                      <SpectatorName>{spectator.userName}</SpectatorName>
-                    </SpectatorRow>
-                  ))
-                )}
-              </SpectatorList>
-            </SpectatorPanel>
+            <SpectatorColumn>
+              <SpectatorPanel>
+                <SpectatorHeader>
+                  <SpectatorTitle>관전자 목록</SpectatorTitle>
+                  <SpectatorCount>{roomState.spectators.length}명</SpectatorCount>
+                </SpectatorHeader>
+                <SpectatorList>
+                  {roomState.spectators.length === 0 ? (
+                    <SpectatorEmpty>현재 관전자가 없습니다.</SpectatorEmpty>
+                  ) : (
+                    roomState.spectators.map((spectator) => (
+                      <SpectatorRow
+                        key={spectator.userId}
+                        $current={spectator.userId === currentUserId}
+                      >
+                        <SpectatorAvatar
+                          src={findAvatarByProfileImageId(spectator.profileImageId).icon}
+                          alt=""
+                        />
+                        <SpectatorName>{spectator.userName}</SpectatorName>
+                      </SpectatorRow>
+                    ))
+                  )}
+                </SpectatorList>
+              </SpectatorPanel>
+
+              <MemoPanel>
+                <MemoTitle>메모장</MemoTitle>
+                <MemoTextarea placeholder="자유롭게 메모해보세요" />
+              </MemoPanel>
+            </SpectatorColumn>
 
             <MainColumn>
               <SpeakerStage
