@@ -168,13 +168,19 @@ AI API는 `/`, `/health`와 다음 AI-001 endpoint를 제공한다.
 - `POST /internal/ai/v1/jobs/{jobId}/retry`
 
 평가 생성은 공개 화면 API가 아니라 Backend와 AI 사이의 내부 처리다. 각 STT 완료
-callback이 커밋된 뒤 Backend가 해당 토론방의 모든 발언이 `COMPLETED`인지 확인하고,
-단일 평가 executor에서 AI 평가 job을 생성·조회한다. 검증을 마친 결과만
-`team_report`, `individual_report`, `ai_report_criterion`,
-`transcript_ai_report`, `final_report`에 저장한다. 개인 리포트가 2건 이상인 학생은
-최근 5건까지를 `/growth-evaluations`에 전달하고 `user_ai_report`에 공개 문단과 내부
-감사 JSON을 `growth-policy-v2`로 함께 저장한다. 운영용 durable queue와 실패 job 재구동은 아직 추가
-논의가 필요하다.
+callback이 커밋된 뒤 Backend가 해당 토론방의 모든 발언이 종결됐는지 확인하고,
+RabbitMQ `malhaebom.evaluation` exchange의 `evaluation.request.q`로 평가 요청을
+발행한다. AI의 aio-pika consumer가 요청을 처리해 `evaluation.result.q`로 결과를
+발행하고, Backend 결과 리스너가 검증을 마친 결과만 `team_report`,
+`individual_report`, `ai_report_criterion`, `transcript_ai_report`,
+`final_report`에 저장한다. 개인 리포트가 2건 이상인 학생은 최근 5건까지를
+`growth.request.q`로 전달하고 `user_ai_report`에 공개 문단과 내부 감사 JSON을
+`growth-policy-v2`로 함께 저장한다. 큐는 모두 durable이고 소비 실패는 재시도 후
+같은 routing key의 DLQ로 보낸다. 결과 메시지는 재전달될 수 있으므로 Backend
+소비는 `final_report` 존재·방 삭제 검사로 멱등 처리한다. AI의 개인 평가는
+사용자별로 병렬 실행된다. REST `/evaluations`·`/growth-evaluations`·job 조회는
+수동·테스트 경로로 유지한다. 자세한 근거는
+`docs/ai/decisions/S15P11A605-294-rabbitmq-evaluation-pipeline.md`를 참고한다.
 
 개인 발언별 피드백은 전체 발언에 일괄 생성하지 않는다. v1.11 주요 발언 정책에 따라
 인사·추임새·단순 동의·STT 조각·무관 발언·내용 변화 없는 반복을 제외하고, 핵심
@@ -208,7 +214,7 @@ GMS 인증은 `Authorization: Bearer ${GMS_KEY}`이며, GMS key·오디오 원�
 - FE에는 `/dev/livekit` 개발 테스트 페이지와 `/rooms/:roomId/debate` 실제 토론 화면이 있으며, 실제 화면은 `/api/debate-rooms/{id}/livekit/token`·`activate`·`reconcile`과 STOMP 상태 snapshot을 사용한다.
 - AI requirements에 Whisper와 WebRTC 의존성이 없다.
 - 운영 네트워크·HTTPS·STUN/TURN 구성은 저장소에서 확인되지 않는다.
-- Backend-AI 평가 HTTP client는 내부 서비스 토큰과 JSON 문자열 경계를 사용해 연결되어 있다. AI job store와 Backend 평가 executor는 아직 process-local이므로 운영 재시작 복구는 별도 확인이 필요하다.
+- Backend-AI 평가·성장 경로는 RabbitMQ durable queue로 연결되어 있고, recorder lifecycle과 STT callback은 내부 서비스 토큰 기반 HTTP를 유지한다. AI의 REST job store는 수동·테스트 경로 전용으로 여전히 process-local이다. DLQ에 쌓인 메시지의 재구동 정책은 별도 논의가 필요하다.
 
 ## 개발용 Docker Compose 토폴로지
 

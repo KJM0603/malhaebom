@@ -52,12 +52,16 @@
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(evaluation_pipeline_seconds_bucket{outcome=\"success\"}[10m])) by (le))",
-          "legendFormat": "p95 (success)"
+          "expr": "sum(evaluation_pipeline_seconds_sum{outcome=\"success\"}) / sum(evaluation_pipeline_seconds_count{outcome=\"success\"})",
+          "legendFormat": "평가 누적 평균 (success)"
         },
         {
-          "expr": "sum(rate(evaluation_pipeline_seconds_sum{outcome=\"success\"}[10m])) / sum(rate(evaluation_pipeline_seconds_count{outcome=\"success\"}[10m]))",
-          "legendFormat": "avg (success)"
+          "expr": "evaluation_pipeline_seconds_max{outcome=\"success\"}",
+          "legendFormat": "평가 최근 최대"
+        },
+        {
+          "expr": "sum(growth_pipeline_seconds_sum{outcome=\"success\"}) / sum(growth_pipeline_seconds_count{outcome=\"success\"})",
+          "legendFormat": "성장 리포트 누적 평균 (success)"
         }
       ]
     },
@@ -86,14 +90,14 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "AI 평가 API 호출 p95 (operation별)",
+      "title": "MQ 큐 대기시간 (발행 → consumer 수신)",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(ai_evaluation_call_seconds_bucket[10m])) by (le, operation))",
-          "legendFormat": "{{operation}} p95"
+          "expr": "sum(mq_queue_wait_seconds_sum) by (queue) / sum(mq_queue_wait_seconds_count) by (queue)",
+          "legendFormat": "{{queue}} 누적 평균"
         }
       ]
     },
@@ -114,7 +118,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Backend → AI 호출 실패율",
+      "title": "Recorder 호출·MQ 작업 실패율",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
       "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
@@ -124,8 +128,12 @@
           "legendFormat": "recorder {{operation}}"
         },
         {
-          "expr": "sum(rate(ai_evaluation_call_seconds_count{outcome=\"failure\"}[5m])) by (operation)",
-          "legendFormat": "evaluation {{operation}}"
+          "expr": "sum(rate(mq_jobs_total{outcome!=\"completed\"}[10m])) by (queue, outcome)",
+          "legendFormat": "mq {{queue}} {{outcome}}"
+        },
+        {
+          "expr": "sum(rate(growth_pipeline_seconds_count{outcome=\"failure\"}[10m]))",
+          "legendFormat": "growth pipeline failure"
         }
       ]
     },
@@ -156,8 +164,8 @@
           "legendFormat": "p95"
         },
         {
-          "expr": "sum(rate(gms_transcription_seconds_sum[10m])) / sum(rate(gms_transcription_seconds_count[10m]))",
-          "legendFormat": "avg"
+          "expr": "sum(gms_transcription_seconds_sum{outcome=\"success\"}) / sum(gms_transcription_seconds_count{outcome=\"success\"})",
+          "legendFormat": "누적 평균"
         },
         {
           "expr": "sum(rate(gms_transcription_seconds_count{outcome!=\"success\"}[10m])) by (outcome)",
@@ -174,8 +182,8 @@
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(gms_evaluation_seconds_bucket[10m])) by (le, schema))",
-          "legendFormat": "{{schema}} p95"
+          "expr": "sum(gms_evaluation_seconds_sum{outcome=\"success\"}) by (schema) / sum(gms_evaluation_seconds_count{outcome=\"success\"}) by (schema)",
+          "legendFormat": "{{schema}} 누적 평균"
         },
         {
           "expr": "sum(rate(gms_evaluation_seconds_count{outcome!=\"success\"}[10m])) by (schema, outcome)",

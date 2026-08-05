@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     environment: str = "local"
     version: str = "0.1.0"
     api_prefix: str = "/internal/ai/v1"
+    rabbitmq_url: str = Field(
+        default="amqp://malhaebom:malhaebom-local@localhost:5672/",
+        validation_alias=AliasChoices("RABBITMQ_URL", "AI_RABBITMQ_URL"),
+    )
     request_timeout_seconds: float = Field(default=30.0, gt=0)
     backend_base_url: str = "http://backend:8080"
     evaluation_attempt_timeout_seconds: float = Field(default=60.0, gt=0)

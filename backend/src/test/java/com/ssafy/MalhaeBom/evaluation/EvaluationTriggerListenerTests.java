@@ -8,7 +8,6 @@ import com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
 import com.ssafy.MalhaeBom.recording.RecordingResultService.TranscriptFinalizedEvent;
 import com.ssafy.MalhaeBom.report.repository.FinalReportRepository;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -18,13 +17,13 @@ class EvaluationTriggerListenerTests {
       Mockito.mock(DebateTranscriptRepository.class);
   private final FinalReportRepository finalReportRepository =
       Mockito.mock(FinalReportRepository.class);
-  private final EvaluationExecutionService executionService =
-      Mockito.mock(EvaluationExecutionService.class);
+  private final EvaluationRequestPublisher publisher =
+      Mockito.mock(EvaluationRequestPublisher.class);
   private final EvaluationTriggerListener listener = new EvaluationTriggerListener(
-      transcriptRepository, finalReportRepository, executionService, new SimpleMeterRegistry());
+      transcriptRepository, finalReportRepository, publisher);
 
   @Test
-  void startsEvaluationOnlyAfterEveryTranscriptIsCompleted() {
+  void publishesEvaluationOnlyAfterEveryTranscriptIsCompleted() {
     when(transcriptRepository.findDebateRoomIdByTranscriptId(31L))
         .thenReturn(Optional.of(7L));
     when(transcriptRepository.countByDebateRoomId(7L)).thenReturn(6L);
@@ -34,11 +33,11 @@ class EvaluationTriggerListenerTests {
 
     listener.afterTranscriptFinalized(new TranscriptFinalizedEvent(31L));
 
-    verify(executionService).execute(7L);
+    verify(publisher).publishEvaluation(7L);
   }
 
   @Test
-  void doesNotStartEvaluationWhileAnyTranscriptIsIncomplete() {
+  void doesNotPublishEvaluationWhileAnyTranscriptIsIncomplete() {
     when(transcriptRepository.findDebateRoomIdByTranscriptId(31L))
         .thenReturn(Optional.of(7L));
     when(transcriptRepository.countByDebateRoomId(7L)).thenReturn(6L);
@@ -47,11 +46,11 @@ class EvaluationTriggerListenerTests {
 
     listener.afterTranscriptFinalized(new TranscriptFinalizedEvent(31L));
 
-    verify(executionService, never()).execute(7L);
+    verify(publisher, never()).publishEvaluation(7L);
   }
 
   @Test
-  void startsEvaluationWhenRemainingTranscriptsFailed() {
+  void publishesEvaluationWhenRemainingTranscriptsFailed() {
     when(transcriptRepository.findDebateRoomIdByTranscriptId(31L))
         .thenReturn(Optional.of(7L));
     when(transcriptRepository.countByDebateRoomId(7L)).thenReturn(6L);
@@ -63,11 +62,11 @@ class EvaluationTriggerListenerTests {
 
     listener.afterTranscriptFinalized(new TranscriptFinalizedEvent(31L));
 
-    verify(executionService).execute(7L);
+    verify(publisher).publishEvaluation(7L);
   }
 
   @Test
-  void doesNotStartEvaluationWhenEveryTranscriptFailed() {
+  void doesNotPublishEvaluationWhenEveryTranscriptFailed() {
     when(transcriptRepository.findDebateRoomIdByTranscriptId(31L))
         .thenReturn(Optional.of(7L));
     when(transcriptRepository.countByDebateRoomId(7L)).thenReturn(6L);
@@ -76,6 +75,6 @@ class EvaluationTriggerListenerTests {
 
     listener.afterTranscriptFinalized(new TranscriptFinalizedEvent(31L));
 
-    verify(executionService, never()).execute(7L);
+    verify(publisher, never()).publishEvaluation(7L);
   }
 }

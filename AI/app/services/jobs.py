@@ -215,6 +215,27 @@ async def process_transcription_job(
         job_store.complete(job_id, result.model_dump())
 
 
+async def execute_evaluation(
+    payload: EvaluationRequest,
+    team_service: TeamEvaluationService,
+    individual_service: IndividualEvaluationService,
+) -> EvaluationJobResult:
+    """팀·개인·발언별 평가를 실행하고 검증된 결과만 반환한다."""
+
+    team_result = await team_service.evaluate(payload)
+    individual_result = await individual_service.evaluate_all(payload)
+    individual_bundle = assemble_individual_result(
+        payload,
+        individual_result,
+    )
+    return EvaluationJobResult(
+        debate_room_id=payload.debate_room_id,
+        team_reports=team_result.team_reports,
+        individual_reports=individual_bundle.individual_reports,
+        transcript_feedbacks=individual_bundle.transcript_feedbacks,
+    )
+
+
 async def process_evaluation_job(
     job_id: UUID,
     team_service: TeamEvaluationService,
@@ -237,17 +258,10 @@ async def process_evaluation_job(
         return
 
     try:
-        team_result = await team_service.evaluate(payload)
-        individual_result = await individual_service.evaluate_all(payload)
-        individual_bundle = assemble_individual_result(
+        result = await execute_evaluation(
             payload,
-            individual_result,
-        )
-        result = EvaluationJobResult(
-            debate_room_id=payload.debate_room_id,
-            team_reports=team_result.team_reports,
-            individual_reports=individual_bundle.individual_reports,
-            transcript_feedbacks=individual_bundle.transcript_feedbacks,
+            team_service,
+            individual_service,
         )
     except EvaluationExecutionError as exc:
         logger.warning(

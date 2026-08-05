@@ -12,10 +12,16 @@ from app.api.health import router as health_router
 from app.api.debate_contexts import router as debate_contexts_router
 from app.api.jobs import router as jobs_router
 from app.api.recorder import router as recorder_router
+from app.clients.gms_evaluation import GmsEvaluationLlmClient
 from app.core.config import get_settings
 from app.errors import DebateContextError, TranscriptionError
+from app.mq.consumer import EvaluationQueueConsumer
+from app.services.growth_feedback import GrowthFeedbackService
+from app.services.individual_evaluation import IndividualEvaluationService
 from app.services.recorder import LiveKitRoomAdapter, RecorderManager
 from app.services.recording_jobs import RecordingJobCoordinator
+from app.services.structured_llm import StructuredLlmExecutor
+from app.services.team_evaluation import TeamEvaluationService
 from app.stores.debate_context import debate_context_store
 
 
@@ -63,7 +69,19 @@ def create_app() -> FastAPI:
             recording_jobs=app.state.recording_jobs,
             context_store=debate_context_store,
         )
+        llm_client = GmsEvaluationLlmClient(settings)
+        llm_executor = StructuredLlmExecutor.from_settings(settings)
+        app.state.evaluation_consumer = EvaluationQueueConsumer(
+            settings,
+            team_service=TeamEvaluationService(llm_client, llm_executor),
+            individual_service=IndividualEvaluationService(
+                llm_client, llm_executor
+            ),
+            growth_service=GrowthFeedbackService(llm_client, llm_executor),
+        )
+        app.state.evaluation_consumer.start()
         yield
+        await app.state.evaluation_consumer.close()
         await app.state.recorder_manager.close()
 
     application = FastAPI(
