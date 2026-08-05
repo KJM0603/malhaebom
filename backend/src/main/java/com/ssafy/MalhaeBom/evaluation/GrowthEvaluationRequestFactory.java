@@ -34,7 +34,7 @@ public class GrowthEvaluationRequestFactory {
     List<IndividualReport> reports = new ArrayList<>(
         individualReportRepository
             .findTop5ByUserIdAndGrowthObservationJsonIsNotNullOrderByReportCreatedAtDesc(userId));
-    if (reports.size() < 3) {
+    if (reports.size() < 2) {
       return null;
     }
     Collections.reverse(reports);
