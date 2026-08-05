@@ -311,7 +311,11 @@ def test_two_sessions_generate_growth_report_and_audit() -> None:
     assert "단정할 수 있는 항목이 아직 충분하지 않아요" in (
         result.public_report.consistent_strengths_summary
     )
-    assert result.public_report.notable_growth_summary.startswith("최근 토론")
+    # needs_focus만 있어 improving 판정이 없으므로 두 요약 모두 코드 문장으로
+    # 바뀐다. 다음 행동과 총평은 LLM 문장을 그대로 쓴다.
+    assert result.public_report.notable_growth_summary.startswith(
+        "최근 2건의 기록만으로는"
+    )
     assert result.public_report.priority_next_action.startswith("주장 뒤에")
     assert result.public_report.overall_summary.startswith("존중하는 태도")
     assert len(result.public_report.criteria) == 4
@@ -323,6 +327,50 @@ def test_two_sessions_generate_growth_report_and_audit() -> None:
     assert len(result.input_fingerprint) == 64
     assert all(metric.sufficient for metric in result.audit.metrics)
     assert len(client.calls) == 1
+
+
+def test_notable_growth_summary_is_blocked_without_improving() -> None:
+    """improving 판정이 없으면 LLM 문장을 쓰지 않는다."""
+
+    client = MockGrowthClient(
+        [_narrative(status=GrowthStatus.CONSISTENTLY_STRONG)]
+    )
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(service.generate(_request([2, 2, 2])))
+
+    assert result.public_report is not None
+    assert result.public_report.notable_growth_summary.startswith("최근 3건")
+    assert "뚜렷하게 달라졌다고" in (
+        result.public_report.notable_growth_summary
+    )
+
+
+def test_notable_growth_summary_keeps_llm_narrative_when_improving() -> None:
+    client = MockGrowthClient([_narrative(status=GrowthStatus.IMPROVING)])
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(service.generate(_request([0, 1, 2])))
+
+    assert result.public_report is not None
+    assert result.public_report.notable_growth_summary.startswith("최근 토론")
+
+
+def test_summaries_do_not_name_screen_sections() -> None:
+    """화면 제목이 바뀌어도 AI 문장이 틀리지 않게 섹션 이름을 쓰지 않는다."""
+
+    client = MockGrowthClient(
+        [_narrative(status=GrowthStatus.NEEDS_FOCUS)]
+    )
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(service.generate(_request([0, 0, 0])))
+
+    assert result.public_report is not None
+    blocked = result.public_report.consistent_strengths_summary
+    assert "성장 내용" not in blocked
+    assert "눈에 띄게 성장한 점" not in blocked
+    assert "최근 달라진 점" not in blocked
 
 
 def test_consistently_strong_summary_keeps_llm_narrative() -> None:
