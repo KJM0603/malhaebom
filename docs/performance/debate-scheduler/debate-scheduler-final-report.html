@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>토론 상태 스케줄러 성능 개선 최종 통합 보고서 — S15P11A605-284</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --page: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --baseline: #c3c2b7;
+    --border: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; /* Before */
+    --series-2: #eb6834; /* After */
+    --series-3: #7a5fc0;
+    --good: #006300;
+    --bad: #b3261e;
+    --band: rgba(42,120,214,0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --page: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --muted: #898781;
+      --grid: #2c2c2a;
+      --baseline: #383835;
+      --border: rgba(255,255,255,0.10);
+      --series-1: #3987e5;
+      --series-2: #e07040;
+      --series-3: #9a83d8;
+      --good: #35c035;
+      --bad: #ef6a63;
+      --band: rgba(57,135,229,0.14);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    background: var(--page); color: var(--text-primary);
+    margin: 0; padding: 28px 16px 64px; line-height: 1.6;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; line-height: 1.35; }
+  h2 { font-size: 1.15rem; margin: 44px 0 10px; padding-top: 10px; border-top: 2px solid var(--grid); }
+  h3 { font-size: 0.98rem; margin: 24px 0 8px; }
+  .sub { color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 6px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.8rem; color: var(--text-secondary); margin: 10px 0 22px; }
+  .meta b { color: var(--text-primary); font-weight: 600; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin: 12px 0; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 14px 0; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; }
+  .tile .k { font-size: 0.76rem; color: var(--text-secondary); }
+  .tile .v { font-size: 1.38rem; font-weight: 680; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .d { font-size: 0.76rem; color: var(--good); margin-top: 2px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.8rem; color: var(--text-secondary); margin: 2px 2px 8px; }
+  .legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+  .sw1 { background: var(--series-1); } .sw2 { background: var(--series-2); } .sw3 { background: var(--series-3); }
+  .card svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: inherit; }
+  .ax { fill: var(--muted); font-size: 11px; }
+  .axt { fill: var(--text-secondary); font-size: 11px; }
+  .gl { stroke: var(--grid); stroke-width: 1; }
+  .bl { stroke: var(--baseline); stroke-width: 1.4; stroke-dasharray: 5 4; }
+  .l1 { stroke: var(--series-1); stroke-width: 2.2; fill: none; }
+  .l2 { stroke: var(--series-2); stroke-width: 2.2; fill: none; }
+  .m1 { fill: var(--series-1); } .m2 { fill: var(--series-2); } .m3 { fill: var(--series-3); }
+  .dl { fill: var(--text-secondary); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .band { fill: var(--band); }
+  .bandlab { fill: var(--muted); font-size: 10px; }
+  .chart-note { font-size: 0.76rem; color: var(--muted); margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.82rem; margin: 10px 0; }
+  th, td { padding: 6px 9px; text-align: right; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  th { color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  td.l, th.l { text-align: left; }
+  .scroll-x { overflow-x: auto; }
+  .pass { color: var(--good); font-weight: 700; }
+  .fail { color: var(--bad); font-weight: 700; }
+  .hold { color: var(--muted); font-weight: 700; }
+  .small { font-size: 0.8rem; color: var(--text-secondary); }
+  ul { padding-left: 20px; } li { margin: 5px 0; }
+  code { background: var(--grid); border-radius: 4px; padding: 1px 5px; font-size: 0.85em; }
+  /* architecture diagram */
+  .arch { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 720px) { .arch { grid-template-columns: 1fr; } }
+  .arch h4 { margin: 0 0 10px; font-size: 0.9rem; }
+  .arch .col { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .abox { border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.8rem; margin: 0 0 4px; background: var(--page); }
+  .abox b { font-size: 0.82rem; }
+  .abox .freq { float: right; color: var(--muted); font-size: 0.72rem; }
+  .arrow { text-align: center; color: var(--muted); font-size: 0.85rem; line-height: 1.1; margin: 0 0 4px; }
+  .abox.hot { border-color: var(--bad); }
+  .abox.cool { border-color: var(--good); }
+  .abox .desc { color: var(--text-secondary); font-size: 0.76rem; margin-top: 2px; }
+  .divider { border: none; border-top: 1px dashed var(--grid); margin: 12px 0; }
+  .badge { display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); vertical-align: 2px; margin-left: 6px; }
+  .badge.p { color: var(--good); border-color: var(--good); }
+  .footnote { font-size: 0.76rem; color: var(--muted); margin-top: 30px; border-top: 1px solid var(--grid); padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>토론 상태 스케줄러 성능 개선 — 최종 통합 보고서</h1>
+<div class="sub">Deadline 인덱스(Redis ZSET) 기반 재설계의 3단계 검증: 로컬 격리 하네스 → 홈서버 full-stack Before/After → 홈서버 E2E 시나리오(실참가자)</div>
+<div class="meta">
+  <span>Jira <b>S15P11A605-284</b></span>
+  <span>브랜치 <b>perf/S15P11A605-284-debate-session-performance</b></span>
+  <span>측정 기간 <b>2026-08-04 ~ 08-05 (KST)</b></span>
+  <span>Before <b>dev f0dfbbe / df03b2a</b></span>
+  <span>After <b>8e40ea8</b></span>
+</div>
+
+<div class="tiles">
+  <div class="tile"><div class="k">스케줄러 tick p50 — 홈서버 200방</div><div class="v">3,087 → 1.2 ms</div><div class="d">99.96% 감소</div></div>
+  <div class="tile"><div class="k">Redis 명령 — 로컬 500방·20 tick</div><div class="v">20,021 → 21</div><div class="d">99.895% 감소, 방 수 무관</div></div>
+  <div class="tile"><div class="k">유휴 LiveKit 호출 — 200방/240초</div><div class="v">13,417 → 0</div><div class="d">100% 제거</div></div>
+  <div class="tile"><div class="k">backend CPU — 홈서버 200방</div><div class="v">29.9 → 0.7 %</div><div class="d">스캔 비용 상수화</div></div>
+  <div class="tile"><div class="k">실환경 단계 전환 지연 (E2E)</div><div class="v">p50 +335 ms</div><div class="d">14표본, 누락 0 (기준 &lt;1초)</div></div>
+  <div class="tile"><div class="k">동시 만료 10건 burst (E2E)</div><div class="v">+345~382 ms</div><div class="d">단일 tick 일괄 처리</div></div>
+</div>
+
+<h2>1. 무엇을 왜 바꿨나</h2>
+<div class="card">
+  <p style="margin-top:0">
+  기존(Before) 스케줄러는 <b>500ms마다 전체 토론 세션을 스캔</b>했다. 방마다 Redis 세션을 다시 읽고
+  (<code>HGETALL</code> ×2), LiveKit 미디어 정책까지 매 tick 확인했기 때문에 비용이 <b>전체 방 수에 비례</b>했고,
+  tick 소요가 주기(500ms)를 넘는 순간 처리 주기가 무너졌다(홈서버 200방에서 실효 주기 약 3.6초 — 단계 만료
+  감지가 그만큼 지연). 개선(After)은 비용의 축을 "전체 방 수"에서 <b>"지금 실제로 일이 있는 방"</b>으로 옮겼다.
+  </p>
+  <div class="arch">
+    <div class="col">
+      <h4>Before — 전수 스캔 (dev <code>f0dfbbe</code>)</h4>
+      <div class="abox hot"><b>stage 스케줄러</b><span class="freq">500ms 주기</span>
+        <div class="desc">전체 세션 목록 조회 (<code>SMEMBERS</code> + <code>findAll</code>)</div></div>
+      <div class="arrow">↓ 모든 방에 대해 반복</div>
+      <div class="abox hot"><b>방마다 세션 재조회</b><span class="freq">2 × 방 수 / tick</span>
+        <div class="desc"><code>HGETALL</code> ×2 (<code>findById</code>)</div></div>
+      <div class="arrow">↓</div>
+      <div class="abox hot"><b>방마다 LiveKit 정책 확인</b><span class="freq">방 수 / tick</span>
+        <div class="desc">WAITING 방 포함 — 유휴 방에도 RoomService 호출</div></div>
+      <div class="arrow">↓</div>
+      <div class="abox"><b>만료 판정 → 단계 전환</b><div class="desc">비용이 방 수에 선형 → 주기 포화</div></div>
+    </div>
+    <div class="col">
+      <h4>After — deadline 인덱스 (<code>8e40ea8</code>)</h4>
+      <div class="abox cool"><b>stage 스케줄러</b><span class="freq">500ms 주기</span>
+        <div class="desc"><code>ZRANGEBYSCORE debate:schedule:stage-deadline</code> — <b>due 방만</b> 조회 (tick당 1회, 방 수 무관)</div></div>
+      <div class="arrow">↓ due인 방만</div>
+      <div class="abox"><b>단계 전환 처리</b><div class="desc">세션 로드·recorder rotate·정책 적용은 실제 전환 대상에만 발생</div></div>
+      <hr class="divider">
+      <div class="abox cool"><b>무결성 스캔</b><span class="freq">60초 주기</span>
+        <div class="desc">권위 세션과 ZSET 전수 대조 — 누락/오염 복구 (best-effort 쓰기의 안전망)</div></div>
+      <div class="abox cool"><b>media reconcile 스케줄러 (분리)</b><span class="freq">1초 tick / 방당 5초</span>
+        <div class="desc">별도 ZSET(<code>media-reconcile</code>)에 등록된 <b>활성 방만</b> LiveKit 정책 대조, batch 100</div></div>
+    </div>
+  </div>
+  <p class="small" style="margin-bottom:0">
+  ZSET 쓰기는 best-effort이므로 60초 무결성 스캔이 누락·stale 엔트리를 복구한다(§5 S5에서 실측 검증).
+  media reconcile 인덱스는 참가자 activate/reconcile 성공 시에만 등록되어 유휴 방은 구조적으로 LiveKit 호출 대상이 아니다.
+  </p>
+</div>
+
+<h2>2. 검증 캠페인 구조 — 3단계</h2>
+<div class="card">
+  <div class="scroll-x">
+  <table>
+    <tr><th class="l">단계</th><th class="l">환경</th><th class="l">비교</th><th class="l">커버 범위</th><th class="l">원문</th></tr>
+    <tr>
+      <td class="l"><b>① 로컬 격리 하네스</b><br><span class="small">2026-08-04</span></td>
+      <td class="l">개발 PC(Ultra 9 185H), 격리 Redis 컨테이너, LiveKit·JPA·recorder mock</td>
+      <td class="l">Before/After<br>1~500방, 5회 반복</td>
+      <td class="l">호출량 결정적 검증(counting), Redis 명령·tick 시간, media reconcile 주기 선정, 500방 동시만료 batch</td>
+      <td class="l"><code>final-results.md</code><br><code>before-environment.md</code></td>
+    </tr>
+    <tr>
+      <td class="l"><b>② 홈서버 full-stack (idle)</b><br><span class="small">2026-08-05 00:20~00:58</span></td>
+      <td class="l">홈서버(N100 4코어/15GiB), 전체 compose — 실제 Spring 스케줄러·Redis·LiveKit</td>
+      <td class="l">Before/After<br>WAITING 10~200방</td>
+      <td class="l">실 스택에서 스캔 비용 상수화·주기 유지·유휴 LiveKit 제거·JVM CPU 재현</td>
+      <td class="l"><code>homeserver-e2e-results.md</code></td>
+    </tr>
+    <tr>
+      <td class="l"><b>③ 홈서버 E2E 시나리오</b><br><span class="small">2026-08-05 00:00~01:30</span></td>
+      <td class="l">②와 동일 + <b>실참가자 시뮬레이터</b>(livekit SDK, 방당 2명 실제 미디어 송출)</td>
+      <td class="l">After 검증<br>S1~S6</td>
+      <td class="l">전환 정확도, IN_PROGRESS 유지 비용, 동시만료 burst, pause/resume 정합, 무결성 복구, media reconcile 실동작</td>
+      <td class="l"><code>homeserver-e2e-followup-results.md</code><br><code>homeserver-e2e-scenarios.md</code></td>
+    </tr>
+  </table>
+  </div>
+  <p class="small" style="margin-bottom:0">
+  ①은 재현성(5회 반복)과 결정적 호출량 검증, ②는 실제 스택에서의 Before/After 상대 비교, ③은 실제 미디어가 흐르는
+  full-stack 파이프라인(participant 접속 → recorder prepare → 시작 → 전환 → finalize → 종료)에서 After 아키텍처의
+  정합·부하 검증을 맡는다. ③의 S4·S5·S6은 After에서 새로 생긴 메커니즘이라 Before 비교가 성립하지 않는 정합 테스트다.
+  </p>
+</div>
+
+<h2>3. ① 로컬 격리 하네스 — Before/After</h2>
+
+<h3>3.1 Redis 명령 수: 방 수 비례 → 상수</h3>
+<div class="card">
+  <div class="legend"><span><span class="sw sw1"></span>Before</span><span><span class="sw sw2"></span>After</span></div>
+  <div id="c-local-cmds"></div>
+  <div class="chart-note">격리 Redis, 20 tick 기준 총 명령 수(로그 스케일). Before = <code>SMEMBERS 20 + HGETALL 2×방수×20 + RESETSTAT 1</code>, After = <code>ZRANGEBYSCORE 20 + RESETSTAT 1</code> — 모든 After 표본에서 <code>SMEMBERS=0, HGETALL=0</code>. WAITING과 IN_PROGRESS(비만료) 시나리오의 수치가 동일했다.</div>
+</div>
+
+<h3>3.2 tick p50: 500방에서 789ms → 0.58ms</h3>
+<div class="card">
+  <div class="legend"><span><span class="sw sw1"></span>Before</span><span><span class="sw sw2"></span>After</span></div>
+  <div id="c-local-p50"></div>
+  <div class="chart-note">WAITING 시나리오, 조합별 5회 중앙값(로그 스케일). IN_PROGRESS(비만료)도 동일 양상(500방 795.5ms → 0.635ms). Before 500방 p50 789ms는 스케줄 주기 500ms를 이미 초과 — 전수 스캔 구조가 backlog를 만든다는 신호.</div>
+  <div class="scroll-x">
+  <table>
+    <tr><th class="l">상태</th><th>방 수</th><th>Before 명령</th><th>After 명령</th><th>Before p50</th><th>After p50</th><th>Before p99</th><th>After p99</th></tr>
+    <tr><td class="l">WAITING</td><td>1</td><td>61</td><td>21</td><td>2.053ms</td><td>0.702ms</td><td>3.501ms</td><td>1.037ms</td></tr>
+    <tr><td class="l">WAITING</td><td>10</td><td>421</td><td>21</td><td>17.225ms</td><td>0.690ms</td><td>21.679ms</td><td>0.844ms</td></tr>
+    <tr><td class="l">WAITING</td><td>100</td><td>4,021</td><td>21</td><td>158.567ms</td><td>0.581ms</td><td>196.994ms</td><td>1.009ms</td></tr>
+    <tr><td class="l">WAITING</td><td>500</td><td>20,021</td><td>21</td><td>789.215ms</td><td>0.576ms</td><td>952.388ms</td><td>0.970ms</td></tr>
+    <tr><td class="l">IN_PROGRESS 비만료</td><td>500</td><td>20,021</td><td>21</td><td>795.539ms</td><td>0.635ms</td><td>960.424ms</td><td>0.882ms</td></tr>
+  </table>
+  </div>
+</div>
+
+<h3>3.3 LiveKit 정책 확인 90% 감소와 media reconcile 주기 선정</h3>
+<div class="card">
+  <p style="margin-top:0" class="small">
+  Before는 500ms마다 방 전체의 미디어 정책을 확인했다(100방·60초 = 12,000회). After는 정책 확인을 5초 주기
+  media reconcile 스케줄러로 분리해 <b>정확히 90% 감소</b>(100방 1,200회 / 500방 6,000회)를 달성했다.
+  주기·batch는 500방 backlog 실험으로 결정했다.
+  </p>
+  <div class="legend"><span><span class="sw sw3"></span>500방 · batch 100 기준 완료율</span></div>
+  <div id="c-media"></div>
+  <div class="chart-note">reconcile 주기별 이상 대비 실제 정책 호출 완료율(60초 창, 5회 반복). 1초 주기는 tick당 batch 100 상한 때문에 500방을 따라가지 못한다(6,000/30,000 = 20%, 종료 시 due 400방 잔존). <b>5초/batch 100</b>이 500방에서 완료율 100%·backlog 0을 만족해 기본값으로 채택. 100방에서는 세 주기 모두 100%.</div>
+</div>
+
+<h3>3.4 counting 하네스 — 호출량 결정적 검증</h3>
+<div class="card">
+  <div class="scroll-x">
+  <table>
+    <tr><th class="l">시나리오(60초=120 tick)</th><th>방 수</th><th>Before findAll</th><th>Before findById</th><th>Before 정책확인</th><th>After due 조회</th><th>After findById</th><th>After 정책확인</th></tr>
+    <tr><td class="l">WAITING</td><td>100</td><td>120</td><td>12,000</td><td>12,000</td><td>120</td><td>0</td><td>0</td></tr>
+    <tr><td class="l">WAITING</td><td>500</td><td>120</td><td>60,000</td><td>60,000</td><td>120</td><td>0</td><td>0</td></tr>
+    <tr><td class="l">IN_PROGRESS 비만료</td><td>100</td><td>120</td><td>12,000</td><td>12,000</td><td>120</td><td>0</td><td>0</td></tr>
+  </table>
+  </div>
+  <p class="small" style="margin-bottom:0">
+  5회 반복 모두 동일 수치 — 코드 예상값과 정확히 일치. 500방이 <b>정확히 동시에 만료</b>되는 극단 케이스는 batch 100 정책상
+  5 tick이 필요하며(JVM 내부 처리 tick p99 중앙값 16.8ms), 이 경우까지 "1초 이내 전환"으로 일반화하지 않는다(§6 판정 참고).
+  </p>
+</div>
+
+<h2>4. ② 홈서버 full-stack Before/After — WAITING 10~200방</h2>
+
+<h3>4.1 tick p50과 처리 주기: Before는 200방에서 포화</h3>
+<div class="card">
+  <div class="legend"><span><span class="sw sw1"></span>Before</span><span><span class="sw sw2"></span>After</span></div>
+  <div id="c-hs-p50"></div>
+  <div class="chart-note">실제 Spring 스케줄러 + Redis + LiveKit, 240초 창(로그 스케일). Before는 mock 하네스보다 훨씬 이른 규모(200방, p50 3,087ms)에서 포화 — 실제 LiveKit 왕복이 포함된 결과다. After는 모든 규모에서 p50 1.2~1.4ms.</div>
+  <div id="c-hs-ticks"></div>
+  <div class="chart-note">240초당 tick 처리 횟수. 이론상 480회(500ms 주기). Before는 tick이 길어질수록 횟수가 무너져(200방 66회 = 실효 주기 3.64초) <b>단계 만료 감지가 최대 3.6초 이상 지연</b>되는 상태. After는 478~479회로 주기 유지.</div>
+</div>
+
+<h3>4.2 유휴 LiveKit 호출 100% 제거, CPU 상수화</h3>
+<div class="card">
+  <div class="legend"><span><span class="sw sw1"></span>Before</span><span><span class="sw sw2"></span>After</span></div>
+  <div id="c-hs-livekit"></div>
+  <div class="chart-note">240초당 LiveKit RoomService 호출(ListParticipants). Before의 100~200방 구간 정체(≈13k)는 개선이 아니라 <b>처리량 한계</b>(tick 수 붕괴로 더 호출하지 못함). After는 WAITING 방이 media reconcile 인덱스에 등록되지 않아 구조적으로 0회 — 측정 내내 두 ZSET 크기 0 유지.</div>
+  <div class="scroll-x">
+  <table>
+    <tr><th>방 수</th><th>tick/240s (B→A)</th><th>p50 (B→A)</th><th>p99 (B→A)</th><th>JVM CPU (B→A)</th><th>LiveKit 호출 (B→A)</th></tr>
+    <tr><td>10</td><td>407 → 479</td><td>91.2 → 1.4ms</td><td>111.6 → 3.2ms</td><td>4.9 → 0.8%</td><td>4,078 → 0</td></tr>
+    <tr><td>50</td><td>258 → 479</td><td>422.5 → 1.2ms</td><td>617.3 → 2.1ms</td><td>17.2 → 0.7%</td><td>12,885 → 0</td></tr>
+    <tr><td>100</td><td>128 → 478</td><td>1,345.5 → 1.2ms</td><td>1,779.2 → 2.8ms</td><td>27.1 → 0.7%</td><td>12,797 → 0</td></tr>
+    <tr><td>200</td><td>66 → 478</td><td>3,087.0 → 1.2ms</td><td>3,704.4 → 2.6ms</td><td>29.9 → 0.7%</td><td>13,417 → 0</td></tr>
+  </table>
+  </div>
+</div>
+
+<h2>5. ③ 홈서버 E2E 시나리오 — 실참가자 S1~S6 (After 검증)</h2>
+<div class="card">
+  <p style="margin-top:0" class="small">
+  실제 미디어가 흐르는 조건을 만들기 위해 AI 컨테이너 안에서 livekit python SDK 시뮬레이터를 방당 2명 실행했다
+  (<code>token → connect → activate → publish(mic/cam) → reconcile</code> — 실제 프론트와 동일 플로우, 48kHz 오디오 송출).
+  모든 방이 recorder prepare → 단계 전환 → 녹음 finalize → 종료까지 full-stack 파이프라인을 완주했다.
+  </p>
+  <div class="scroll-x">
+  <table>
+    <tr><th class="l">시나리오</th><th class="l">판정</th><th class="l">핵심 수치</th></tr>
+    <tr><td class="l">S1 단계 전환 정확도</td><td class="l pass">PASS</td><td class="l">14표본 +86~+347ms, p50 +335ms — 기준 p99&lt;1,000ms, 누락 0</td></tr>
+    <tr><td class="l">S2 다수 방 유지 비용</td><td class="l pass">PASS</td><td class="l">IN_PROGRESS 5→10방에서 tick p50 0.9ms 불변, 스캔 호출 수 방 수 무관</td></tr>
+    <tr><td class="l">S3 동시 만료 burst (B=10)</td><td class="l pass">PASS</td><td class="l">10건 동시 만료 단일 tick 일괄 처리, 전환 +345~+382ms</td></tr>
+    <tr><td class="l">S4 pause/resume 인덱스 정합</td><td class="l pass">PASS</td><td class="l">ZSET 제거→동결→rebase 재등록(ms 일치)→재개 전환 +484ms</td></tr>
+    <tr><td class="l">S5 무결성 스캔 복구</td><td class="l pass">PASS</td><td class="l">고의 ZREM 복구 35.3초(≤60초), stale 엔트리 ≤25초 정리</td></tr>
+    <tr><td class="l">S6 media reconcile 실동작</td><td class="l pass">PASS</td><td class="l">정책 위반(강제 unmute) 교정 354ms, 원격 관찰자 확인</td></tr>
+  </table>
+  </div>
+</div>
+
+<h3>5.1 S1 — 단계 전환 정확도 (6단계×15초 × 2회)</h3>
+<div class="card">
+  <div id="c-s1"></div>
+  <div class="chart-note"><code>debate_transcript.spoken_at</code>(전환 트랜잭션 시각, ms 해상도) 기준 만료 시각 대비 지연.
+  n=14: min +86ms / p50 +335ms / max +347ms — 전부 500ms 폴링 1주기 안. Before가 200방 부하에서 보인 3.6초+ 지연과 대비.
+  부수 표본: 900초 장주기 스테이지의 실만료 5건도 +0~+433ms(§5.2의 S2 방).</div>
+</div>
+
+<h3>5.2 S2 — IN_PROGRESS 다수 방 유지 비용 (WAITING 100 배경 + 5→10방)</h3>
+<div class="card">
+  <div class="legend"><span><span class="sw sw1"></span>IN_PROGRESS 5방 (참가자 10)</span><span><span class="sw sw2"></span>IN_PROGRESS 10방 (참가자 20)</span></div>
+  <div id="c-s2"></div>
+  <div class="chart-note">240초 창의 Redis/LiveKit 호출량. <b>due 판정 스캔(<code>ZRANGEBYSCORE</code>)은 742→741로 방 수와 무관</b>(stage 500ms + media 1초 폴링의 주기 고정 비용).
+  방 수에 비례하는 것은 활성 방의 실작업뿐 — 세션 로드(<code>HGETALL</code>) 1,648→2,424, LiveKit <code>ListParticipants</code>(방당 5초 1회) 246→493.
+  backend 프로세스 CPU는 두 규모 모두 1% 미만(0.99% / 0.86%), tick p50 0.90~0.91ms, 주기 결손 0. 10방 재실행(run2)에서도 동일 수치 재현(745/2,429/491, p50 0.98ms) — 전환이 전혀 없는 run2 창의 tick max는 4.7ms.</div>
+</div>
+
+<h3>5.3 S3 — 동시 만료 burst (B=10, deadline 정렬 spread 37ms)</h3>
+<div class="card">
+  <div id="c-s3"></div>
+  <div class="chart-note">pause→정렬 resume으로 10방의 deadline을 37ms 안에 정렬한 뒤 만료. <b>단일 tick이 10건(stage 전환 9 + prep→stage1 1)을 일괄 처리</b> — 10건의 전환 커밋이 모두 동일 ms에 기록됐고 정렬 deadline 대비 +345~+382ms.
+  burst를 포함한 57초 창: tick p50 0.94ms 유지, 해당 tick의 총 소요는 2,683ms(10건의 recorder rotate·LiveKit 정책 적용 <code>MutePublishedTrack</code> 22회 포함 오케스트레이션) — 상태 전환 커밋은 +382ms 안에 모두 완료, 긴 tick이 미루는 것은 다음 폴링 1주기뿐.
+  burst 순간 backend 컨테이너 CPU 5.5%. 만료 직전 deadline ZSET 10 → 전환 후 차기 단계 재등록 → 정리 후 0.</div>
+</div>
+
+<h3>5.4 S4·S5·S6 — 정합 계열 요약</h3>
+<div class="card">
+  <div class="scroll-x">
+  <table>
+    <tr><th class="l">시나리오</th><th class="l">방법</th><th class="l">확인 사항</th></tr>
+    <tr>
+      <td class="l"><b>S4</b> pause/resume<br><span class="small">2단계×60초</span></td>
+      <td class="l">stage1 진행 중 pause 30초 → resume</td>
+      <td class="l">pause 시 deadline ZSET에서 제거(ZCARD 0)·남은 19초 동결 → resume 응답 stageEndsAt과 ZSET score가 <b>ms 단위 일치</b>(rebase 정확) → 재개 후 예정 만료 +484ms에 전환 → 종료 후 ZCARD 0, watchdog 오탐 0</td>
+    </tr>
+    <tr>
+      <td class="l"><b>S5</b> 무결성 복구<br><span class="small">2회 실행</span></td>
+      <td class="l">진행 중 방을 고의 <code>ZREM</code> + 존재하지 않는 방을 과거 score로 <code>ZADD</code>(stale)</td>
+      <td class="l">run2(1초 해상도): ZREM → <b>35.3초 후</b> 인덱스 자동 복원(60초 주기 상한 내), 복원 score가 세션 stageEndsAt과 ms 일치, 이후 정상 완주. run1: 스캔이 deadline 전에 복구해 전환 지연 +0.33초에 그침. stale 엔트리는 due 처리의 자가 정리 경로로 ≤25초 내 제거</td>
+    </tr>
+    <tr>
+      <td class="l"><b>S6</b> media reconcile<br><span class="small">2단계×120초</span></td>
+      <td class="l">비발언자가 <code>LocalAudioTrack.unmute()</code>로 정책 위반 주입</td>
+      <td class="l">IN_PROGRESS 진입 시 media ZSET 등록 확인 → 정책 파이프라인 실동작(PREPARING 전원 mute → stage1 발언자만 unmute) → 위반 주입 후 <b>354ms 만에 서버가 재mute</b>(원격 참가자 이벤트로 교차 확인) → 종료 후 두 ZSET 잔존 0. 부수 확인: 위반 시점이 자기 발언 차례면 교정하지 않음 — 정책 엔진이 발언자 여부를 정확히 반영</td>
+    </tr>
+  </table>
+  </div>
+</div>
+
+<h2>6. 종합 판정</h2>
+<div class="card">
+  <div class="scroll-x">
+  <table>
+    <tr><th class="l">완료 기준</th><th class="l">판정</th><th class="l">근거 (측정 단계)</th></tr>
+    <tr><td class="l">자동 전환 hot path의 전체 세션 스캔 제거</td><td class="l pass">PASS</td><td class="l">모든 After 표본 <code>SMEMBERS=0, HGETALL=0</code> (①), ZRANGEBYSCORE 상수 718~745회/240s (②③)</td></tr>
+    <tr><td class="l">idle 비용을 방 수와 무관한 due 조회로 제한</td><td class="l pass">PASS</td><td class="l">1~500방 Redis 명령 21회/20tick (①), 10~200방 tick p50 1.2~1.4ms·CPU 0.8% 이하 (②), IN_PROGRESS 5→10방 스캔 호출 불변 (③ S2)</td></tr>
+    <tr><td class="l">불필요한 LiveKit 정책 확인 90% 이상 감소</td><td class="l pass">PASS</td><td class="l">100·500방 60초 기준 정확히 90% 감소 (①), 유휴 방 호출 0 (②)</td></tr>
+    <tr><td class="l">media reconcile(5초/batch 100)의 500방 backlog 제거</td><td class="l pass">PASS</td><td class="l">5회 모두 완료율 100%·pending 0 (①), 실동작·교정 354ms (③ S6)</td></tr>
+    <tr><td class="l">batch 범위 내 자동 전환 1초 이내</td><td class="l pass">PASS</td><td class="l">로컬 JVM 100방 burst 처리 max 18.0ms (①), <b>실환경 B=10 동시 만료 +345~+382ms</b> (③ S3), 단건 p50 +335ms (③ S1)</td></tr>
+    <tr><td class="l">500ms 스케줄 주기 유지</td><td class="l pass">PASS</td><td class="l">모든 After 창 240초당 478회 이상 (②), E2E S2 측정 창(5·10방)에서 주기 결손 0 (③)</td></tr>
+    <tr><td class="l">파생 인덱스 자가 치유(무결성)</td><td class="l pass">PASS</td><td class="l">고의 파괴 복구 35.3초·stale 정리 (③ S5), pause/resume 정합 (③ S4)</td></tr>
+    <tr><td class="l">500방 동시 만료 + 실 LiveKit 포함 p99 1초</td><td class="l hold">NOT ESTABLISHED</td><td class="l">batch 100 정책상 500방 동시 만료는 5 tick 필요 (①). 실측은 B=10까지 — 그 이상은 측정 장비 한계(§7)</td></tr>
+    <tr><td class="l">상태 전환 정합성 회귀 없음</td><td class="l pass">PASS</td><td class="l">Backend·격리 Redis 통합 테스트 (①, WORKLOG), E2E 전 방 full-stack 완주 (③)</td></tr>
+  </table>
+  </div>
+</div>
+
+<h2>7. 한계와 이관 항목</h2>
+<div class="card">
+  <ul style="margin:0">
+    <li><b>부하 상한</b>: E2E 실측은 IN_PROGRESS 10방·동시 만료 10건까지다. 병목은 backend(CPU 1% 미만)가 아니라
+      <b>측정 장비</b> — 참가자 시뮬레이터가 프로세스당 CPU 7~16%를 소모해(3단계 최적화 후에도 libwebrtc 상주 비용이 지배)
+      4코어 N100에서 참가자 20개가 상한이었다. 20방·B=25 이상은 부하 발생기를 분리할 수 있는 스테이징/운영 부하 테스트로 이관.</li>
+    <li><b>절대값 주의</b>: 홈서버(N100)·개발 PC 수치는 상대 비교용이며 운영 EC2 지연이 아니다.</li>
+    <li><b>미포함 경로</b>: STT 실경로(GMS 키 부재로 <code>GMS_NOT_CONFIGURED</code> 실패 콜백 경로만 포함)·평가 생성·SSE heartbeat 부하.</li>
+    <li><b>설계상 비목표 유지</b>: 다중 backend replica의 분산 claim, 재시작 후 media 인덱스 완전 복구,
+      media ZSET 전수 무결성 스캔(세션 상태만으로 participant 활성화 성공을 판별할 수 없어 의도적으로 제외 — 누락은 activate/reconcile 성공 시 재등록, stale은 due 처리 시 제거).</li>
+    <li><b>실행 횟수</b>: ①은 조합별 5회, ②는 조합별 1회(창 내 시계열 안정 확인), ③은 조합별 1~2회. burst tail(p99)은 B=10 단일 실행 기준.</li>
+    <li><b>측정 보정</b>: backend의 <code>stageEndsAt</code> 직렬화가 KST 벽시계에 <code>Z</code> 접미사를 붙여 측정 스크립트에서 +09:00 보정을 적용했다(산식이 전부 상대 차이 기반이라 결과 무영향).</li>
+  </ul>
+</div>
+
+<h2>8. 원문 문서·원시 데이터</h2>
+<div class="card">
+  <ul style="margin:0">
+    <li><code>final-results.md</code> — ① 로컬 하네스 최종 결과 (원시: <code>final-*-results.csv</code> 4종)</li>
+    <li><code>before-environment.md</code> — ① Before 기준선 측정 환경·결과 (원시: <code>before-results.csv</code>)</li>
+    <li><code>homeserver-e2e-results.md</code> — ② 홈서버 Before/After 실측 (원시: <code>homeserver-e2e-results.csv</code>, 시각화: <code>debate-scheduler-homeserver-report.html</code>)</li>
+    <li><code>homeserver-e2e-scenarios.md</code> — ③ 시나리오 설계 (S1~S6 목적·구성·합격 기준)</li>
+    <li><code>homeserver-e2e-followup-results.md</code> — ③ S1~S6 실측 결과</li>
+    <li><code>WORKLOG.md</code> — 전 과정 이벤트 로그 (발견·결정·실패·수정 이력)</li>
+  </ul>
+</div>
+
+<div class="footnote">
+  토론 상태 스케줄러 성능 개선 최종 통합 보고서 · S15P11A605-284 · 측정 2026-08-04~05 (KST) ·
+  Before: dev <code>f0dfbbe</code>(홈서버) / <code>df03b2a</code>(로컬) · After: <code>8e40ea8</code> + 계측 패치(스케줄러 코드 무변경) ·
+  홈서버: Intel N100 4코어 / 15GiB / Ubuntu 24.04 · 이 문서는 위 원문 보고서들의 수치를 재구성한 통합본이며 판정의 원천은 각 원문이다.
+</div>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs, parent) {
+    var node = document.createElementNS(SVGNS, tag);
+    for (var key in attrs) node.setAttribute(key, attrs[key]);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function text(str, attrs, parent) {
+    var node = el("text", attrs, parent);
+    node.textContent = str;
+    return node;
+  }
+  function fmt(v) {
+    return v.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  }
+
+  // Log-scale line chart with two series.
+  function lineLog(id, cfg) {
+    var W = 860, H = 300, L = 64, R = 18, T = 16, B = 42;
+    var root = document.getElementById(id);
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": cfg.label }, root);
+    var lmin = Math.log10(cfg.yMin), lmax = Math.log10(cfg.yMax);
+    function ypos(v) { return T + (H - T - B) * (1 - (Math.log10(v) - lmin) / (lmax - lmin)); }
+    function xpos(i) { return L + (W - L - R) * (cfg.x.length === 1 ? 0.5 : i / (cfg.x.length - 1)); }
+    // gridlines at powers of ten
+    for (var e = Math.ceil(lmin); e <= Math.floor(lmax); e++) {
+      var gy = ypos(Math.pow(10, e));
+      el("line", { x1: L, x2: W - R, y1: gy, y2: gy, "class": "gl" }, svg);
+      text(fmt(Math.pow(10, e)) + (cfg.unit || ""), { x: L - 8, y: gy + 4, "text-anchor": "end", "class": "ax" }, svg);
+    }
+    if (cfg.refY) {
+      var ry = ypos(cfg.refY.value);
+      el("line", { x1: L, x2: W - R, y1: ry, y2: ry, "class": "bl" }, svg);
+      text(cfg.refY.label, { x: W - R, y: ry - 6, "text-anchor": "end", "class": "bandlab" }, svg);
+    }
+    cfg.x.forEach(function (xv, i) {
+      text(String(xv), { x: xpos(i), y: H - B + 20, "text-anchor": "middle", "class": "axt" }, svg);
+    });
+    text(cfg.xLabel, { x: (L + W - R) / 2, y: H - 6, "text-anchor": "middle", "class": "ax" }, svg);
+    cfg.series.forEach(function (s, si) {
+      var d = s.values.map(function (v, i) { return (i ? "L" : "M") + xpos(i) + " " + ypos(v); }).join(" ");
+      el("path", { d: d, "class": "l" + (si + 1) }, svg);
+      s.values.forEach(function (v, i) {
+        el("circle", { cx: xpos(i), cy: ypos(v), r: 4, "class": "m" + (si + 1) }, svg);
+        var above = si === 0;
+        text(fmt(v), { x: xpos(i), y: ypos(v) + (above ? -9 : 16), "text-anchor": "middle", "class": "dl" }, svg);
+      });
+    });
+  }
+
+  // Grouped bar chart (linear scale).
+  function bars(id, cfg) {
+    var W = 860, H = 280, L = 56, R = 14, T = 18, B = 42;
+    var root = document.getElementById(id);
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": cfg.label }, root);
+    var max = cfg.yMax;
+    function ypos(v) { return T + (H - T - B) * (1 - v / max); }
+    var steps = cfg.ySteps || 4;
+    for (var s = 0; s <= steps; s++) {
+      var val = max * s / steps, gy = ypos(val);
+      el("line", { x1: L, x2: W - R, y1: gy, y2: gy, "class": "gl" }, svg);
+      text(fmt(val), { x: L - 8, y: gy + 4, "text-anchor": "end", "class": "ax" }, svg);
+    }
+    if (cfg.refY) {
+      var ry = ypos(cfg.refY.value);
+      el("line", { x1: L, x2: W - R, y1: ry, y2: ry, "class": "bl" }, svg);
+      text(cfg.refY.label, { x: W - R, y: ry - 6, "text-anchor": "end", "class": "bandlab" }, svg);
+    }
+    var nGroups = cfg.categories.length, nSeries = cfg.series.length;
+    var groupW = (W - L - R) / nGroups;
+    var barW = Math.min(46, groupW * 0.7 / nSeries);
+    cfg.categories.forEach(function (cat, gi) {
+      var cx = L + groupW * (gi + 0.5);
+      text(String(cat), { x: cx, y: H - B + 20, "text-anchor": "middle", "class": "axt" }, svg);
+      cfg.series.forEach(function (s, si) {
+        var v = s.values[gi];
+        var x = cx - (nSeries * barW) / 2 + si * barW;
+        var y = ypos(v);
+        el("rect", { x: x + 1, y: y, width: barW - 2, height: Math.max(1.5, ypos(0) - y), rx: 3, "class": "m" + (si + 1) }, svg);
+        text(fmt(v), { x: x + barW / 2, y: y - 5, "text-anchor": "middle", "class": "dl" }, svg);
+      });
+    });
+    text(cfg.xLabel || "", { x: (L + W - R) / 2, y: H - 6, "text-anchor": "middle", "class": "ax" }, svg);
+  }
+
+  // Dot strip for latency samples.
+  function dotStrip(id, cfg) {
+    var W = 860, H = 150, L = 20, R = 20, T = 34, B = 34;
+    var root = document.getElementById(id);
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": cfg.label }, root);
+    var max = cfg.xMax;
+    function xpos(v) { return L + (W - L - R) * (v / max); }
+    // shaded band = one polling cycle
+    el("rect", { x: xpos(0), y: T, width: xpos(cfg.band) - xpos(0), height: H - T - B, "class": "band" }, svg);
+    text(cfg.bandLabel, { x: xpos(cfg.band) - 6, y: T + 14, "text-anchor": "end", "class": "bandlab" }, svg);
+    for (var v = 0; v <= max; v += cfg.step) {
+      var gx = xpos(v);
+      el("line", { x1: gx, x2: gx, y1: T, y2: H - B, "class": "gl" }, svg);
+      text(v + "ms", { x: gx, y: H - B + 18, "text-anchor": "middle", "class": "ax" }, svg);
+    }
+    var mid = T + (H - T - B) / 2;
+    el("line", { x1: L, x2: W - R, y1: mid, y2: mid, "class": "gl" }, svg);
+    cfg.groups.forEach(function (g, gi) {
+      var y = cfg.groups.length === 1 ? mid : T + (H - T - B) * (gi + 1) / (cfg.groups.length + 1);
+      g.values.forEach(function (v) {
+        el("circle", { cx: xpos(v), cy: y, r: 5.5, "class": g.cls, opacity: 0.82 }, svg);
+      });
+      if (g.name) text(g.name, { x: L + 2, y: y - 12, "class": "bandlab" }, svg);
+    });
+    if (cfg.note) text(cfg.note, { x: W - R, y: T - 8, "text-anchor": "end", "class": "bandlab" }, svg);
+  }
+
+  // === data (verified against source reports) ===
+
+  // 3.1 local isolated Redis: total commands per 20 ticks
+  lineLog("c-local-cmds", {
+    label: "로컬 격리 Redis 총 명령 수",
+    x: [1, 10, 100, 500], xLabel: "방 수 (WAITING)",
+    yMin: 10, yMax: 30000, unit: "",
+    series: [
+      { values: [61, 421, 4021, 20021] },
+      { values: [21, 21, 21, 21] }
+    ]
+  });
+
+  // 3.2 local isolated Redis: tick p50
+  lineLog("c-local-p50", {
+    label: "로컬 격리 Redis tick p50",
+    x: [1, 10, 100, 500], xLabel: "방 수 (WAITING, 5회 중앙값)",
+    yMin: 0.1, yMax: 2000, unit: "ms",
+    refY: { value: 500, label: "스케줄 주기 500ms" },
+    series: [
+      { values: [2.053, 17.225, 158.567, 789.215] },
+      { values: [0.702, 0.690, 0.581, 0.576] }
+    ]
+  });
+
+  // 3.3 media reconcile completion rate at 500 rooms
+  bars("c-media", {
+    label: "media reconcile 주기별 완료율 (500방)",
+    categories: ["1초 주기", "2초 주기", "5초 주기 (채택)"],
+    xLabel: "reconcile 주기 — 완료율 % (이상 대비 실제 정책 호출)",
+    yMax: 100, ySteps: 4,
+    series: [{ values: [20, 40, 100] }]
+  });
+  // recolor single series to series-3
+  (function () {
+    var svg = document.getElementById("c-media").querySelector("svg");
+    svg.querySelectorAll("rect.m1").forEach(function (r) { r.setAttribute("class", "m3"); });
+  })();
+
+  // 4.1 homeserver tick p50
+  lineLog("c-hs-p50", {
+    label: "홈서버 tick p50",
+    x: [10, 50, 100, 200], xLabel: "WAITING 방 수 (240초 창)",
+    yMin: 0.5, yMax: 10000, unit: "ms",
+    refY: { value: 500, label: "스케줄 주기 500ms" },
+    series: [
+      { values: [91.2, 422.5, 1345.5, 3087.0] },
+      { values: [1.4, 1.2, 1.2, 1.2] }
+    ]
+  });
+
+  // 4.1b homeserver ticks per 240s
+  bars("c-hs-ticks", {
+    label: "홈서버 240초당 tick 처리 횟수",
+    categories: ["10방", "50방", "100방", "200방"],
+    xLabel: "tick 처리 횟수 / 240초",
+    yMax: 500, ySteps: 5,
+    refY: { value: 480, label: "이론 상한 480회 (500ms 주기)" },
+    series: [
+      { values: [407, 258, 128, 66] },
+      { values: [479, 479, 478, 478] }
+    ]
+  });
+
+  // 4.2 homeserver LiveKit calls
+  bars("c-hs-livekit", {
+    label: "홈서버 LiveKit 호출",
+    categories: ["10방", "50방", "100방", "200방"],
+    xLabel: "LiveKit RoomService 호출 / 240초 (After는 전 구간 0회)",
+    yMax: 15000, ySteps: 5,
+    series: [
+      { values: [4078, 12885, 12797, 13417] },
+      { values: [0, 0, 0, 0] }
+    ]
+  });
+
+  // 5.1 S1 transition delays (run1 + run2, 14 samples)
+  dotStrip("c-s1", {
+    label: "S1 단계 전환 지연 분포",
+    xMax: 600, step: 100, band: 500, bandLabel: "폴링 1주기(500ms) 이내",
+    note: "n=14 · min +86 · p50 +335 · max +347ms",
+    groups: [
+      { name: "run1", cls: "m1", values: [86, 314, 343, 335, 346, 337, 346] },
+      { name: "run2", cls: "m2", values: [250, 300, 347, 334, 340, 334, 334] }
+    ]
+  });
+
+  // 5.2 S2 scaling: constant scan vs linear per-room work
+  bars("c-s2", {
+    label: "S2 유지 비용 스케일링",
+    categories: ["ZRANGEBYSCORE (due 스캔)", "HGETALL (세션 로드)", "LiveKit ListParticipants"],
+    xLabel: "호출 수 / 240초 — 스캔은 상수, 실작업만 방 수 비례",
+    yMax: 2600, ySteps: 4,
+    series: [
+      { values: [742, 1648, 246] },
+      { values: [741, 2424, 493] }
+    ]
+  });
+
+  // 5.3 S3 burst delays (10 transitions in one tick)
+  dotStrip("c-s3", {
+    label: "S3 동시 만료 전환 지연",
+    xMax: 600, step: 100, band: 500, bandLabel: "폴링 1주기(500ms) 이내",
+    note: "B=10 · deadline 정렬 spread 37ms · 전환 커밋 동일 ms · +345~+382ms",
+    groups: [
+      { name: "동시 만료 10건 (stage 전환 9 + prep 전환 1)", cls: "m2", values: [374, 378, 382, 380, 369, 372, 375, 380, 345, 375] }
+    ]
+  });
+})();
+</script>
+</body>
+</html>
