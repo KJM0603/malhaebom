@@ -18,11 +18,21 @@ class GeneratedEvidenceFeedback(BaseModel):
 
 
 class GeneratedCriterion(BaseModel):
-    """코드가 T1~T4 또는 P1~P4에 결합할 기준 평가 내용."""
+    """코드가 T1~T4 또는 P1~P4에 결합할 기준 평가 내용.
 
-    rating: Rating
+    필드 선언 순서는 생성 순서다.  strict Structured Outputs는 schema의
+    property 순서대로 키를 생성하므로, `rating`을 앞에 두면 모델이 관찰을
+    쓰기 전에 판정을 확정하고 뒤이어 그 판정을 정당화하는 문장을 쓴다.
+    관찰과 개선점을 먼저 쓰게 해서 근거가 판정을 이끌도록 한다.
+
+    `rating`은 `evidence_feedbacks`보다 앞에 둔다.  not_assessable이면 근거를
+    비워야 하므로(아래 validator), 근거를 먼저 생성하면 판정과 충돌해 검증
+    실패가 늘어난다.
+    """
+
     observation: str = Field(min_length=1)
     improvement: str = Field(min_length=1)
+    rating: Rating
     evidence_feedbacks: list[GeneratedEvidenceFeedback] = Field(
         default_factory=list,
         max_length=2,
@@ -66,8 +76,9 @@ class GeneratedUtteranceCriterionFeedback(BaseModel):
 
 
 class GeneratedUtteranceFeedback(BaseModel):
-    """코드가 입력 발언 순서와 P1~P4에 결합할 발언 피드백."""
+    """LLM이 선정한 주요 발언과 P1~P4 발언별 피드백."""
 
+    transcript_index: int = Field(ge=0)
     p1: GeneratedUtteranceCriterionFeedback | None
     p2: GeneratedUtteranceCriterionFeedback | None
     p3: GeneratedUtteranceCriterionFeedback | None
@@ -122,7 +133,9 @@ class IndividualEvaluationGenerationResult(BaseModel):
     p2: GeneratedCriterion
     p3: GeneratedCriterion
     p4: GeneratedCriterion
-    utterance_feedbacks: list[GeneratedUtteranceFeedback]
+    utterance_feedbacks: list[GeneratedUtteranceFeedback] = Field(
+        max_length=5,
+    )
     growth_metrics: list[GeneratedGrowthMetricObservation]
 
     @model_validator(mode="after")

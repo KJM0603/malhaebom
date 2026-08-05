@@ -9,6 +9,7 @@ from app.schemas.evaluation import (
     EvaluationTranscript,
     TeamSide,
 )
+from app.services.evaluation_material import key_utterance_limit
 
 
 @dataclass(frozen=True)
@@ -82,14 +83,20 @@ SYSTEM_PROMPT = f"""
 4. 각 기준의 transcript_feedbacks는 대상 사용자 소유 발언만 참조한다.
 5. priority_improvement는 다음 토론에서 실행할 가장 중요한 행동 하나로 작성한다.
 6. criteria의 transcript_feedbacks는 P1~P4 판정을 뒷받침하는 대표 근거다.
-7. utterance_feedbacks는 대표 근거와 별개로 대상 사용자의 완료 발언 입력
-   순서와 같은 순서·개수로 작성한다.
-8. 평가 가능한 발언에는 관련된 P1~P4 feedbacks를 하나 이상 작성한다.
-9. 내용이 너무 짧거나 STT 품질 때문에 평가할 수 없는 발언도 누락하지 말고
-   가장 관련 있는 criterion_code의 feedback을 하나 작성한다. quoted_text는
-   확인 가능한 원문을 그대로 사용하고, observation에 판단 불가 이유를,
-   improvement에 평가 자료 확보 후 안내 가능하다는 내용을 작성하며
-   suggested_phrase는 null로 반환한다.
+7. utterance_feedbacks는 모든 발언이 아니라 아래 주요 발언 선정 규칙을
+   통과한 발언에만 작성한다.
+8. 인사·진행 확인·추임새·대상이 불명확한 단순 동의·미완성 문장·STT 잡음·
+   발언 포기·무관한 주변 대화·내용 변화 없는 반복 발언은 주요 발언에서 제외한다.
+9. 핵심 주장, 핵심 근거, 중요한 질문·답변·반론, 논증 변화, 역할의 핵심 행동,
+   구체적인 교육적 피드백 가치 중 하나 이상이 있는 발언만 후보로 삼는다.
+10. 후보 중 쟁점 중요도, 논증 내용, 상호작용 영향, 역할 중요도, 피드백 가치,
+    비반복성을 비교해 대표 발언만 선택한다. 내부 점수나 제외 사유는 출력하지 않는다.
+11. 같은 주장이나 같은 오류를 반복한 발언은 대표 발언 하나만 선택한다.
+12. 가능하면 강점을 보여 주는 발언과 우선 개선할 발언을 균형 있게 선택하되,
+    조건을 충족하지 않는 발언을 개수를 채우기 위해 선택하지 않는다.
+13. not_assessable 기준을 채우기 위해 주요 발언이나 피드백을 만들지 않는다.
+14. 주요 발언 하나는 관련 있는 여러 P1~P4와 연결할 수 있지만 억지로 모든
+    기준에 연결하지 않는다.
 
 출력 규칙:
 1. 대상 사용자 한 명의 provider 전용 JSON 객체만 반환한다.
@@ -99,8 +106,9 @@ SYSTEM_PROMPT = f"""
    이 값들은 코드가 입력에서 결합한다.
 5. 기준별 evidence_feedbacks의 transcript_index에는 대상 발언에 표시된
    target_index만 사용한다.
-6. utterance_feedbacks의 각 항목은 p1~p4 중 관련 기준만 객체로 작성하고
-   관련 없는 기준은 null로 반환한다.
+6. utterance_feedbacks의 각 항목에 선택한 대상 발언의 transcript_index를
+   target_index 값으로 작성하고, p1~p4 중 관련 기준만 객체로 작성한다.
+   관련 없는 기준과 not_assessable 기준은 null로 반환한다.
 7. rating은 정의된 영문 enum 값을 사용한다.
 8. 판단 불가 이유를 위한 별도 필드를 만들지 말고 observation을 사용한다.
 9. growth_metrics는 위 9개 지표를 정확히 한 번씩 포함한다.
@@ -159,6 +167,7 @@ def build_individual_evaluation_prompts(
         transcript.transcript_id: index
         for index, transcript in enumerate(target_transcripts)
     }
+    maximum_key_utterances = key_utterance_limit(target_transcripts)
     rendered_transcripts: list[str] = []
     for _, _, _, side, team_name, user_id, transcript in transcript_rows:
         relation = (
@@ -189,16 +198,17 @@ def build_individual_evaluation_prompts(
 - side: {target_side.value}
 - team_name: {target_team_name}
 - 대상 발언 target_index: {list(range(len(target_transcripts)))}
-- utterance_feedbacks 필수 항목 수: {len(target_transcripts)}
+- 주요 발언 최대 선택 수: {maximum_key_utterances}
 
 전체 전사문:
 {transcript_text}
 
 전체 전사문은 맥락으로만 참고하고 대상 사용자의 발언만 근거로
-priority_improvement, P1~P4 평가, 대상 사용자의 모든 완료 발언에 대한
+priority_improvement, P1~P4 평가, 선정된 주요 발언에 대한
 utterance_feedbacks와 9개 growth_metrics를 지정된 JSON 구조로 반환하라.
-utterance_feedbacks 배열의 0번 항목은 target_index=0 발언, 1번 항목은
-target_index=1 발언에 대응하도록 입력 순서를 그대로 지켜라.
+utterance_feedbacks는 최대 {maximum_key_utterances}개이며 주요 발언 조건을
+충족하는 발언이 없으면 빈 배열로 반환하라. 각 항목의 transcript_index에는
+해당 발언의 target_index를 사용하라.
 """.strip()
     return IndividualEvaluationPrompts(
         system_prompt=SYSTEM_PROMPT,

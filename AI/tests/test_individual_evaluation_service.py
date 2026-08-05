@@ -1,6 +1,7 @@
 """mock client 기반 개인 평가 및 근거 검증 테스트."""
 
 import asyncio
+from copy import deepcopy
 from datetime import datetime, timedelta
 import json
 
@@ -137,6 +138,7 @@ def _report(*, evidence_index: int = 0) -> dict:
         },
         "utterance_feedbacks": [
             {
+                "transcript_index": 0,
                 "p1": {
                     "observation": "이 발언에서 주장이 확인됩니다.",
                     "improvement": "근거와의 연결을 덧붙여 보세요.",
@@ -234,6 +236,24 @@ def test_service_skips_client_for_user_without_transcript() -> None:
     )
 
 
+def _request_with_target_contents(contents: list[str]) -> EvaluationRequest:
+    payload = _request().model_dump()
+    target = payload["teams"][0]["users"][0]
+    template = target["transcripts"][0]
+    target["transcripts"] = [
+        {
+            **template,
+            "transcript_id": 110 + index,
+            "stage_order": index + 1,
+            "content": content,
+            "spoken_at": template["spoken_at"] + timedelta(minutes=index),
+            "ended_at": template["ended_at"] + timedelta(minutes=index),
+        }
+        for index, content in enumerate(contents)
+    ]
+    return EvaluationRequest.model_validate(payload)
+
+
 def test_service_skips_client_for_fragment_only_transcript() -> None:
     """빈말·한두 단어 전사는 개선 필요가 아니라 판단 불가로 처리한다."""
 
@@ -286,8 +306,8 @@ def test_service_rejects_invalid_json() -> None:
         asyncio.run(_service(client).evaluate_user(_request(), 101))
 
 
-def test_service_rejects_missing_utterance_feedback() -> None:
-    """대상 사용자의 완료 발언이 하나라도 누락되면 결과를 거부한다."""
+def test_service_allows_no_key_utterance_feedback() -> None:
+    """주요 발언 조건을 충족하지 않으면 발언별 피드백은 비어도 된다."""
 
     payload = _report()
     payload["utterance_feedbacks"] = []
@@ -295,8 +315,98 @@ def test_service_rejects_missing_utterance_feedback() -> None:
         [json.dumps(payload, ensure_ascii=False)]
     )
 
+    result = asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+    assert result.utterance_feedbacks == []
+
+
+def test_service_rejects_key_utterance_index_outside_target() -> None:
+    """주요 발언은 대상 사용자의 target_index만 참조해야 한다."""
+
+    payload = _report()
+    payload["utterance_feedbacks"][0]["transcript_index"] = 1
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
     with pytest.raises(EvaluationRetryExhaustedError):
         asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_rejects_non_substantive_key_utterance() -> None:
+    """추임새·맞장구 발언은 주요 발언으로 선정할 수 없다."""
+
+    request = _request_with_target_contents(
+        [
+            "사회적 비용을 줄이기 위해 제한해야 합니다.",
+            "네 그렇습니다 맞아요",
+        ]
+    )
+    payload = _report()
+    payload["utterance_feedbacks"][0]["transcript_index"] = 1
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(request, 101))
+
+
+def test_service_rejects_duplicate_key_utterance_selection() -> None:
+    """같은 주요 발언을 여러 번 선택할 수 없다."""
+
+    payload = _report()
+    payload["utterance_feedbacks"].append(
+        deepcopy(payload["utterance_feedbacks"][0])
+    )
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_rejects_feedback_for_not_assessable_criterion() -> None:
+    """판단 불가 기준을 채우기 위한 발언별 피드백을 생성하지 않는다."""
+
+    payload = _report()
+    payload["p1"] = {
+        "rating": "not_assessable",
+        "observation": "판단할 발언이 없습니다.",
+        "improvement": "평가 가능한 발언이 필요합니다.",
+        "evidence_feedbacks": [],
+    }
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_enforces_v111_key_utterance_count_limit() -> None:
+    """실질 발언 1~3개인 참여자는 주요 발언을 최대 2개만 선택한다."""
+
+    request = _request_with_target_contents(
+        [
+            "학교에서 휴대폰 사용을 제한해야 합니다.",
+            "수업에 집중할 수 있다는 이유가 있습니다.",
+            "보관함을 사용하면 문제를 줄일 수 있습니다.",
+        ]
+    )
+    payload = _report()
+    template = payload["utterance_feedbacks"][0]
+    payload["utterance_feedbacks"] = [
+        {**deepcopy(template), "transcript_index": index}
+        for index in range(3)
+    ]
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(request, 101))
 
 
 def test_service_rejects_growth_evidence_index_outside_target() -> None:

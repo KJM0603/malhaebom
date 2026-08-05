@@ -33,7 +33,11 @@ from app.schemas.growth_observation import (
     SessionMetricObservation,
     empty_growth_observation,
 )
-from app.services.evaluation_material import has_assessable_material
+from app.services.evaluation_material import (
+    assess_transcript_text,
+    has_assessable_material,
+    key_utterance_limit,
+)
 from app.services.structured_llm import StructuredLlmExecutor
 
 
@@ -127,8 +131,9 @@ def _ordered_user_transcripts(
 
 def _validate_generated_individual_result(
     generated: IndividualEvaluationGenerationResult,
-    transcript_count: int,
+    transcripts: list[EvaluationTranscript],
 ) -> None:
+    transcript_count = len(transcripts)
     for field_name in ("p1", "p2", "p3", "p4"):
         criterion = getattr(generated, field_name)
         if any(
@@ -139,10 +144,50 @@ def _validate_generated_individual_result(
                 "individual evidence index is outside the target transcript "
                 "list"
             )
-    if len(generated.utterance_feedbacks) != transcript_count:
+
+    selected_indexes = [
+        feedback.transcript_index
+        for feedback in generated.utterance_feedbacks
+    ]
+    if any(index >= transcript_count for index in selected_indexes):
         raise IndividualEvaluationResponseError(
-            "utterance feedback count must match target transcript count"
+            "key utterance index is outside the target transcript list"
         )
+    if len(selected_indexes) != len(set(selected_indexes)):
+        raise IndividualEvaluationResponseError(
+            "key utterance indexes must be unique"
+        )
+    if len(selected_indexes) > key_utterance_limit(transcripts):
+        raise IndividualEvaluationResponseError(
+            "key utterance count exceeds the v1.11 participant limit"
+        )
+
+    normalized_selected_texts: list[str] = []
+    for feedback in generated.utterance_feedbacks:
+        transcript = transcripts[feedback.transcript_index]
+        if not assess_transcript_text(transcript.content).is_sufficient:
+            raise IndividualEvaluationResponseError(
+                "non-substantive transcript must not be a key utterance"
+            )
+        normalized_selected_texts.append(
+            _normalize_text(transcript.content).casefold()
+        )
+        for field_name in ("p1", "p2", "p3", "p4"):
+            utterance_criterion = getattr(feedback, field_name)
+            criterion = getattr(generated, field_name)
+            if (
+                utterance_criterion is not None
+                and criterion.rating == Rating.NOT_ASSESSABLE
+            ):
+                raise IndividualEvaluationResponseError(
+                    "not assessable criterion must not have key utterance "
+                    "feedback"
+                )
+    if len(normalized_selected_texts) != len(set(normalized_selected_texts)):
+        raise IndividualEvaluationResponseError(
+            "duplicate transcript content must not be selected repeatedly"
+        )
+
     if any(
         index >= transcript_count
         for metric in generated.growth_metrics
@@ -197,10 +242,11 @@ def _assemble_generated_individual_result(
         )
     ]
     utterance_feedbacks = []
-    for transcript, generated_feedback in zip(
-        transcripts,
+    for generated_feedback in sorted(
         generated.utterance_feedbacks,
+        key=lambda feedback: feedback.transcript_index,
     ):
+        transcript = transcripts[generated_feedback.transcript_index]
         feedbacks = []
         for criterion_code, field_name in (
             (IndividualCriterionCode.P1, "p1"),
@@ -289,15 +335,37 @@ def validate_individual_evaluation_result(
     actual_transcript_ids = {
         feedback.transcript_id for feedback in result.utterance_feedbacks
     }
-    if actual_transcript_ids != expected_transcript_ids:
+    if not actual_transcript_ids.issubset(expected_transcript_ids):
         raise IndividualEvaluationResponseError(
-            "utterance feedbacks must contain every transcript owned by the "
-            "evaluated user exactly once"
+            "key utterance feedback must reference a transcript owned by the "
+            "evaluated user"
+        )
+    if len(result.utterance_feedbacks) > key_utterance_limit(
+        transcripts.values()
+    ):
+        raise IndividualEvaluationResponseError(
+            "key utterance count exceeds the v1.11 participant limit"
         )
 
+    criteria_by_code = {
+        criterion.criterion_code: criterion for criterion in result.criteria
+    }
+    selected_texts: list[str] = []
     for utterance_feedback in result.utterance_feedbacks:
         transcript = transcripts[utterance_feedback.transcript_id]
+        if not assess_transcript_text(transcript.content).is_sufficient:
+            raise IndividualEvaluationResponseError(
+                "non-substantive transcript must not have utterance feedback"
+            )
+        selected_texts.append(_normalize_text(transcript.content).casefold())
         for feedback in utterance_feedback.feedbacks:
+            if (
+                criteria_by_code[feedback.criterion_code].rating
+                == Rating.NOT_ASSESSABLE
+            ):
+                raise IndividualEvaluationResponseError(
+                    "not assessable criterion must not have utterance feedback"
+                )
             if _normalize_text(feedback.quoted_text) not in _normalize_text(
                 transcript.content
             ):
@@ -305,6 +373,10 @@ def validate_individual_evaluation_result(
                     "utterance feedback quoted_text must appear in the "
                     "referenced transcript"
                 )
+    if len(selected_texts) != len(set(selected_texts)):
+        raise IndividualEvaluationResponseError(
+            "duplicate transcript content must not be selected repeatedly"
+        )
 
     for metric in result.growth_observation.metrics:
         if any(
@@ -364,7 +436,7 @@ class IndividualEvaluationService:
             semantic_validator=lambda value: (
                 _validate_generated_individual_result(
                     value,
-                    len(ordered_target_transcripts),
+                    ordered_target_transcripts,
                 )
             ),
             operation_name="individual_evaluation",
