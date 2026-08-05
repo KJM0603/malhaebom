@@ -52,6 +52,10 @@ public class EvaluationTriggerListener {
         outcome = "skipped";
         return;
       }
+      if (exception.errorCode() == ErrorCode.EVALUATION_ROOM_DELETED) {
+        log.info("Debate evaluation skipped, room deleted: debateRoomId={}", debateRoomId);
+        return;
+      }
       if (exception.errorCode() == ErrorCode.EVALUATION_INPUT_NOT_READY) {
         // 한쪽 팀의 전사가 모두 실패한 경우 등, 녹음 결과만으로는 평가할 수 없는 방이다.
         outcome = "skipped";

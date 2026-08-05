@@ -11,9 +11,12 @@ import {
 } from '../api/waitingRoom';
 import { ApiError } from '../api/client';
 import { Button } from '../components/Button';
+import { HelpRequestToastStack } from '../components/HelpRequestToastStack';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useDebateRoomRuntime } from '../hooks/useDebateRoomRuntime';
+import { useHelpRequestEnter } from '../hooks/useHelpRequestEnter';
+import { useNotifications } from '../hooks/useNotifications';
 import type { AppTheme } from '../styles/theme';
 
 type SpeakerSide = 'pro' | 'con' | 'both';
@@ -224,16 +227,14 @@ const Body = styled.div`
   }
 `;
 
-const SpectatorPanel = styled.aside`
+const SpectatorColumn = styled.div`
   min-width: 0;
   min-height: 0;
   max-height: 100%;
   display: flex;
   flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.sm};
   overflow: hidden;
-  border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => theme.spacing.md};
-  background: #fffbf3;
 
   @media (max-width: 1180px) {
     grid-column: 1 / -1;
@@ -241,8 +242,20 @@ const SpectatorPanel = styled.aside`
   }
 
   @media (max-width: 960px) {
-    max-height: none;
+    max-height: 260px;
   }
+`;
+
+const SpectatorPanel = styled.aside`
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing.md};
+  background: #fffbf3;
 `;
 
 const SpectatorHeader = styled.div`
@@ -340,6 +353,47 @@ const SpectatorEmpty = styled.div`
   font-size: ${({ theme }) => theme.fontSizes.xs};
   line-height: ${({ theme }) => theme.lineHeights.base};
   text-align: center;
+`;
+
+const MemoPanel = styled.div`
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing.md};
+  background: #fffbf3;
+`;
+
+const MemoTitle = styled.h2`
+  margin: 0 0 ${({ theme }) => theme.spacing.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+`;
+
+const MemoTextarea = styled.textarea`
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.sm};
+  background: ${({ theme }) => theme.colors.backwhite};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+  font-family: inherit;
+
+  &:focus {
+    outline: none;
+    border-color: ${({ theme }) => theme.colors.accent};
+  }
+
+  &::placeholder {
+    color: ${({ theme }) => theme.colors.textSubtle};
+  }
 `;
 
 const MainColumn = styled.div`
@@ -451,24 +505,6 @@ const MainAvatar = styled.img`
   width: 98px;
   height: 98px;
   object-fit: contain;
-`;
-
-const SpeechTimer = styled.div`
-  position: absolute;
-  left: ${({ theme }) => theme.spacing.lg};
-  bottom: ${({ theme }) => theme.spacing.lg};
-  z-index: 1;
-  border-radius: ${({ theme }) => theme.radii.md};
-  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
-  color: ${({ theme }) => theme.colors.white};
-  background: rgba(15, 13, 10, 0.86);
-  font-size: ${({ theme }) => theme.fontSizes.sm};
-`;
-
-const AccentTime = styled.strong`
-  color: ${({ theme }) => theme.colors.accent};
-  font-family: ${({ theme }) => theme.fonts.heading};
-  font-size: ${({ theme }) => theme.fontSizes.md};
 `;
 
 const ParticipantGrid = styled.div`
@@ -1132,36 +1168,6 @@ function getStatusLabel(status: SpeakerStatus) {
   return '대기';
 }
 
-function getParticipantTeam(state: DebateRoomState, userId: string): SpeakerSide {
-  const currentUserId = userId.replace(/^u/, '');
-  return state.participants.find((participant) => participant.userId === currentUserId)?.team ===
-    'con'
-    ? 'con'
-    : 'pro';
-}
-
-function getTeamTotalSeconds(speakers: SpeakerOrderItem[], side: SpeakerSide) {
-  return speakers
-    .filter((speaker) => speaker.side === side)
-    .reduce((total, speaker) => total + speaker.allocatedSeconds, 0);
-}
-
-function getTeamRemainingSeconds(
-  speakers: SpeakerOrderItem[],
-  progress: DebateProgressState,
-  side: SpeakerSide,
-) {
-  const completedSeconds = speakers
-    .filter((speaker) => speaker.side === side && speaker.order < (progress.currentStepOrder ?? 0))
-    .reduce((total, speaker) => total + speaker.allocatedSeconds, 0);
-  const sideIsSpeaking = speakers.some(
-    (speaker) => speaker.side === side && progress.currentSpeakerUserIds.includes(speaker.userId),
-  );
-  const elapsedSeconds = sideIsSpeaking ? progress.personalElapsedSeconds : 0;
-
-  return getTeamTotalSeconds(speakers, side) - completedSeconds - elapsedSeconds;
-}
-
 const EMPTY_ROOM_STATE: DebateRoomState = {
   debateRoomId: 0,
   status: 'WAITING',
@@ -1316,7 +1322,6 @@ export function DiscussionLivePage() {
     !roomState.paused &&
     roomState.currentSpeakerIds.length === 1 &&
     roomState.currentSpeakerIds[0] === currentUserId &&
-    progress.personalElapsedSeconds >= PASS_ENABLE_DELAY_SECONDS &&
     !isAdvancing;
   const completedCount = speakerRows.filter((speaker) => speaker.status === 'completed').length;
   const activeSpeakers = useMemo(
@@ -1345,15 +1350,12 @@ export function DiscussionLivePage() {
           ? speakers
           : speakers.filter((speaker) => !stageUserIds.has(speaker.userId)),
       );
-  const myTeam = getParticipantTeam(roomState, user.id);
-  const activeTeamRemaining =
-    roomState.remainingTeamTimeSeconds?.[myTeam] ??
-    getTeamRemainingSeconds(speakers, progress, myTeam);
-  const activeTeamTotal =
-    roomState.teamTotalTimeSeconds?.[myTeam] ?? getTeamTotalSeconds(speakers, myTeam);
-  const teamTimePercent =
-    activeTeamTotal > 0
-      ? Math.max(0, Math.min(100, (activeTeamRemaining / activeTeamTotal) * 100))
+  const speakerTimePercent =
+    currentSpeaker.allocatedSeconds > 0
+      ? Math.max(
+          0,
+          Math.min(100, (progress.remainingSeconds / currentSpeaker.allocatedSeconds) * 100),
+        )
       : 0;
   const stageOrders = [...new Set(speakers.map((speaker) => speaker.order))];
   const phaseCount = Math.max(1, stageOrders.length);
@@ -1410,6 +1412,9 @@ export function DiscussionLivePage() {
   const isTeacher = user.role === 'teacher';
   const canLeave = isTeacher || !isParticipant;
   const isActiveDebate = roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
+
+  const { helpRequestToasts, dismissToast, markRead } = useNotifications(isTeacher);
+  const handleHelpRequestEnter = useHelpRequestEnter(markRead);
 
   useEffect(() => {
     if (!abortedNotice || abortedHandledRef.current) return;
@@ -1566,30 +1571,37 @@ export function DiscussionLivePage() {
           </StatusStack>
 
           <Body>
-            <SpectatorPanel>
-              <SpectatorHeader>
-                <SpectatorTitle>관전자 목록</SpectatorTitle>
-                <SpectatorCount>{roomState.spectators.length}명</SpectatorCount>
-              </SpectatorHeader>
-              <SpectatorList>
-                {roomState.spectators.length === 0 ? (
-                  <SpectatorEmpty>현재 관전자가 없습니다.</SpectatorEmpty>
-                ) : (
-                  roomState.spectators.map((spectator) => (
-                    <SpectatorRow
-                      key={spectator.userId}
-                      $current={spectator.userId === currentUserId}
-                    >
-                      <SpectatorAvatar
-                        src={findAvatarByProfileImageId(spectator.profileImageId).icon}
-                        alt=""
-                      />
-                      <SpectatorName>{spectator.userName}</SpectatorName>
-                    </SpectatorRow>
-                  ))
-                )}
-              </SpectatorList>
-            </SpectatorPanel>
+            <SpectatorColumn>
+              <SpectatorPanel>
+                <SpectatorHeader>
+                  <SpectatorTitle>관전자 목록</SpectatorTitle>
+                  <SpectatorCount>{roomState.spectators.length}명</SpectatorCount>
+                </SpectatorHeader>
+                <SpectatorList>
+                  {roomState.spectators.length === 0 ? (
+                    <SpectatorEmpty>현재 관전자가 없습니다.</SpectatorEmpty>
+                  ) : (
+                    roomState.spectators.map((spectator) => (
+                      <SpectatorRow
+                        key={spectator.userId}
+                        $current={spectator.userId === currentUserId}
+                      >
+                        <SpectatorAvatar
+                          src={findAvatarByProfileImageId(spectator.profileImageId).icon}
+                          alt=""
+                        />
+                        <SpectatorName>{spectator.userName}</SpectatorName>
+                      </SpectatorRow>
+                    ))
+                  )}
+                </SpectatorList>
+              </SpectatorPanel>
+
+              <MemoPanel>
+                <MemoTitle>메모장</MemoTitle>
+                <MemoTextarea placeholder="자유롭게 메모해보세요" />
+              </MemoPanel>
+            </SpectatorColumn>
 
             <MainColumn>
               <SpeakerStage
@@ -1665,17 +1677,6 @@ export function DiscussionLivePage() {
                 ) : (
                   <MainAvatar src={getAvatarSrc(currentSpeaker.avatarId)} alt="" />
                 )}
-                <SpeechTimer>
-                  {roomState.paused
-                    ? '일시정지 · 남은 발언 시간 '
-                    : progress.phase === 'preparing'
-                      ? '준비 시간 '
-                      : '남은 발언 시간 '}
-                  <AccentTime>{formatClock(progress.remainingSeconds)}</AccentTime>
-                  {!roomState.paused && progress.phase === 'speaking' && (
-                    <> · 경과 {formatClock(progress.personalElapsedSeconds)}</>
-                  )}
-                </SpeechTimer>
               </SpeakerStage>
 
               <ParticipantGrid>
@@ -1729,10 +1730,16 @@ export function DiscussionLivePage() {
 
             <RightPanel>
               <TeamTimeCard>
-                <TeamTimeLabel>우리 팀 남은 시간</TeamTimeLabel>
-                <TeamTimeValue>{formatClock(activeTeamRemaining)}</TeamTimeValue>
+                <TeamTimeLabel>
+                  {roomState.paused
+                    ? '일시정지 · 남은 발언 시간'
+                    : progress.phase === 'preparing'
+                      ? '준비 시간'
+                      : '남은 발언 시간'}
+                </TeamTimeLabel>
+                <TeamTimeValue>{formatClock(progress.remainingSeconds)}</TeamTimeValue>
                 <TeamTimeTrack>
-                  <TeamTimeFill $percent={teamTimePercent} />
+                  <TeamTimeFill $percent={speakerTimePercent} />
                 </TeamTimeTrack>
               </TeamTimeCard>
 
@@ -1824,6 +1831,13 @@ export function DiscussionLivePage() {
           </FooterBar>
         </DebateShell>
       </Main>
+      {isTeacher && (
+        <HelpRequestToastStack
+          toasts={helpRequestToasts}
+          onSelect={(toast) => void handleHelpRequestEnter(toast.requestId, toast.notificationId)}
+          onDismiss={dismissToast}
+        />
+      )}
     </Page>
   );
 }

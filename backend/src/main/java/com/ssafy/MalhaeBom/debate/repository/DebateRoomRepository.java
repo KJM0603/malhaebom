@@ -4,4 +4,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateRoom;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface DebateRoomRepository
-    extends JpaRepository<DebateRoom, Long>, DebateRoomQueryRepository {}
+    extends JpaRepository<DebateRoom, Long>, DebateRoomQueryRepository {
+
+  boolean existsByIdAndDeletedAtIsNull(Long id);
+}

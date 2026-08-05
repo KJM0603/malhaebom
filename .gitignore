@@ -46,3 +46,7 @@ venv/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Local presentation reference materials
+/docs/presentation-reference/
+/docs/presentation
