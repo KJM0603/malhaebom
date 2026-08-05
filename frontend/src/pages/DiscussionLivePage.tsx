@@ -504,24 +504,6 @@ const MainAvatar = styled.img`
   object-fit: contain;
 `;
 
-const SpeechTimer = styled.div`
-  position: absolute;
-  left: ${({ theme }) => theme.spacing.lg};
-  bottom: ${({ theme }) => theme.spacing.lg};
-  z-index: 1;
-  border-radius: ${({ theme }) => theme.radii.md};
-  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
-  color: ${({ theme }) => theme.colors.white};
-  background: rgba(15, 13, 10, 0.86);
-  font-size: ${({ theme }) => theme.fontSizes.sm};
-`;
-
-const AccentTime = styled.strong`
-  color: ${({ theme }) => theme.colors.accent};
-  font-family: ${({ theme }) => theme.fonts.heading};
-  font-size: ${({ theme }) => theme.fontSizes.md};
-`;
-
 const ParticipantGrid = styled.div`
   min-height: 0;
   max-height: min(30svh, 280px);
@@ -1183,36 +1165,6 @@ function getStatusLabel(status: SpeakerStatus) {
   return '대기';
 }
 
-function getParticipantTeam(state: DebateRoomState, userId: string): SpeakerSide {
-  const currentUserId = userId.replace(/^u/, '');
-  return state.participants.find((participant) => participant.userId === currentUserId)?.team ===
-    'con'
-    ? 'con'
-    : 'pro';
-}
-
-function getTeamTotalSeconds(speakers: SpeakerOrderItem[], side: SpeakerSide) {
-  return speakers
-    .filter((speaker) => speaker.side === side)
-    .reduce((total, speaker) => total + speaker.allocatedSeconds, 0);
-}
-
-function getTeamRemainingSeconds(
-  speakers: SpeakerOrderItem[],
-  progress: DebateProgressState,
-  side: SpeakerSide,
-) {
-  const completedSeconds = speakers
-    .filter((speaker) => speaker.side === side && speaker.order < (progress.currentStepOrder ?? 0))
-    .reduce((total, speaker) => total + speaker.allocatedSeconds, 0);
-  const sideIsSpeaking = speakers.some(
-    (speaker) => speaker.side === side && progress.currentSpeakerUserIds.includes(speaker.userId),
-  );
-  const elapsedSeconds = sideIsSpeaking ? progress.personalElapsedSeconds : 0;
-
-  return getTeamTotalSeconds(speakers, side) - completedSeconds - elapsedSeconds;
-}
-
 const EMPTY_ROOM_STATE: DebateRoomState = {
   debateRoomId: 0,
   status: 'WAITING',
@@ -1395,15 +1347,12 @@ export function DiscussionLivePage() {
           ? speakers
           : speakers.filter((speaker) => !stageUserIds.has(speaker.userId)),
       );
-  const myTeam = getParticipantTeam(roomState, user.id);
-  const activeTeamRemaining =
-    roomState.remainingTeamTimeSeconds?.[myTeam] ??
-    getTeamRemainingSeconds(speakers, progress, myTeam);
-  const activeTeamTotal =
-    roomState.teamTotalTimeSeconds?.[myTeam] ?? getTeamTotalSeconds(speakers, myTeam);
-  const teamTimePercent =
-    activeTeamTotal > 0
-      ? Math.max(0, Math.min(100, (activeTeamRemaining / activeTeamTotal) * 100))
+  const speakerTimePercent =
+    currentSpeaker.allocatedSeconds > 0
+      ? Math.max(
+          0,
+          Math.min(100, (progress.remainingSeconds / currentSpeaker.allocatedSeconds) * 100),
+        )
       : 0;
   const stageOrders = [...new Set(speakers.map((speaker) => speaker.order))];
   const phaseCount = Math.max(1, stageOrders.length);
@@ -1722,17 +1671,6 @@ export function DiscussionLivePage() {
                 ) : (
                   <MainAvatar src={getAvatarSrc(currentSpeaker.avatarId)} alt="" />
                 )}
-                <SpeechTimer>
-                  {roomState.paused
-                    ? '일시정지 · 남은 발언 시간 '
-                    : progress.phase === 'preparing'
-                      ? '준비 시간 '
-                      : '남은 발언 시간 '}
-                  <AccentTime>{formatClock(progress.remainingSeconds)}</AccentTime>
-                  {!roomState.paused && progress.phase === 'speaking' && (
-                    <> · 경과 {formatClock(progress.personalElapsedSeconds)}</>
-                  )}
-                </SpeechTimer>
               </SpeakerStage>
 
               <ParticipantGrid>
@@ -1786,10 +1724,16 @@ export function DiscussionLivePage() {
 
             <RightPanel>
               <TeamTimeCard>
-                <TeamTimeLabel>우리 팀 남은 시간</TeamTimeLabel>
-                <TeamTimeValue>{formatClock(activeTeamRemaining)}</TeamTimeValue>
+                <TeamTimeLabel>
+                  {roomState.paused
+                    ? '일시정지 · 남은 발언 시간'
+                    : progress.phase === 'preparing'
+                      ? '준비 시간'
+                      : '남은 발언 시간'}
+                </TeamTimeLabel>
+                <TeamTimeValue>{formatClock(progress.remainingSeconds)}</TeamTimeValue>
                 <TeamTimeTrack>
-                  <TeamTimeFill $percent={teamTimePercent} />
+                  <TeamTimeFill $percent={speakerTimePercent} />
                 </TeamTimeTrack>
               </TeamTimeCard>
 
