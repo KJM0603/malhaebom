@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.MalhaeBom.auth.CurrentUserIdProvider;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
@@ -80,7 +81,8 @@ class StudentHistoryServiceTests {
             aiReportCriterionRepository,
             transcriptAiReportRepository,
             userAiReportRepository,
-            debateTeamEvaluationService);
+            debateTeamEvaluationService,
+            new OverallEvaluationAssembler(new ObjectMapper()));
   }
 
   @Test
@@ -97,12 +99,29 @@ class StudentHistoryServiceTests {
         .thenReturn(Optional.of(overall));
     when(overall.getId()).thenReturn(50L);
     when(overall.getContent()).thenReturn("전체 성장 평가");
+    when(overall.getSessionCount()).thenReturn(3);
+    when(overall.getResultJson())
+        .thenReturn(
+            """
+            {
+              "consistent_strengths_summary": "존중하는 태도가 이어졌어요.",
+              "notable_growth_summary": "반론이 날카로워졌어요.",
+              "priority_next_action": "근거에 출처를 더해 보세요."
+            }
+            """);
     when(overall.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 7, 29, 12, 0));
 
     StudentProfileResponse response = service.getMyProfile();
 
     assertThat(response.studentId()).isEqualTo(20L);
     assertThat(response.overallEvaluation().content()).isEqualTo("전체 성장 평가");
+    assertThat(response.overallEvaluation().sessionCount()).isEqualTo(3);
+    assertThat(response.overallEvaluation().consistentStrengthsSummary())
+        .isEqualTo("존중하는 태도가 이어졌어요.");
+    assertThat(response.overallEvaluation().notableGrowthSummary())
+        .isEqualTo("반론이 날카로워졌어요.");
+    assertThat(response.overallEvaluation().priorityNextAction())
+        .isEqualTo("근거에 출처를 더해 보세요.");
     assertThat(response.debates()).extracting(StudentProfileResponse.DebateHistoryResponse::debateRoomId)
         .containsExactly(40L);
   }

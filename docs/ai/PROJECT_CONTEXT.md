@@ -110,9 +110,10 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 - v1.5에서 `individual_report`의 학생 참조는 `debate_room_role_id` 대신 필수 `user_id`를 사용한다.
 - `final_report.debate_room_id`는 `debate_room` FK이자 공유 PK로 사용해 토론방당 최종 리포트가 최대 1개만 존재하도록 한다.
 - `individual_report.growth_observation_json`은 개인 토론 한 건의 누적 계산 입력을
-  저장한다. `user_ai_report`는 최근 3~5건의 source ID, 기간, 결과 JSON, 감사 JSON,
+  저장한다. `user_ai_report`는 최근 2~5건의 source ID, 기간, 결과 JSON, 감사 JSON,
   입력 fingerprint와 정책 버전을 저장하며 기존 `content`에는 화면용 종합 문단을
-  유지한다.
+  유지한다. 누적 종합 피드백 화면의 나머지 세 문단은 `result_json`의 공개 리포트에
+  있고 조회 시 꺼내 쓴다.
 - `debate_room`에는 중간·최종 준비시간 활성화 여부와 초 단위 설정 컬럼이 추가되었다.
 - Backend에는 기존 User·온보딩·그룹 모델과 함께 토론, AI 리포트, 알림, 도움 요청, 금칙어 JPA Entity·Repository 패키지가 추가되었다.
 - 모듈 간 참조는 기존 그룹 모델과 동일하게 FK 식별자 값을 저장하며, 실제 참조 무결성은 PostgreSQL FK로 보장한다.
@@ -131,6 +132,7 @@ FE 개발 인원 2명, VSCode 사용 환경을 전제로 다음 스택을 도입
 ## BE 학생 토론 이력·누적 평가·호출 기록 상태 (2026-07-29)
 
 - 학생은 자신의 마이페이지에서 최신 `user_ai_report` 기반 전체 평가와 참여 토론 이력을 최신순으로 조회할 수 있다.
+- 누적 종합 피드백 응답은 종합 총평(`content`)과 함께 꾸준한 강점·성장·다음 행동 세 문단과 `sessionCount`를 제공한다. 세 문단은 `result_json`에서 읽으므로 결과 JSON이 없거나 읽을 수 없는 행은 `null`이고, 이때도 종합 총평은 그대로 내려준다. `sessionCount`는 누적 계산에 사용한 토론 수여서 참여 토론 수와 다를 수 있다.
 - 교사는 자신이 소유한 그룹의 학생에 한해 같은 상세 정보를 조회할 수 있으며, 교사용 조회에서는 지정한 그룹의 토론만 제공한다.
 - 토론별 학생 개인 평가는 `individual_report → ai_report_criterion`으로 조회하고, 평가가 없으면 `evaluation`은 `null`이다.
 - 토론 상세에서는 해당 학생의 `debate_room_role`에 연결된 `debate_transcript`를 발언 시각순으로 제공하고, 각 발언의 `transcript_ai_report`와 평가 기준 코드를 함께 제공한다.

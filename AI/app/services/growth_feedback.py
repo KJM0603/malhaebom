@@ -14,7 +14,6 @@ from app.schemas.growth import (
     GrowthCriterionReport,
     GrowthEvaluationRequest,
     GrowthEvaluationResult,
-    GrowthMetricAnalysis,
     GrowthNarrativeResult,
     GrowthPublicReport,
     GrowthReportStatus,
@@ -30,53 +29,6 @@ class GrowthFeedbackResponseError(EvaluationInvalidResponseError):
     """LLM 표현이 코드가 확정한 누적 상태와 다를 때 발생한다."""
 
 
-_STATUS_PRIORITY = {
-    GrowthStatus.DECLINING: 0,
-    GrowthStatus.NEEDS_FOCUS: 1,
-    GrowthStatus.IMPROVING: 2,
-    GrowthStatus.CONSISTENTLY_STRONG: 3,
-    GrowthStatus.STABLE: 4,
-    GrowthStatus.INSUFFICIENT_EVIDENCE: 5,
-}
-
-
-def _criterion_metrics(
-    analysis: GrowthAnalysis,
-    criterion_code: IndividualCriterionCode,
-) -> list[GrowthMetricAnalysis]:
-    return [
-        metric
-        for metric in analysis.metrics
-        if metric.criterion_code == criterion_code
-    ]
-
-
-def _criterion_status(metrics: list[GrowthMetricAnalysis]) -> GrowthStatus:
-    sufficient = [metric for metric in metrics if metric.sufficient]
-    if not sufficient:
-        return GrowthStatus.INSUFFICIENT_EVIDENCE
-    return min(
-        (metric.growth_status for metric in sufficient),
-        key=lambda status: _STATUS_PRIORITY[status],
-    )
-
-
-def _criterion_band(metrics: list[GrowthMetricAnalysis]) -> int | None:
-    rates = [
-        metric.window_rate
-        for metric in metrics
-        if metric.sufficient and metric.window_rate is not None
-    ]
-    if not rates:
-        return None
-    average = sum(rates) / len(rates)
-    if average >= 0.80:
-        return 3
-    if average >= 0.50:
-        return 2
-    return 1
-
-
 def validate_growth_narrative(
     *,
     analysis: GrowthAnalysis,
@@ -85,8 +37,8 @@ def validate_growth_narrative(
     """LLM이 기준 코드나 코드 판정 상태를 변경하지 못하게 한다."""
 
     expected = {
-        code: _criterion_status(_criterion_metrics(analysis, code))
-        for code in IndividualCriterionCode
+        criterion.criterion_code: criterion.growth_status
+        for criterion in analysis.criteria
     }
     actual = {
         criterion.criterion_code: criterion.growth_status
@@ -137,7 +89,7 @@ def _consistent_strengths_summary(
 
 
 class GrowthFeedbackService:
-    """최신 개인 리포트 3~5건으로 안전한 누적 리포트를 생성한다."""
+    """최신 개인 리포트 2~5건으로 안전한 누적 리포트를 생성한다."""
 
     def __init__(
         self,
@@ -181,16 +133,19 @@ class GrowthFeedbackService:
             criterion.criterion_code: criterion
             for criterion in narrative.criteria
         }
+        decisions_by_code = {
+            criterion.criterion_code: criterion
+            for criterion in analysis.criteria
+        }
         criteria = []
         for code in IndividualCriterionCode:
             generated = narratives_by_code[code]
+            decided = decisions_by_code[code]
             criteria.append(
                 GrowthCriterionReport(
                     criterion_code=code,
-                    current_band=_criterion_band(
-                        _criterion_metrics(analysis, code)
-                    ),
-                    growth_status=generated.growth_status,
+                    current_band=decided.current_band,
+                    growth_status=decided.growth_status,
                     observation=generated.observation,
                     student_message=generated.student_message,
                     next_action=generated.next_action,

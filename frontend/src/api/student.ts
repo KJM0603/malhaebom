@@ -42,7 +42,13 @@ export interface DebateHistoryResponse {
 
 export interface OverallEvaluationResponse {
   userReportId: number;
+  /** 종합 총평. 나머지 세 문단과 달리 항상 존재한다. */
   content: string;
+  /** 누적 피드백이 근거로 삼은 토론 수. 참여 토론 수와 다를 수 있다. */
+  sessionCount: number | null;
+  consistentStrengthsSummary: string | null;
+  notableGrowthSummary: string | null;
+  priorityNextAction: string | null;
   createdAt: string;
 }
 

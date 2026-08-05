@@ -57,8 +57,15 @@ AI-017은 완료된 `individual_report`의
   `insufficient_evidence`로 분리하고 단계는 `null`로 둔다.
 - `improving`, `consistently_strong`, `stable`, `needs_focus`,
   `declining` 판정은 `growth_policy.py`에서만 계산한다.
+- 기준 하나에 여러 지표가 묶이므로 P1~P4 단위 판정도 `growth_policy.py`의
+  `analyze_criteria`가 확정해 `GrowthAnalysis.criteria`에 담는다. 근거가
+  부족한 지표는 제외하고 `CRITERION_STATUS_PRIORITY` 순서에서 가장 앞선
+  판정을 기준 상태로 쓴다. LLM에 지표 단위 판정만 주면 이 집계 규칙을 알 수
+  없어 표현이 코드 판정과 어긋나므로 집계 결과를 프롬프트에 함께 싣는다.
 - LLM은 확정된 P1~P4 상태를 학생용 문장으로 표현하며 상태를 바꿀 수
   없다. P4는 전사 텍스트의 명료성·존중 표현만 다룬다.
+- `current_band`는 창 전체를 합산한 현재 수준 한 값이므로 단계가 변했다는
+  서술은 생성하지 않는다.
 
 최종 `GrowthEvaluationResult`는 화면용 `public_report`, 계산 근거인
 `audit`, 입력 개인 리포트 ID와 중복 생성 방지용 `input_fingerprint`를

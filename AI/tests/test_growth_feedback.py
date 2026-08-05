@@ -101,6 +101,14 @@ def _request(
 def _narrative(
     status: GrowthStatus = GrowthStatus.IMPROVING,
 ) -> str:
+    return _narrative_by_code(
+        {f"P{number}": status for number in range(1, 5)}
+    )
+
+
+def _narrative_by_code(statuses: dict[str, GrowthStatus]) -> str:
+    """기준별로 다른 growth_status를 반환하는 LLM 응답을 만든다."""
+
     return json.dumps(
         {
             "consistent_strengths_summary": (
@@ -117,19 +125,86 @@ def _narrative(
             ),
             "criteria": [
                 {
-                    "criterion_code": f"P{number}",
-                    "growth_status": status,
+                    "criterion_code": code,
+                    "growth_status": statuses[code],
                     "observation": "최근 관찰에서 행동 성공 비율이 높아졌어요.",
                     "student_message": "좋은 흐름을 다음 토론에도 이어가 보세요.",
                     "next_action": "주장 뒤에 이유를 한 문장 덧붙이세요.",
                     "suggested_phrase": "그 이유는 다음과 같습니다.",
                 }
-                for number in range(1, 5)
+                for code in sorted(statuses)
             ],
             "limitations": [],
         },
         ensure_ascii=False,
     )
+
+
+def _metric_request(
+    overrides: dict[GrowthMetricCode, list[tuple[int, int]]],
+    *,
+    default: list[tuple[int, int]],
+) -> GrowthEvaluationRequest:
+    """지표별 (성공, 기회) 세션 값을 직접 지정한 요청을 만든다."""
+
+    start = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    sessions = []
+    for session_index in range(1, len(default) + 1):
+        metrics = []
+        for metric_index, metric_code in enumerate(GrowthMetricCode, start=1):
+            success, opportunity = overrides.get(metric_code, default)[
+                session_index - 1
+            ]
+            metrics.append(
+                {
+                    "metric_code": metric_code,
+                    "success_count": success,
+                    "opportunity_count": opportunity,
+                    "evidence_transcript_ids": (
+                        [session_index * 100 + metric_index]
+                        if opportunity
+                        else []
+                    ),
+                }
+            )
+        sessions.append(
+            {
+                "individual_report_id": 1000 + session_index,
+                "debate_room_id": 2000 + session_index,
+                "completed_at": start + timedelta(days=session_index),
+                "observation": {
+                    "rubric_version": "rubric-v1",
+                    "observation_schema_version": "growth-observation-v1",
+                    "session_reliability": 0.9,
+                    "preparation_type": "prepared",
+                    "topic_difficulty": "medium",
+                    "role_codes": ["opening"],
+                    "metrics": metrics,
+                },
+            }
+        )
+    return GrowthEvaluationRequest.model_validate(
+        {"user_id": 77, "sessions": sessions}
+    )
+
+
+def _diverging_request() -> GrowthEvaluationRequest:
+    """P4의 두 지표 판정이 갈리는 요청을 만든다.
+
+    clarity는 stable, respectful_response는 consistently_strong이 되어 기준
+    단위 판정(consistently_strong)이 어느 지표와도 다수결로 일치하지 않는다.
+    """
+
+    return _metric_request(
+        {GrowthMetricCode.RESPECTFUL_RESPONSE: [(2, 2), (2, 2)]},
+        default=[(1, 2), (1, 2)],
+    )
+
+
+def _prompt_payload(user_prompt: str) -> dict:
+    """프롬프트에 실제로 실린 분석 JSON을 되읽는다."""
+
+    return json.loads(user_prompt[user_prompt.index("{") :])
 
 
 def _history() -> list[IndividualReportHistoryItem]:
@@ -369,3 +444,101 @@ def test_llm_cannot_change_deterministic_status() -> None:
 
     with pytest.raises(EvaluationRetryExhaustedError):
         asyncio.run(service.generate(_request([0, 1, 2])))
+
+
+def test_criterion_status_aggregates_metric_statuses_by_priority() -> None:
+    analysis = analyze_growth(_diverging_request())
+
+    metrics = {metric.metric_code: metric for metric in analysis.metrics}
+    assert metrics[GrowthMetricCode.CLARITY].growth_status == "stable"
+    assert metrics[
+        GrowthMetricCode.RESPECTFUL_RESPONSE
+    ].growth_status == "consistently_strong"
+
+    criteria = {
+        criterion.criterion_code: criterion for criterion in analysis.criteria
+    }
+    assert criteria["P4"].growth_status == "consistently_strong"
+    assert criteria["P4"].sufficient is True
+    assert criteria["P4"].source_metric_codes == [
+        GrowthMetricCode.CLARITY,
+        GrowthMetricCode.RESPECTFUL_RESPONSE,
+    ]
+    assert criteria["P4"].insufficient_metric_codes == []
+    assert criteria["P1"].growth_status == "stable"
+
+
+def test_insufficient_metrics_make_criterion_insufficient() -> None:
+    analysis = analyze_growth(_request([0, 1], reliability=0.69))
+
+    assert len(analysis.criteria) == 4
+    assert all(
+        criterion.growth_status == "insufficient_evidence"
+        for criterion in analysis.criteria
+    )
+    assert all(
+        criterion.sufficient is False for criterion in analysis.criteria
+    )
+    assert all(
+        criterion.current_band is None for criterion in analysis.criteria
+    )
+    assert all(
+        criterion.source_metric_codes == []
+        for criterion in analysis.criteria
+    )
+    assert all(
+        criterion.insufficient_metric_codes
+        for criterion in analysis.criteria
+    )
+
+
+def test_growth_prompt_carries_criterion_level_status() -> None:
+    analysis = analyze_growth(_diverging_request())
+
+    prompts = build_growth_feedback_prompts(analysis)
+    payload = _prompt_payload(prompts.user_prompt)
+
+    statuses = {
+        criterion["criterion_code"]: criterion["growth_status"]
+        for criterion in payload["criteria"]
+    }
+    assert statuses["P4"] == "consistently_strong"
+    assert "criteria[].growth_status를 그대로 옮긴다" in prompts.system_prompt
+    assert "다시 계산하거나 추론하지 않는다" in prompts.system_prompt
+
+
+def test_llm_copying_criterion_status_passes_validation() -> None:
+    analysis = analyze_growth(_diverging_request())
+    client = MockGrowthClient(
+        [
+            _narrative_by_code(
+                {
+                    criterion.criterion_code: criterion.growth_status
+                    for criterion in analysis.criteria
+                }
+            )
+        ]
+    )
+    service = GrowthFeedbackService(client, _executor())
+
+    result = asyncio.run(service.generate(_diverging_request()))
+
+    assert result.status == "ready"
+    assert result.public_report is not None
+    statuses = {
+        criterion.criterion_code: criterion.growth_status
+        for criterion in result.public_report.criteria
+    }
+    assert statuses["P4"] == "consistently_strong"
+    assert statuses["P1"] == "stable"
+    assert len(client.calls) == 1
+
+
+def test_llm_cannot_infer_criterion_status_from_metric_statuses() -> None:
+    """지표 단위 판정을 그대로 올려 쓰면 기준 단위 판정과 어긋나 거부된다."""
+
+    client = MockGrowthClient([_narrative(GrowthStatus.STABLE)])
+    service = GrowthFeedbackService(client, _executor())
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(service.generate(_diverging_request()))

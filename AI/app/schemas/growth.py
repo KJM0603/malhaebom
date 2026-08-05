@@ -108,6 +108,22 @@ class GrowthMetricAnalysis(BaseModel):
     limitations: list[str]
 
 
+class GrowthCriterionAnalysis(BaseModel):
+    """지표 판정을 기준 단위로 집계한 결정적 결과.
+
+    LLM이 지표 단위 판정을 보고 기준 단위 상태를 추론하면 집계 규칙을 알 수
+    없어 표현이 코드 판정과 어긋난다. 집계는 정책 엔진이 확정하고 LLM은 이
+    값을 그대로 표현한다.
+    """
+
+    criterion_code: IndividualCriterionCode
+    growth_status: GrowthStatus
+    current_band: int | None = Field(default=None, ge=1, le=3)
+    sufficient: bool
+    source_metric_codes: list[GrowthMetricCode]
+    insufficient_metric_codes: list[GrowthMetricCode]
+
+
 class GrowthAnalysis(BaseModel):
     """최신 2~5건을 선택한 정책 엔진 결과이자 내부 감사 자료."""
 
@@ -124,6 +140,7 @@ class GrowthAnalysis(BaseModel):
     observation_schema_version: str | None
     session_contexts: list[GrowthSessionAudit]
     metrics: list[GrowthMetricAnalysis]
+    criteria: list[GrowthCriterionAnalysis]
     limitations: list[str]
 
 
