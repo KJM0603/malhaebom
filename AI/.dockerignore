@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.git/
+.gitignore
+models/
+data/raw/
+data/processed/
+data/recordings/
+data/stt/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.safetensors

@@ -50,4 +50,15 @@ S15P11A605-123-use-sfu-architecture.md
 
 ## 결정 목록
 
-현재 저장소에서 새로 확인된 장기 기술 결정은 없다. WebRTC signaling 위치, STT 모델 실행 방식, GPU 서버 네트워크 구성은 추가 논의 필요 사항이다.
+S15P11A605-198의 카카오 OAuth와 서비스 토큰 경계는 [제안 문서](./S15P11A605-198-kakao-oauth-token-boundary.md)에 기록되어 있다.
+현재 S15P11A605-213의 GMS Whisper 사용 결정은 [제안 문서](./S15P11A605-213-gms-whisper-transcription.md)에 기록되어 있다. S15P11A605-214의 개발용 MinIO 오디오 저장 결정은 [대체됨](./S15P11A605-214-minio-audio-storage.md) 상태이며, S15P11A605-194의 ERD v1.2 FK JPA 이중 매핑 방식은 [제안 문서](./S15P11A605-194-jpa-foreign-key-mapping.md)에 기록되어 있다.
+S15P11A605-186의 v1.4 스키마 결정은 [대체된 문서](./S15P11A605-186-v1.4-schema.md)에 남아 있고, 최신 v1.5 스키마와 개인 리포트 사용자 참조는 [제안 문서](./S15P11A605-189-v1.5-schema.md)에 기록되어 있다. AI-001 비동기 API와 in-memory job 처리의 운영 전환, WebRTC signaling 위치, 외부 음성 데이터 보관·동의 정책은 추가 논의 필요 사항이다.
+
+S15P11A605-207의 LiveKit 자동 room 생성과 Backend 토큰 경계는 [제안 문서](./S15P11A605-207-livekit-token-boundary.md)에 기록되어 있고, S15P11A605-189의 교사 호출 실시간 알림은 [SSE 제안 문서](./S15P11A605-189-help-request-sse.md)에 기록되어 있다.
+## S15P11A605-212 recorder STT
+
+[LiveKit Python recorder STT 제안](./S15P11A605-212-livekit-python-recorder-stt.md)이 Backend 발언 순서, FastAPI 직접 수신, transcript별 WAV, GMS multipart 경계를 정의한다. 기존 [MinIO 오디오 저장 제안](./S15P11A605-214-minio-audio-storage.md)은 이 결정으로 대체되었다.
+
+## S15P11A605-294 RabbitMQ 평가 파이프라인
+
+[RabbitMQ 평가·성장 파이프라인 제안](./S15P11A605-294-rabbitmq-evaluation-pipeline.md)이 평가·성장 리포트 경로의 durable queue 전환, HTTP 유지 경계(recorder lifecycle·STT callback), 멱등 소비와 DLQ 정책, 개인 평가 병렬화를 정의한다.
