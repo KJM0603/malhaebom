@@ -262,7 +262,7 @@ function toDashboardStudent(student: GroupStudent, group: GroupSummary): Student
 }
 
 function toTeamLabel(teamSide: string) {
-  return ['PRO', 'pro', '찬성'].includes(teamSide) ? '찬성팀' : '반대팀';
+  return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
 }
 
 function withStudentProfile(student: Student, profile: StudentProfileResponse): Student {
@@ -275,8 +275,8 @@ function withStudentProfile(student: Student, profile: StudentProfileResponse): 
       debateRoomId: debate.debateRoomId,
       groupId: debate.groupId,
       icon: '💬',
-      title: debate.debateTopic || debate.roomName,
-      meta: `${toTeamLabel(debate.teamSide)} · ${new Date(debate.createdAt).toLocaleDateString('ko-KR')}`,
+      title: debate.roomName,
+      meta: `${debate.debateTopic} | ${toTeamLabel(debate.teamSide)}`,
     })),
     summary: profile.overallEvaluation?.content ?? '아직 등록된 누적 평가가 없어요.',
   };
@@ -1027,8 +1027,9 @@ const DebateItem = styled(Card)`
   margin-bottom: ${({ theme }) => theme.spacing.sm};
 `;
 
-const DebateIcon = styled.div`
-  font-size: ${({ theme }) => theme.fontSizes['2xl']};
+const DebateItemFiller = styled(DebateItem)`
+  visibility: hidden;
+  pointer-events: none;
 `;
 
 const DebateInfo = styled.div`
@@ -1257,6 +1258,7 @@ export function TeacherDashboardPage() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [studentPage, setStudentPage] = useState(0);
+  const [debatePage, setDebatePage] = useState(0);
 
   const [isGearOpen, setIsGearOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -1463,6 +1465,16 @@ export function TeacherDashboardPage() {
   };
 
   const selectedStudent = students.find((student) => student.id === selectedStudentId) ?? null;
+  const DEBATES_PER_PAGE = 3;
+  const totalDebatePages = Math.max(
+    1,
+    Math.ceil((selectedStudent?.debates.length ?? 0) / DEBATES_PER_PAGE),
+  );
+  const pagedDebates =
+    selectedStudent?.debates.slice(
+      debatePage * DEBATES_PER_PAGE,
+      debatePage * DEBATES_PER_PAGE + DEBATES_PER_PAGE,
+    ) ?? [];
 
   const selectStudent = async (student: Student) => {
     if (!student.groupId || !student.studentId) return;
@@ -1476,6 +1488,7 @@ export function TeacherDashboardPage() {
         ),
       );
       setSelectedStudentId(nextStudent.id);
+      setDebatePage(0);
     } catch (error) {
       setStudentsError(error instanceof Error ? error.message : '학생 정보를 불러오지 못했어요.');
     }
@@ -1871,7 +1884,7 @@ export function TeacherDashboardPage() {
                     </DebateInfo>
                   </DebateItem>
                 )}
-                {selectedStudent.debates.map((debate) => {
+                {pagedDebates.map((debate) => {
                   const handleDebateClick =
                     debate.debateRoomId && debate.groupId
                       ? () =>
@@ -1886,7 +1899,6 @@ export function TeacherDashboardPage() {
                       onClick={handleDebateClick}
                       style={{ cursor: handleDebateClick ? 'pointer' : 'default' }}
                     >
-                      <DebateIcon>{debate.icon}</DebateIcon>
                       <DebateInfo>
                         <DebateTitle>{debate.title}</DebateTitle>
                         <DebateMeta>{debate.meta}</DebateMeta>
@@ -1895,6 +1907,48 @@ export function TeacherDashboardPage() {
                     </DebateItem>
                   );
                 })}
+                {selectedStudent.debates.length > 0 &&
+                  Array.from({ length: DEBATES_PER_PAGE - pagedDebates.length }, (_, index) => (
+                    <DebateItemFiller key={`filler-${index}`} size="sm" aria-hidden="true">
+                      <DebateInfo>
+                        <DebateTitle>-</DebateTitle>
+                        <DebateMeta>-</DebateMeta>
+                      </DebateInfo>
+                      <DebateLink>-</DebateLink>
+                    </DebateItemFiller>
+                  ))}
+                {totalDebatePages > 1 && (
+                  <PagerRow>
+                    <PagerButton
+                      type="button"
+                      $disabled={debatePage === 0}
+                      disabled={debatePage === 0}
+                      onClick={() => setDebatePage((page) => Math.max(0, page - 1))}
+                    >
+                      ‹
+                    </PagerButton>
+                    {getPagerWindow(debatePage, totalDebatePages).map((page) => (
+                      <PagerButton
+                        key={page}
+                        type="button"
+                        $active={debatePage === page}
+                        onClick={() => setDebatePage(page)}
+                      >
+                        {page + 1}
+                      </PagerButton>
+                    ))}
+                    <PagerButton
+                      type="button"
+                      $disabled={debatePage === totalDebatePages - 1}
+                      disabled={debatePage === totalDebatePages - 1}
+                      onClick={() =>
+                        setDebatePage((page) => Math.min(totalDebatePages - 1, page + 1))
+                      }
+                    >
+                      ›
+                    </PagerButton>
+                  </PagerRow>
+                )}
               </DebateSidebar>
             </MainGrid>
           </>
