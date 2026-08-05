@@ -46,6 +46,7 @@ public class StudentHistoryService {
   private final TranscriptAiReportRepository transcriptAiReportRepository;
   private final UserAiReportRepository userAiReportRepository;
   private final DebateTeamEvaluationService debateTeamEvaluationService;
+  private final OverallEvaluationAssembler overallEvaluationAssembler;
 
   public StudentHistoryService(
       CurrentUserIdProvider currentUserIdProvider,
@@ -58,7 +59,8 @@ public class StudentHistoryService {
       AiReportCriterionRepository aiReportCriterionRepository,
       TranscriptAiReportRepository transcriptAiReportRepository,
       UserAiReportRepository userAiReportRepository,
-      DebateTeamEvaluationService debateTeamEvaluationService) {
+      DebateTeamEvaluationService debateTeamEvaluationService,
+      OverallEvaluationAssembler overallEvaluationAssembler) {
     this.currentUserIdProvider = currentUserIdProvider;
     this.userRepository = userRepository;
     this.learningGroupRepository = learningGroupRepository;
@@ -70,6 +72,7 @@ public class StudentHistoryService {
     this.transcriptAiReportRepository = transcriptAiReportRepository;
     this.userAiReportRepository = userAiReportRepository;
     this.debateTeamEvaluationService = debateTeamEvaluationService;
+    this.overallEvaluationAssembler = overallEvaluationAssembler;
   }
 
   @Transactional(readOnly = true)
@@ -114,7 +117,10 @@ public class StudentHistoryService {
             .toList();
     return StudentProfileResponse.from(
         student,
-        userAiReportRepository.findFirstByUserIdOrderByCreatedAtDesc(student.getId()).orElse(null),
+        overallEvaluationAssembler.from(
+            userAiReportRepository
+                .findFirstByUserIdOrderByCreatedAtDesc(student.getId())
+                .orElse(null)),
         debates);
   }
 

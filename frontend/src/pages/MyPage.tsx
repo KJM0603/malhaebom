@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 import { ApiError } from '../api/client';
 import { fetchMyStudentProfile, type StudentProfileResponse } from '../api/student';
 import { updateProfileImage, withdrawAccount } from '../api/user';
@@ -14,6 +14,9 @@ import { useCurrentUser } from '../hooks/useCurrentUser';
 function formatTeamSide(teamSide: string) {
   return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
 }
+
+/** 누적 종합 피드백의 세 문단 제목. 종합 총평은 아래 SummaryBox 가 따로 담는다. */
+const FEEDBACK_HEADS = ['꾸준히 잘하는 점', '눈에 띄게 성장한 점', '앞으로 더 해볼 점'];
 
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
@@ -178,6 +181,37 @@ const FeedbackTitle = styled.span`
 const FeedbackSubtitle = styled.span`
   font-size: ${({ theme }) => theme.fontSizes.xs};
   color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const FeedbackList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+`;
+
+const feedbackLabelColor: Record<number, ReturnType<typeof css>> = {
+  0: css`
+    color: ${({ theme }) => theme.colors.secondaryPressed};
+  `,
+  1: css`
+    color: ${({ theme }) => theme.colors.primaryHover};
+  `,
+  2: css`
+    color: ${({ theme }) => theme.colors.accentHover};
+  `,
+};
+
+const FeedbackLabel = styled.div<{ $index: number }>`
+  margin-bottom: ${({ theme }) => theme.spacing['2xs']};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  ${({ $index }) => feedbackLabelColor[$index]}
+`;
+
+const FeedbackDescription = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.text};
+  line-height: ${({ theme }) => theme.lineHeights.loose};
 `;
 
 const SummaryBox = styled.div`
@@ -403,6 +437,19 @@ export function MyPage() {
     (discussionPage + 1) * DISCUSSIONS_PER_PAGE,
   );
 
+  const overallEvaluation = profile?.overallEvaluation ?? null;
+  // 누적 피드백이 근거로 삼은 토론 수를 보여 준다. 삭제된 방이나 평가가 없는 방은
+  // 참여 이력에는 남지만 누적 계산에는 들어가지 않아 debates.length 와 다를 수 있다.
+  const cumulativeDebateCount = overallEvaluation?.sessionCount ?? debates.length;
+  // 문단이 비어 있어도 라벨 색은 고정되도록 원래 순서를 index 로 들고 간다.
+  const feedbackPoints = [
+    overallEvaluation?.consistentStrengthsSummary,
+    overallEvaluation?.notableGrowthSummary,
+    overallEvaluation?.priorityNextAction,
+  ]
+    .map((text, index) => ({ head: FEEDBACK_HEADS[index], text, index }))
+    .filter((point) => Boolean(point.text));
+
   useEffect(() => {
     let cancelled = false;
     setIsLoadingProfile(true);
@@ -544,18 +591,32 @@ export function MyPage() {
           <FeedbackCard size="lg">
             <FeedbackHeader>
               <FeedbackTitle>누적 종합 피드백</FeedbackTitle>
-              <FeedbackSubtitle>지금까지 토론 {profile?.debates.length ?? 0}회</FeedbackSubtitle>
+              <FeedbackSubtitle>지금까지 토론 {cumulativeDebateCount}회</FeedbackSubtitle>
             </FeedbackHeader>
             {isLoadingProfile ? (
               <EmptyState>불러오는 중…</EmptyState>
             ) : profileError ? (
               <EmptyState>{profileError}</EmptyState>
-            ) : !profile || profile.debates.length === 0 ? (
+            ) : !profile || debates.length === 0 ? (
               <EmptyState>
                 아직 참여한 토론이 없어요. 첫 토론을 마치면 피드백이 여기에 쌓여요.
               </EmptyState>
-            ) : profile.overallEvaluation ? (
-              <SummaryBox>{profile.overallEvaluation.content}</SummaryBox>
+            ) : overallEvaluation ? (
+              <>
+                {feedbackPoints.length > 0 && (
+                  <FeedbackList>
+                    {feedbackPoints.map((point) => (
+                      <div key={point.head}>
+                        <FeedbackLabel $index={point.index}>{point.head}</FeedbackLabel>
+                        <FeedbackDescription>{point.text}</FeedbackDescription>
+                      </div>
+                    ))}
+                  </FeedbackList>
+                )}
+                <SummaryBox>
+                  <b>종합 총평</b> — {overallEvaluation.content}
+                </SummaryBox>
+              </>
             ) : (
               <EmptyState>아직 종합 피드백이 준비되지 않았어요.</EmptyState>
             )}
