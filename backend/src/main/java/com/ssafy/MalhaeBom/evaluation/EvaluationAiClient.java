@@ -6,8 +6,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
 import com.ssafy.MalhaeBom.recording.RecorderProperties;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -22,17 +25,45 @@ public class EvaluationAiClient {
   private final RestClient client;
   private final RecorderProperties properties;
   private final ObjectMapper objectMapper;
+  private final MeterRegistry meterRegistry;
 
   public EvaluationAiClient(
       @Qualifier("evaluationRestClient") RestClient client,
       RecorderProperties properties,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      MeterRegistry meterRegistry) {
     this.client = client;
     this.properties = properties;
     this.objectMapper = objectMapper;
+    this.meterRegistry = meterRegistry;
   }
 
   public JsonNode evaluate(EvaluationAiContract.EvaluationRequest request) {
+    return timed("evaluate", () -> doEvaluate(request));
+  }
+
+  public JsonNode generateGrowth(JsonNode request) {
+    return timed("growth", () -> doGenerateGrowth(request));
+  }
+
+  /** AI 평가 호출의 소요 시간을 job polling 대기까지 포함해 operation·outcome별로 기록한다. */
+  private <T> T timed(String operation, Supplier<T> call) {
+    Timer.Sample sample = Timer.start(meterRegistry);
+    String outcome = "failure";
+    try {
+      T result = call.get();
+      outcome = "success";
+      return result;
+    } finally {
+      sample.stop(Timer.builder("ai.evaluation.call")
+          .description("Backend가 AI 평가 API 호출을 끝낼 때까지 걸린 시간")
+          .tag("operation", operation)
+          .tag("outcome", outcome)
+          .register(meterRegistry));
+    }
+  }
+
+  private JsonNode doEvaluate(EvaluationAiContract.EvaluationRequest request) {
     try {
       JsonNode accepted = parse(client.post()
           .uri("/internal/ai/v1/evaluations")
@@ -65,7 +96,7 @@ public class EvaluationAiClient {
     }
   }
 
-  public JsonNode generateGrowth(JsonNode request) {
+  private JsonNode doGenerateGrowth(JsonNode request) {
     try {
       JsonNode envelope = parse(client.post()
           .uri("/internal/ai/v1/growth-evaluations")

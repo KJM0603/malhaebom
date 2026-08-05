@@ -172,6 +172,45 @@ services:
     ports:
       - "127.0.0.1:3001:80"
 
+  # Jenkins가 컨테이너 안에서 compose를 실행해 호스트 bind mount를 쓸 수 없으므로
+  # Prometheus·Grafana는 설정을 이미지에 포함해 빌드한다.
+  prometheus:
+    build:
+      context: ./monitoring/prometheus
+    container_name: dev-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9091:9090"
+    volumes:
+      - dev_promdata:/prometheus
+    depends_on:
+      - backend
+      - ai
+
+  grafana:
+    build:
+      context: ./monitoring/grafana
+    container_name: dev-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      # 기본은 서버 내부 전용. 브라우저에서 직접 접속하려면 서버 .env에
+      # GRAFANA_BIND=0.0.0.0 과 GRAFANA_ADMIN_PASSWORD 를 함께 설정한다.
+      - "${GRAFANA_BIND:-127.0.0.1}:3002:3000"
+    volumes:
+      - dev_grafanadata:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 volumes:
   dev_pgdata:
   dev_redisdata:
+  dev_promdata:
+  dev_grafanadata:
