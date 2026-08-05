@@ -1,0 +1,187 @@
+{
+  "uid": "malhaebom-ai-integration",
+  "title": "Backend-AI 연동 성능",
+  "tags": ["malhaebom", "ai"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "STT turnaround (발언 종료 → callback 수락)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(stt_turnaround_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(stt_turnaround_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "sum(rate(stt_turnaround_seconds_sum[5m])) / sum(rate(stt_turnaround_seconds_count[5m]))",
+          "legendFormat": "avg"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "STT terminal callback 처리율 (status/failureCode)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(rate(stt_turnaround_seconds_count[5m])) by (status, failureCode)",
+          "legendFormat": "{{status}}/{{failureCode}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "평가 파이프라인 소요 시간 (전사 종결 → 리포트 저장)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(evaluation_pipeline_seconds_bucket{outcome=\"success\"}[10m])) by (le))",
+          "legendFormat": "p95 (success)"
+        },
+        {
+          "expr": "sum(rate(evaluation_pipeline_seconds_sum{outcome=\"success\"}[10m])) / sum(rate(evaluation_pipeline_seconds_count{outcome=\"success\"}[10m]))",
+          "legendFormat": "avg (success)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "평가 executor 대기·실행 상태",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "executor_queued_tasks{name=\"evaluation\"}",
+          "legendFormat": "대기 중 작업"
+        },
+        {
+          "expr": "executor_active_threads{name=\"evaluation\"}",
+          "legendFormat": "실행 중 스레드"
+        },
+        {
+          "expr": "sum(rate(evaluation_pipeline_seconds_count[10m])) by (outcome)",
+          "legendFormat": "완료율 {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "AI 평가 API 호출 p95 (operation별)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(ai_evaluation_call_seconds_bucket[10m])) by (le, operation))",
+          "legendFormat": "{{operation}} p95"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "AI recorder API 호출 p95 (operation별)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(ai_recorder_call_seconds_bucket[5m])) by (le, operation))",
+          "legendFormat": "{{operation}} p95"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Backend → AI 호출 실패율",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(rate(ai_recorder_call_seconds_count{outcome=\"failure\"}[5m])) by (operation)",
+          "legendFormat": "recorder {{operation}}"
+        },
+        {
+          "expr": "sum(rate(ai_evaluation_call_seconds_count{outcome=\"failure\"}[5m])) by (operation)",
+          "legendFormat": "evaluation {{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "AI 서버 HTTP p95 (endpoint별)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{handler!~\"/metrics|/health|/\"}[5m])) by (le, handler))",
+          "legendFormat": "{{handler}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "GMS Whisper 전사 지연",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(gms_transcription_seconds_bucket[10m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "sum(rate(gms_transcription_seconds_sum[10m])) / sum(rate(gms_transcription_seconds_count[10m]))",
+          "legendFormat": "avg"
+        },
+        {
+          "expr": "sum(rate(gms_transcription_seconds_count{outcome!=\"success\"}[10m])) by (outcome)",
+          "legendFormat": "실패 {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "GMS 평가 LLM 지연 (schema별)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(gms_evaluation_seconds_bucket[10m])) by (le, schema))",
+          "legendFormat": "{{schema}} p95"
+        },
+        {
+          "expr": "sum(rate(gms_evaluation_seconds_count{outcome!=\"success\"}[10m])) by (schema, outcome)",
+          "legendFormat": "실패 {{schema}}/{{outcome}}"
+        }
+      ]
+    }
+  ]
+}

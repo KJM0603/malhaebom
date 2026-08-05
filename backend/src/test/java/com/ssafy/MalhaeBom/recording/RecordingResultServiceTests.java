@@ -8,6 +8,7 @@ import com.ssafy.MalhaeBom.common.exception.RecordingCallbackConflictException;
 import com.ssafy.MalhaeBom.common.exception.RecordingTerminalImmutableException;
 import com.ssafy.MalhaeBom.debate.domain.DebateTranscript;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,7 @@ class RecordingResultServiceTests {
   private final RecordingResultService service = new RecordingResultService(repository,
       new RecorderProperties(
           "http://localhost:8000", "be", "ai",
-          100, 100, 1, 50, 100, 1, 120, 250), eventPublisher);
+          100, 100, 1, 50, 100, 1, 120, 250), eventPublisher, new SimpleMeterRegistry());
 
   @Test
   void rejectsCallbackForDifferentRecording() {
