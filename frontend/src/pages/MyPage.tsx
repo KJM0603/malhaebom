@@ -16,7 +16,7 @@ function formatTeamSide(teamSide: string) {
 }
 
 /** 누적 종합 피드백의 세 문단 제목. 종합 총평은 아래 SummaryBox 가 따로 담는다. */
-const FEEDBACK_HEADS = ['꾸준히 잘하는 점', '눈에 띄게 성장한 점', '앞으로 더 해볼 점'];
+const FEEDBACK_HEADS = ['꾸준히 잘하는 점', '최근 달라진 점', '앞으로 더 해볼 점'];
 
 const Content = styled.div`
   padding: ${({ theme }) => theme.spacing['2xl']} 28px;
