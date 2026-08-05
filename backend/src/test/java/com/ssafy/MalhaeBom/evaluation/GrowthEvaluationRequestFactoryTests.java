@@ -21,9 +21,10 @@ class GrowthEvaluationRequestFactoryTests {
 
   @Test
   void returnsNullWhenOnlyOneEligibleReportExists() {
+    IndividualReport only = report(1L, 11L, LocalDateTime.of(2026, 8, 1, 10, 0));
     when(repository
             .findTop5ByUserIdAndGrowthObservationJsonIsNotNullOrderByReportCreatedAtDesc(101L))
-        .thenReturn(List.of(report(1L, 11L, LocalDateTime.of(2026, 8, 1, 10, 0))));
+        .thenReturn(List.of(only));
 
     assertThat(factory.create(101L)).isNull();
   }
