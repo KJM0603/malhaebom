@@ -78,13 +78,36 @@ def _consistent_strengths_summary(
 
     if any(
         criterion.growth_status == GrowthStatus.CONSISTENTLY_STRONG
-        for criterion in narrative.criteria
+        for criterion in analysis.criteria
     ):
         return narrative.consistent_strengths_summary
     return (
         f"최근 {analysis.session_count}건의 기록에서는 여러 토론에 걸쳐 "
         "꾸준히 잘한다고 단정할 수 있는 항목이 아직 충분하지 않아요. "
-        "최근 달라진 모습은 아래 성장 내용에서 확인해 보세요."
+        "최근 달라진 모습은 아래에서 확인해 보세요."
+    )
+
+
+def _notable_growth_summary(
+    *,
+    analysis: GrowthAnalysis,
+    narrative: GrowthNarrativeResult,
+) -> str:
+    """변화 판정이 없을 때 LLM이 없는 성장을 단정하지 못하게 한다.
+
+    improving은 창 전체에서 15%p 이상 오르고 최근이 일관될 때만 나온다. 그
+    판정이 하나도 없으면 달라졌다고 쓸 근거가 없다.
+    """
+
+    if any(
+        criterion.growth_status == GrowthStatus.IMPROVING
+        for criterion in analysis.criteria
+    ):
+        return narrative.notable_growth_summary
+    return (
+        f"최근 {analysis.session_count}건의 기록만으로는 뚜렷하게 달라졌다고 "
+        "말할 수 있는 항목이 아직 없어요. 아래 실행 행동을 다음 토론에서 "
+        "해 보면 달라지는 모습을 확인할 수 있어요."
     )
 
 
@@ -166,7 +189,12 @@ class GrowthFeedbackService:
                     narrative=narrative,
                 )
             ),
-            notable_growth_summary=narrative.notable_growth_summary,
+            notable_growth_summary=(
+                _notable_growth_summary(
+                    analysis=analysis,
+                    narrative=narrative,
+                )
+            ),
             priority_next_action=narrative.priority_next_action,
             overall_summary=narrative.overall_summary,
             criteria=criteria,

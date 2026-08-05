@@ -66,6 +66,12 @@ AI-017은 완료된 `individual_report`의
   없다. P4는 전사 텍스트의 명료성·존중 표현만 다룬다.
 - `current_band`는 창 전체를 합산한 현재 수준 한 값이므로 단계가 변했다는
   서술은 생성하지 않는다.
+- 화면 네 문단 중 두 개는 판정이 없을 때 LLM 문장을 버리고 코드 문장으로
+  바꾼다. `consistent_strengths_summary`는 `consistently_strong`이 없을 때,
+  `notable_growth_summary`는 `improving`이 없을 때 교체한다. 프롬프트 원칙만
+  두면 없는 강점이나 없는 성장을 단정한 문장이 학생 화면에 나갈 수 있다.
+- 학생용 문장에는 화면 섹션 제목을 쓰지 않는다. 제목이 바뀌면 AI를 다시
+  배포해야 문장이 맞아지므로 다른 문단은 위치로만 가리킨다.
 
 최종 `GrowthEvaluationResult`는 화면용 `public_report`, 계산 근거인
 `audit`, 입력 개인 리포트 ID와 중복 생성 방지용 `input_fingerprint`를
