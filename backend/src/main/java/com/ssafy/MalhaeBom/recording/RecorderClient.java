@@ -1,8 +1,11 @@
 package com.ssafy.MalhaeBom.recording;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -13,60 +16,82 @@ public class RecorderClient {
   private final RestClient client;
   private final RestClient transitionClient;
   private final RecorderProperties properties;
+  private final MeterRegistry meterRegistry;
 
   public RecorderClient(
       @Qualifier("recorderRestClient") RestClient client,
       @Qualifier("recorderTransitionRestClient") RestClient transitionClient,
-      RecorderProperties properties) {
+      RecorderProperties properties,
+      MeterRegistry meterRegistry) {
     this.client = client;
     this.transitionClient = transitionClient;
     this.properties = properties;
+    this.meterRegistry = meterRegistry;
   }
 
   public PrepareResponse prepare(PrepareRequest request) {
-    return client.post().uri("/internal/ai/v1/recording-sessions/prepare")
+    return timed("prepare", () -> client.post()
+        .uri("/internal/ai/v1/recording-sessions/prepare")
         .header("X-Recorder-Token", requiredToken())
-        .contentType(MediaType.APPLICATION_JSON).body(request).retrieve().body(PrepareResponse.class);
+        .contentType(MediaType.APPLICATION_JSON).body(request).retrieve().body(PrepareResponse.class));
   }
 
   public EventResponse activate(String sessionId, ActivateRequest request) {
-    return client.post().uri("/internal/ai/v1/recording-sessions/{sessionId}/activate", sessionId)
+    return timed("activate", () -> client.post()
+        .uri("/internal/ai/v1/recording-sessions/{sessionId}/activate", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
-        .body(request).retrieve().body(EventResponse.class);
+        .body(request).retrieve().body(EventResponse.class));
   }
 
   public EventResponse transition(String sessionId, TransitionRequest request) {
-    return transitionClient.post()
+    return timed("transition", () -> transitionClient.post()
         .uri("/internal/ai/v1/recording-sessions/{sessionId}/transition", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
-        .body(request).retrieve().body(EventResponse.class);
+        .body(request).retrieve().body(EventResponse.class));
   }
 
   public EventResponse pause(String sessionId, ControlRequest request) {
-    return transitionClient.post()
+    return timed("pause", () -> transitionClient.post()
         .uri("/internal/ai/v1/recording-sessions/{sessionId}/pause", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
-        .body(request).retrieve().body(EventResponse.class);
+        .body(request).retrieve().body(EventResponse.class));
   }
 
   public EventResponse resume(String sessionId, ControlRequest request) {
-    return transitionClient.post()
+    return timed("resume", () -> transitionClient.post()
         .uri("/internal/ai/v1/recording-sessions/{sessionId}/resume", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
-        .body(request).retrieve().body(EventResponse.class);
+        .body(request).retrieve().body(EventResponse.class));
   }
 
   public EventResponse cancel(String sessionId, CancelRequest request) {
-    return client.post().uri("/internal/ai/v1/recording-sessions/{sessionId}/cancel", sessionId)
+    return timed("cancel", () -> client.post()
+        .uri("/internal/ai/v1/recording-sessions/{sessionId}/cancel", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
-        .body(request).retrieve().body(EventResponse.class);
+        .body(request).retrieve().body(EventResponse.class));
   }
 
   public EventResponse cancelWithTransitionTimeout(String sessionId, CancelRequest request) {
-    return transitionClient.post()
+    return timed("cancel", () -> transitionClient.post()
         .uri("/internal/ai/v1/recording-sessions/{sessionId}/cancel", sessionId)
         .header("X-Recorder-Token", requiredToken()).contentType(MediaType.APPLICATION_JSON)
-        .body(request).retrieve().body(EventResponse.class);
+        .body(request).retrieve().body(EventResponse.class));
+  }
+
+  private <T> T timed(String operation, Supplier<T> call) {
+    Timer.Sample sample = Timer.start(meterRegistry);
+    String outcome = "failure";
+    try {
+      T result = call.get();
+      outcome = "success";
+      return result;
+    } finally {
+      sample.stop(Timer.builder("ai.recorder.call")
+          .description("Backend가 AI recorder API 호출을 끝낼 때까지 걸린 시간")
+          .tag("operation", operation)
+          .tag("outcome", outcome)
+          .register(meterRegistry));
+    }
   }
 
   public EventResponse cancelAfterTransitionFailure(String sessionId, CancelRequest request) {

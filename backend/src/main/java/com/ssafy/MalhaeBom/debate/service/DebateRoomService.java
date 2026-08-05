@@ -16,6 +16,7 @@ import com.ssafy.MalhaeBom.debate.repository.DebateRoomSessionRepository;
 import com.ssafy.MalhaeBom.group.domain.GroupMemberId;
 import com.ssafy.MalhaeBom.group.repository.GroupMemberRepository;
 import com.ssafy.MalhaeBom.group.repository.LearningGroupRepository;
+import com.ssafy.MalhaeBom.moderation.service.BannedWordFilter;
 import com.ssafy.MalhaeBom.recording.RecorderSessionService;
 import com.ssafy.MalhaeBom.user.domain.User;
 import com.ssafy.MalhaeBom.user.domain.UserRole;
@@ -52,11 +53,16 @@ public class DebateRoomService {
     private final DebateRoomStatePublisher debateRoomStatePublisher;
     private final DebateRoomLockRegistry roomLockRegistry;
     private final RecorderSessionService recorderSessionService;
+    private final BannedWordFilter bannedWordFilter;
 
     @Transactional
     public DebateRoomCommonRes createDebateRoom(DebateRoomCreateReq request) {
 
         User user = getCurrentUser();
+
+        if (bannedWordFilter.containsBannedWord(request.getRoomName())) {
+            throw new BusinessException(ErrorCode.DEBATE_ROOM_NAME_BANNED_WORD);
+        }
 
         validateGroupExistence(request.getGroupId());
         requireGroupOwnerOrMember(user.getId(), request.getGroupId());
@@ -124,15 +130,17 @@ public class DebateRoomService {
         return DebateRoomListRes.of(debateRoomPage, details);
     }
 
-    /** Redis 세션이 살아 있으면 세션 상태를, TTL로 사라졌으면 RDB 종료 시각으로 상태를 판단한다. */
+    /**
+     * Redis 세션이 살아 있으면 세션 상태를 그대로 사용한다.
+     * 세션이 TTL(6시간)로 사라졌다면 정상 종료 여부와 무관하게 더 이상 입장할 수 없는 상태이므로
+     * 종료(FINISHED)로 간주해 목록/메인페이지에서 노출되지 않게 한다.
+     */
     private String resolveStatus(DebateRoom debateRoom, DebateRoomSession session) {
 
         if (session != null && session.getStatus() != null) {
             return session.getStatus();
         }
-        return debateRoom.getEndedAt() != null
-            ? DebateRoomSession.STATUS_FINISHED
-            : STATUS_WAITING;
+        return DebateRoomSession.STATUS_FINISHED;
     }
 
     /**

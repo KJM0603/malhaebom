@@ -253,62 +253,18 @@ def test_assembler_rejects_feedback_owned_by_other_user() -> None:
         assemble_individual_result(_request(), invalid_ownership)
 
 
-def test_assembler_stores_assessment_limitation_in_observation() -> None:
-    """평가 불가 발언도 누락하지 않고 observation에 사유를 저장한다."""
+def test_assembler_keeps_feedback_only_for_selected_key_utterances() -> None:
+    """일반 발언은 전사 원문에만 남고 발언별 피드백 결과에서는 빠진다."""
 
-    reports = []
-    transcript_ids_by_user = {101: [11, 12], 201: [21]}
-    quotes_by_transcript = {
-        11: "사회적 비용을 줄여야 합니다.",
-        12: "벌점은 습관을 바꾸는 보조 수단입니다.",
-        21: "벌점보다 교육이 먼저입니다.",
-    }
-    for user_id, transcript_ids in transcript_ids_by_user.items():
-        reports.append(
-            {
-                "user_id": user_id,
-                "priority_improvement": "평가 자료를 확인합니다.",
-                "criteria": [
-                    _criterion(f"P{number}") for number in range(1, 5)
-                ],
-                "utterance_feedbacks": [
-                    {
-                        "transcript_id": transcript_id,
-                        "feedbacks": [
-                            {
-                                "criterion_code": "P4",
-                                "quoted_text": quotes_by_transcript[
-                                    transcript_id
-                                ],
-                                "observation": (
-                                    "발언이 너무 짧아 수행을 판단하기 "
-                                    "어려워요."
-                                ),
-                                "improvement": (
-                                    "평가 가능한 발언이 확보된 뒤 안내할 "
-                                    "수 있어요."
-                                ),
-                                "suggested_phrase": None,
-                            }
-                        ],
-                    }
-                    for transcript_id in transcript_ids
-                ],
-            }
-        )
-    batch = IndividualEvaluationBatchResult.model_validate(
-        {
-            "debate_room_id": 17,
-            "individual_reports": reports,
-        }
-    )
+    payload = _batch().model_dump()
+    payload["individual_reports"][0]["utterance_feedbacks"] = [
+        payload["individual_reports"][0]["utterance_feedbacks"][1]
+    ]
+    payload["individual_reports"][1]["utterance_feedbacks"] = []
+    batch = IndividualEvaluationBatchResult.model_validate(payload)
 
     result = assemble_individual_result(_request(), batch)
 
     assert [
         feedback.transcript_id for feedback in result.transcript_feedbacks
-    ] == [11, 12, 21]
-    assert all(
-        "판단하기 어려워요" in feedback.feedbacks[0].observation
-        for feedback in result.transcript_feedbacks
-    )
+    ] == [12]

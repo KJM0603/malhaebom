@@ -107,7 +107,7 @@ def _narrative(
                 "여러 토론에서 상대의 말을 존중하며 답하려는 태도가 이어졌어요."
             ),
             "notable_growth_summary": (
-                "최근 세 토론에서 여러 기준의 긍정적인 변화가 관찰됐어요."
+                "최근 토론에서 여러 기준의 긍정적인 변화가 관찰됐어요."
             ),
             "priority_next_action": (
                 "주장 뒤에 근거와의 연결을 한 문장으로 설명하세요."
@@ -201,41 +201,47 @@ def test_growth_prompt_uses_student_facing_polite_language_policy() -> None:
     assert '"~해 보세요"처럼 존중하는 권유형' in prompts.system_prompt
 
 
-def test_less_than_three_sessions_does_not_call_llm() -> None:
+def test_less_than_two_sessions_does_not_call_llm() -> None:
     client = MockGrowthClient([])
     service = GrowthFeedbackService(client, _executor())
 
-    result = asyncio.run(service.generate(_request([0, 1])))
+    result = asyncio.run(service.generate(_request([0])))
 
     assert result.status == "not_eligible"
-    assert result.current_session_count == 2
-    assert result.required_session_count == 3
+    assert result.current_session_count == 1
+    assert result.required_session_count == 2
     assert result.public_report is None
     assert result.input_fingerprint is None
     assert client.calls == []
 
 
-def test_three_sessions_generate_growth_report_and_audit() -> None:
-    client = MockGrowthClient([_narrative()])
+def test_two_sessions_generate_growth_report_and_audit() -> None:
+    client = MockGrowthClient(
+        [_narrative(status=GrowthStatus.NEEDS_FOCUS)]
+    )
     service = GrowthFeedbackService(client, _executor())
 
-    result = asyncio.run(service.generate(_request([0, 1, 2])))
+    result = asyncio.run(
+        service.generate(
+            _request([0, 1]),
+        )
+    )
 
     assert result.status == "ready"
     assert result.public_report is not None
-    assert result.public_report.session_count == 3
+    assert result.public_report.session_count == 2
     assert result.public_report.consistent_strengths_summary.startswith(
-        "최근 3건의 기록에서는"
+        "최근 2건의 기록에서는"
     )
     assert "단정할 수 있는 항목이 아직 충분하지 않아요" in (
         result.public_report.consistent_strengths_summary
     )
-    assert result.public_report.notable_growth_summary.startswith("최근 세 토론")
+    assert result.public_report.notable_growth_summary.startswith("최근 토론")
     assert result.public_report.priority_next_action.startswith("주장 뒤에")
     assert result.public_report.overall_summary.startswith("존중하는 태도")
     assert len(result.public_report.criteria) == 4
     assert all(
-        criterion.growth_status == "improving"
+        criterion.growth_status == "needs_focus"
         for criterion in result.public_report.criteria
     )
     assert result.input_fingerprint is not None
@@ -310,8 +316,8 @@ def test_low_reliability_is_insufficient_evidence() -> None:
     assert all(metric.current_band is None for metric in analysis.metrics)
 
 
-def test_metric_needs_opportunities_in_three_sessions() -> None:
-    request = _request([0, 1, 2])
+def test_metric_needs_opportunities_in_two_sessions() -> None:
+    request = _request([0, 1])
     for metric in request.sessions[-1].observation.metrics:
         metric.success_count = 0
         metric.opportunity_count = 0
@@ -320,7 +326,7 @@ def test_metric_needs_opportunities_in_three_sessions() -> None:
 
     assert all(not metric.sufficient for metric in analysis.metrics)
     assert all(
-        "3개보다 적어요" in metric.limitations[0]
+        "2개보다 적어요" in metric.limitations[0]
         for metric in analysis.metrics
     )
 

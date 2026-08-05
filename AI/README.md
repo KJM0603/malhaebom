@@ -28,7 +28,7 @@ Backend state event → LiveKit audio subscription → transcript별 private WAV
 
 `TeamEvaluationService`는 전체 전사문에서 AFF·NEG 팀의 서술형 `strategy_summary`와 T1~T4 평가를 한 번에 생성한다. 결과는 `TeamEvaluationBatchResult`로 검증하며, 기준별 대표 근거는 최대 2개, 근거 발언과 인용문은 입력 전사문에 실제로 존재해야 한다.
 
-`IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. 기준별 `transcript_feedbacks`는 판정을 설명하는 대표 근거를 최대 2개 유지하고, 별도 `utterance_feedbacks`는 대상 사용자의 완료 발언을 정확히 한 번씩 포함한다. 평가할 수 없는 발언도 누락하지 않고 가장 관련 있는 기준의 `observation`에 판단 불가 이유를 기록한다. 별도 판단 불가 사유 필드는 사용하지 않는다. `assemble_individual_result`는 검증된 발언별 결과를 토론 순서로 재배열해 다시보기 결과를 만든다. 별도 개인 전체 총평·잘한 점 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 발언별 피드백 계약을 사용한다.
+`IndividualEvaluationService`는 참여자를 한 명씩 평가해 P1~P4와 대상 사용자 자신의 실제 발언 근거를 생성한다. 전체 전사문은 맥락으로 제공하지만 같은 팀원이나 상대 팀 발언은 개인 평가 근거로 허용하지 않는다. 기준별 `transcript_feedbacks`는 판정을 설명하는 대표 근거를 최대 2개 유지한다. 별도 `utterance_feedbacks`는 v1.11 주요 발언 규칙에 따라 핵심 주장·근거·상호작용·역할 행동이나 교육적 가치가 있는 발언만 포함하며, 실질 발언 수에 따라 참여자별 최대 2~5개로 제한한다. 인사·추임새·단순 동의·STT 조각·무관 발언·내용 변화 없는 반복과 `not_assessable` 기준을 채우기 위한 피드백은 생성하지 않는다. 선정되지 않은 일반 발언은 기존 전사 데이터에 그대로 남는다. 별도 판단 불가 사유 필드는 사용하지 않고 기준의 `observation`에 사유를 기록한다. `assemble_individual_result`는 선택된 주요 발언 결과만 토론 순서로 재배열해 다시보기 결과를 만든다. 별도 개인 전체 총평·잘한 점 컬럼은 추가하지 않으며, 기준별 `observation`, `improvement`, `priority_improvement`와 주요 발언별 피드백 계약을 사용한다.
 
 각 `IndividualEvaluationResult`는 ERD v1.7의
 `individual_report.growth_observation_json`에 저장할 `growth_observation`도
@@ -47,11 +47,12 @@ AI-017은 완료된 `individual_report`의
 서비스로 구현한다. 한 토론의 관찰값은 지표별 성공 횟수, 기회 횟수,
 근거 발언 ID와 세션 신뢰도를 포함한다.
 
-- 완료 토론 3건 미만: `not_eligible`을 반환하고 LLM을 호출하지 않는다.
-- 3~4건: 모든 기록을 사용한다.
+- 완료 토론 2건 미만: `not_eligible`을 반환하고 LLM을 호출하지 않는다.
+- 2~4건: 모든 기록을 사용한다.
 - 5건 이상: 완료 시각 기준 최신 5건만 사용한다.
-- 지표별 기회가 있는 세션 3건, 최소 누적 기회 수, 중앙 신뢰도 0.70을
+- 지표별 기회가 있는 세션 2건, 최소 누적 기회 수, 중앙 신뢰도 0.70을
   모두 만족해야 변화 상태와 현재 단계(`current_band`)를 계산한다.
+- 최소 생성 기준을 2건으로 변경한 정책 버전은 `growth-policy-v2`다.
 - 루브릭 버전이 섞이거나 자료가 부족하면
   `insufficient_evidence`로 분리하고 단계는 `null`로 둔다.
 - `improving`, `consistently_strong`, `stable`, `needs_focus`,
@@ -77,14 +78,14 @@ Backend가 조회한 완료 개인 리포트는 `IndividualReportHistoryItem`의
 리포트인지 확인한 뒤 저장된 `growth_observation`을 누적 요청으로 변환한다.
 다른 사용자의 리포트가 하나라도 섞이면 LLM을 호출하지 않고 거부한다.
 
-동일 학생의 합성 개인 리포트 3건으로 연결을 확인하려면 다음 명령을 쓴다.
+동일 학생의 합성 개인 리포트 2건으로 연결을 확인하려면 다음 명령을 쓴다.
 
 ```text
 python AI/scripts/smoke_growth_feedback.py --validate-only
 python AI/scripts/smoke_growth_feedback.py
 ```
 
-첫 번째 명령은 GMS를 호출하지 않고 3건·9개 지표 계약만 검증한다. 두 번째
+첫 번째 명령은 GMS를 호출하지 않고 2건·9개 지표 계약만 검증한다. 두 번째
 명령은 로컬 `.env`의 GMS 설정으로 학생용 누적 성장 문장을 한 번 생성한다.
 
 평가 연결에 사용하는 환경변수는 다음과 같다. 실제 key는 `.env`에만 둔다.

@@ -3,6 +3,9 @@ package com.ssafy.MalhaeBom.evaluation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.jvm.ExecutorServiceMetrics;
+import java.util.Collections;
 import java.util.concurrent.Executor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,13 +29,17 @@ public class EvaluationAsyncConfiguration {
   }
 
   @Bean(name = "evaluationTaskExecutor")
-  Executor evaluationTaskExecutor() {
+  Executor evaluationTaskExecutor(MeterRegistry meterRegistry) {
     ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
     executor.setCorePoolSize(1);
     executor.setMaxPoolSize(1);
     executor.setQueueCapacity(50);
     executor.setThreadNamePrefix("evaluation-");
     executor.initialize();
+    // 평가 작업이 단일 worker에서 얼마나 대기하는지 executor.queued 등으로 노출한다.
+    new ExecutorServiceMetrics(
+        executor.getThreadPoolExecutor(), "evaluation", Collections.emptyList())
+        .bindTo(meterRegistry);
     return executor;
   }
 }

@@ -1,12 +1,18 @@
 package com.ssafy.MalhaeBom.evaluation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ssafy.MalhaeBom.common.exception.BusinessException;
+import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.evaluation.EvaluationAiContract.EvaluationRequest;
 import com.ssafy.MalhaeBom.evaluation.EvaluationAiContract.ExecutionResponse;
 import com.ssafy.MalhaeBom.evaluation.EvaluationReportWriter.StoredEvaluation;
@@ -15,6 +21,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class EvaluationExecutionServiceTests {
+  private final DebateRoomRepository debateRoomRepository = mock(DebateRoomRepository.class);
   private final FinalReportRepository finalReportRepository = mock(FinalReportRepository.class);
   private final EvaluationRequestFactory requestFactory = mock(EvaluationRequestFactory.class);
   private final EvaluationAiClient aiClient = mock(EvaluationAiClient.class);
@@ -22,6 +29,7 @@ class EvaluationExecutionServiceTests {
   private final GrowthEvaluationRequestFactory growthRequestFactory =
       mock(GrowthEvaluationRequestFactory.class);
   private final EvaluationExecutionService service = new EvaluationExecutionService(
+      debateRoomRepository,
       finalReportRepository,
       requestFactory,
       aiClient,
@@ -35,6 +43,7 @@ class EvaluationExecutionServiceTests {
     JsonNode evaluationResult = mapper.readTree("{\"debate_room_id\":7}");
     JsonNode growthRequest = mapper.readTree("{\"user_id\":101}");
     JsonNode growthResult = mapper.readTree("{\"status\":\"ready\"}");
+    when(debateRoomRepository.existsByIdAndDeletedAtIsNull(7L)).thenReturn(true);
     when(finalReportRepository.existsById(7L)).thenReturn(false);
     when(requestFactory.create(7L)).thenReturn(request);
     when(aiClient.evaluate(request)).thenReturn(evaluationResult);
@@ -52,5 +61,17 @@ class EvaluationExecutionServiceTests {
     assertThat(response.growthGeneratedUserIds()).containsExactly(101L);
     verify(reportWriter).save(7L, evaluationResult);
     verify(reportWriter).saveGrowth(101L, growthResult);
+  }
+
+  @Test
+  void skipsEvaluationWhenDebateRoomWasDeleted() {
+    when(debateRoomRepository.existsByIdAndDeletedAtIsNull(7L)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.execute(7L))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception -> assertThat(exception.errorCode())
+                .isEqualTo(ErrorCode.EVALUATION_ROOM_DELETED));
+    verify(aiClient, never()).evaluate(any());
   }
 }

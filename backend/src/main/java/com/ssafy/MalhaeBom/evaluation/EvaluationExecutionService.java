@@ -3,6 +3,7 @@ package com.ssafy.MalhaeBom.evaluation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.ssafy.MalhaeBom.common.exception.BusinessException;
 import com.ssafy.MalhaeBom.common.exception.ErrorCode;
+import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.evaluation.EvaluationAiContract.ExecutionResponse;
 import com.ssafy.MalhaeBom.evaluation.EvaluationReportWriter.StoredEvaluation;
 import com.ssafy.MalhaeBom.report.repository.FinalReportRepository;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class EvaluationExecutionService {
 
+  private final DebateRoomRepository debateRoomRepository;
   private final FinalReportRepository finalReportRepository;
   private final EvaluationRequestFactory requestFactory;
   private final EvaluationAiClient aiClient;
@@ -20,11 +22,13 @@ public class EvaluationExecutionService {
   private final GrowthEvaluationRequestFactory growthRequestFactory;
 
   public EvaluationExecutionService(
+      DebateRoomRepository debateRoomRepository,
       FinalReportRepository finalReportRepository,
       EvaluationRequestFactory requestFactory,
       EvaluationAiClient aiClient,
       EvaluationReportWriter reportWriter,
       GrowthEvaluationRequestFactory growthRequestFactory) {
+    this.debateRoomRepository = debateRoomRepository;
     this.finalReportRepository = finalReportRepository;
     this.requestFactory = requestFactory;
     this.aiClient = aiClient;
@@ -33,6 +37,9 @@ public class EvaluationExecutionService {
   }
 
   public ExecutionResponse execute(Long debateRoomId) {
+    if (!debateRoomRepository.existsByIdAndDeletedAtIsNull(debateRoomId)) {
+      throw new BusinessException(ErrorCode.EVALUATION_ROOM_DELETED);
+    }
     if (finalReportRepository.existsById(debateRoomId)) {
       throw new BusinessException(ErrorCode.EVALUATION_ALREADY_EXISTS);
     }

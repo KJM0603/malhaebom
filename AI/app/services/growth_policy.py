@@ -20,8 +20,8 @@ from app.schemas.growth import (
 )
 
 
-GROWTH_POLICY_VERSION = "growth-policy-v1"
-MINIMUM_SESSIONS = 3
+GROWTH_POLICY_VERSION = "growth-policy-v2"
+MINIMUM_SESSIONS = 2
 MAXIMUM_SESSIONS = 5
 MINIMUM_RELIABILITY = 0.70
 
@@ -129,7 +129,7 @@ def analyze_growth(request: GrowthEvaluationRequest) -> GrowthAnalysis:
             session_contexts=session_contexts,
             metrics=[],
             limitations=[
-                "완료된 토론이 3개 이상 모이면 성장 리포트를 볼 수 있어요."
+                "완료된 토론이 2개 이상 모이면 성장 리포트를 볼 수 있어요."
             ],
         )
 
@@ -269,7 +269,7 @@ def _analyze_metric(
     if not version_consistent:
         limitations.append("평가 기준이 서로 달라서 바로 비교하기 어려워요.")
     if len(values) < MINIMUM_SESSIONS:
-        limitations.append("평가할 수 있는 토론이 3개보다 적어요.")
+        limitations.append("평가할 수 있는 토론이 2개보다 적어요.")
     if total_opportunities < policy.minimum_opportunities:
         limitations.append(
             f"확인된 평가 기회가 최소 {policy.minimum_opportunities}회보다 "

@@ -24,12 +24,29 @@ interface PersonalEvalItem {
   improve: string;
 }
 
-interface TeamEvalItem {
+type TeamSide = '찬성' | '반대';
+
+interface TeamCriterion {
   name: string;
   level: Level;
   behavior: string;
   improve: string;
 }
+
+interface TeamGroup {
+  side: TeamSide;
+  accent: string;
+  soft: string;
+  headBg: string;
+  members: string;
+  strategy: string;
+  criteria: TeamCriterion[];
+}
+
+const SIDE_ORDER: Record<TeamSide, number> = {
+  찬성: 0,
+  반대: 1,
+};
 
 interface TranscriptLine {
   userId?: number;
@@ -47,7 +64,7 @@ interface DiscussionResult {
   roomDate: string;
   evaluationStatus: StudentDebateDetailResponse['evaluationStatus'];
   personalEval: PersonalEvalItem[];
-  teamEvalSide: TeamEvalItem[];
+  teams: TeamGroup[];
   transcript: TranscriptLine[];
 }
 
@@ -81,33 +98,6 @@ const PERSONAL_EVAL: PersonalEvalItem[] = [
     level: '잘함',
     overall: '또렷한 목소리로 예의를 지키며 끝까지 상대를 존중했어요.',
     improve: '핵심 단어를 조금 더 천천히 강조하면 전달력이 좋아져요.',
-  },
-];
-
-const TEAM_EVAL_SIDE: TeamEvalItem[] = [
-  {
-    name: '입장과 논증 구성',
-    level: '잘함',
-    behavior: '상대의 핵심 주장을 정확히 짚어 대응했어요.',
-    improve: '주장과 근거의 연결을 한 문장 더 보완해봐요.',
-  },
-  {
-    name: '근거의 활용',
-    level: '부분 수행',
-    behavior: '근거를 사례와 함께 구체적으로 제시했어요.',
-    improve: '수치·출처를 덧붙이면 설득력이 커져요.',
-  },
-  {
-    name: '질문·답변·반론',
-    level: '잘함',
-    behavior: '질문 의도를 파악해 침착하게 답변했어요.',
-    improve: '반박 뒤 우리 근거를 다시 강조해봐요.',
-  },
-  {
-    name: '쟁점 종합과 팀 발전',
-    level: '부분 수행',
-    behavior: '토론 흐름을 정리하며 쟁점을 종합했어요.',
-    improve: '남은 쟁점을 끝까지 짚어주면 좋아요.',
   },
 ];
 
@@ -201,7 +191,7 @@ const RESULT_DATA: Record<string, DiscussionResult> = {
     roomDate: '6월 12일',
     evaluationStatus: 'COMPLETED',
     personalEval: PERSONAL_EVAL,
-    teamEvalSide: TEAM_EVAL_SIDE,
+    teams: [],
     transcript: TRANSCRIPT,
   },
 };
@@ -215,6 +205,13 @@ const CRITERION_NAMES: Record<string, string> = {
   P4: '명료·존중',
 };
 
+const TEAM_CRITERION_NAMES: Record<string, string> = {
+  T1: '입장과 논증 구성',
+  T2: '근거의 적절한 사용',
+  T3: '질문·답변·반론',
+  T4: '쟁점 종합과 팀 발전',
+};
+
 function toLevel(speechScore: string): Level {
   if (['잘함', '매우 잘함', '우수', 'strong', 'STRONG'].includes(speechScore)) return '잘함';
   if (['부분수행', '부분 수행', '보통', 'partial', 'PARTIAL'].includes(speechScore)) {
@@ -226,6 +223,11 @@ function toLevel(speechScore: string): Level {
 function toTeam(teamSide: string): TranscriptLine['team'] {
   return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
 }
+
+const TEAM_SIDE_COLORS: Record<TeamSide, { accent: string; soft: string; headBg: string }> = {
+  찬성: { accent: '#8FC63D', soft: '#F1FAE4', headBg: '#A9D468' },
+  반대: { accent: '#F4611E', soft: '#FFF2EA', headBg: '#EE8F52' },
+};
 
 function getEvaluationStatusMessage(status: StudentDebateDetailResponse['evaluationStatus']) {
   if (status === 'NOT_STARTED') return '토론이 종료되면 AI 평가가 시작돼요.';
@@ -254,24 +256,21 @@ function toDiscussionResult(
       overall: criterion.observation,
       improve: criterion.improvement,
     })),
-    teamEvalSide: detail.teamEvaluations.flatMap((team) => {
-      const teamLabel = `${toTeam(team.side)} ${team.teamName}`;
-      if (team.criteria.length === 0) {
-        return [
-          {
-            name: `${teamLabel} 전략`,
-            level: toLevel('잘함'),
-            behavior: team.strategySummary,
-            improve: team.priorityImprovement,
-          },
-        ];
-      }
-      return team.criteria.map((criterion) => ({
-        name: `${teamLabel} · ${CRITERION_NAMES[criterion.criterionCode] ?? criterion.criterionCode}`,
-        level: toLevel(criterion.speechScore),
-        behavior: criterion.observation,
-        improve: criterion.improvement,
-      }));
+    teams: detail.teamEvaluations.map((team) => {
+      const side = toTeam(team.side);
+      const colors = TEAM_SIDE_COLORS[side];
+      return {
+        side,
+        ...colors,
+        members: team.teamName,
+        strategy: team.strategySummary || team.priorityImprovement,
+        criteria: team.criteria.map((criterion) => ({
+          name: TEAM_CRITERION_NAMES[criterion.criterionCode] ?? criterion.criterionCode,
+          level: toLevel(criterion.speechScore),
+          behavior: criterion.observation,
+          improve: criterion.improvement,
+        })),
+      };
     }),
     transcript: detail.transcripts.map((transcript) => {
       const report = transcript.aiReports[0];
@@ -302,6 +301,11 @@ const Content = styled.div`
 `;
 
 const RoomInfo = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.md};
   margin-bottom: ${({ theme }) => theme.spacing.xl};
 `;
 
@@ -310,23 +314,30 @@ const RoomTopicLine = styled.div`
   color: ${({ theme }) => theme.colors.text};
 `;
 
-const MainGrid = styled.div`
-  display: flex;
-  gap: ${({ theme }) => theme.spacing.xl};
-
-  @media (max-width: ${({ theme }) => theme.breakpoints.tablet}) {
-    flex-direction: column;
-  }
-`;
-
 const Column = styled.div`
   flex: 1;
   min-width: 0;
 `;
 
+const EvalTabRow = styled.div`
+  flex-shrink: 0;
+  display: flex;
+  gap: ${({ theme }) => theme.spacing['2xs']};
+`;
+
+const EvalTabButton = styled(Button)`
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    background: ${({ theme }) => theme.colors.primaryHover};
+    color: ${({ theme }) => theme.colors.white};
+  }
+`;
+
 const SectionHeaderRow = styled.div`
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.md};
   margin-bottom: ${({ theme }) => theme.spacing.md};
 `;
@@ -363,37 +374,165 @@ const SectionSubtitle = styled.div`
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-const VisibilityTag = styled.span`
-  flex-shrink: 0;
-  font-size: ${({ theme }) => theme.fontSizes.xs};
-  background: ${({ theme }) => theme.colors.backwhite};
-  color: ${({ theme }) => theme.colors.accentHover};
-  border-radius: ${({ theme }) => theme.radii.sm};
-  padding: ${({ theme }) => theme.spacing['2xs']} ${({ theme }) => theme.spacing.sm};
+const EvalGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: ${({ theme }) => theme.spacing.sm};
+
+  @media (max-width: ${({ theme }) => theme.breakpoints.tablet}) {
+    grid-template-columns: 1fr;
+  }
 `;
 
-const PlainSectionHeaderRow = styled.div`
+const EvalCard = styled(Card)``;
+
+const TeamGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: ${({ theme }) => theme.spacing.xl};
+
+  @media (max-width: ${({ theme }) => theme.breakpoints.tablet}) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const TeamCard = styled.div`
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${({ theme }) => theme.spacing.md};
-  margin-bottom: ${({ theme }) => theme.spacing.md};
+  flex-direction: column;
+  border: 1px solid ${({ theme }) => theme.colors.surfaceMuted};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  overflow: hidden;
+  background: ${({ theme }) => theme.colors.backwhite};
 `;
 
-const PlainSectionTitle = styled.div`
+const TeamCardHead = styled.div<{ $bg: string }>`
+  padding: ${({ theme }) => theme.spacing.lg} ${({ theme }) => theme.spacing.xl};
+  background: ${({ $bg }) => $bg};
+`;
+
+const TeamCardHeadTitle = styled.span`
   font-family: ${({ theme }) => theme.fonts.heading};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
-  font-size: ${({ theme }) => theme.fontSizes.lg};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  color: ${({ theme }) => theme.colors.white};
+`;
+
+const TeamCardBody = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+  padding: ${({ theme }) => theme.spacing.lg} ${({ theme }) => theme.spacing.xl}
+    ${({ theme }) => theme.spacing.xl};
+`;
+
+const TeamMembers = styled.div<{ $bg: string }>`
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  color: ${({ theme }) => theme.colors.text};
+  background: ${({ $bg }) => $bg};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+`;
+
+const StrategyBox = styled.div<{ $bg: string }>`
+  border: 1px solid ${({ $bg }) => $bg};
+  background: ${({ $bg }) => $bg};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: 11px 13px;
+`;
+
+const StrategyLabel = styled.div<{ $color: string }>`
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  color: ${({ $color }) => $color};
   margin-bottom: ${({ theme }) => theme.spacing['2xs']};
 `;
 
-const PlainSectionSubtitle = styled.div`
+const StrategyText = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: 1.6;
+  color: ${({ theme }) => theme.colors.text};
+`;
+
+const CriteriaList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+`;
+
+const CriterionRow = styled.div``;
+
+const CriterionHeadRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+  margin-bottom: ${({ theme }) => theme.spacing.xs};
+`;
+
+const CriterionName = styled.span`
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: 16px;
+`;
+
+const CriterionLevel = styled.span`
+  margin-left: auto;
   font-size: ${({ theme }) => theme.fontSizes.xs};
   color: ${({ theme }) => theme.colors.textMuted};
 `;
 
-const EvalCard = styled(Card)`
-  margin-bottom: ${({ theme }) => theme.spacing.sm};
+const ToggleButton = styled.button<{ $open: boolean; $accent: string; $soft: string }>`
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  font-size: 10px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid ${({ $open, $accent, theme }) => ($open ? $accent : theme.colors.border)};
+  background: ${({ $open, $soft, theme }) => ($open ? $soft : theme.colors.backwhite)};
+  color: ${({ $open, $accent, theme }) => ($open ? $accent : theme.colors.textSubtle)};
+`;
+
+const Bars = styled.div`
+  display: flex;
+  gap: 5px;
+`;
+
+const Bar = styled.div<{ $filled: boolean; $color: string }>`
+  flex: 1;
+  height: 8px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme }) => theme.colors.borderMuted};
+  ${({ $filled, $color }) =>
+    $filled &&
+    css`
+      background: ${$color};
+    `}
+`;
+
+const CriterionPanel = styled.div<{ $bg: string }>`
+  background: ${({ $bg }) => $bg};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: 11px 13px;
+  margin-top: ${({ theme }) => theme.spacing.sm};
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+`;
+
+const PanelLabel = styled.div<{ $color: string }>`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  color: ${({ $color }) => $color};
+  margin-bottom: 2px;
+`;
+
+const PanelText = styled.div`
+  font-size: 14px;
+  line-height: 1.55;
+  color: ${({ theme }) => theme.colors.text};
 `;
 
 const EvalCardHeader = styled.div`
@@ -683,6 +822,8 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
   const [searchParams] = useSearchParams();
   const { user } = useCurrentUser();
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'personal' | 'team'>('personal');
+  const [openCriteria, setOpenCriteria] = useState<Record<string, boolean>>({});
   const [studentResult, setStudentResult] = useState<DiscussionResult>();
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -815,8 +956,12 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
     );
   }
 
-  const { roomTitle, roomDate, evaluationStatus, personalEval, teamEvalSide, transcript } = data;
+  const { roomTitle, roomDate, evaluationStatus, personalEval, teams, transcript } = data;
   const evaluationStatusMessage = getEvaluationStatusMessage(evaluationStatus);
+  const orderedTeams = [...teams].sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side]);
+  const toggleCriterion = (key: string) => {
+    setOpenCriteria((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   return (
     <>
@@ -831,106 +976,174 @@ export function ResultPage({ role = 'student' }: ResultPageProps) {
           <RoomTopicLine>
             {roomTitle} · {roomDate}
           </RoomTopicLine>
+          {!evaluationStatusMessage && (
+            <EvalTabRow>
+              <EvalTabButton
+                type="button"
+                variant={activeTab === 'personal' ? 'primary' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('personal')}
+              >
+                개인 평가
+              </EvalTabButton>
+              <EvalTabButton
+                type="button"
+                variant={activeTab === 'team' ? 'primary' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('team')}
+              >
+                팀별 평가
+              </EvalTabButton>
+            </EvalTabRow>
+          )}
         </RoomInfo>
 
         {evaluationStatusMessage ? (
           <EmptyState>{evaluationStatusMessage}</EmptyState>
         ) : (
-          <MainGrid>
-            <Column>
-              <SectionHeaderRow>
-                <PersonalAvatar>
-                  <PersonalAvatarImg src={studentAvatar.icon} alt={studentAvatar.label} />
-                </PersonalAvatar>
-                <SectionHeaderText>
-                  <SectionTitle>{studentName}님의 개인 평가</SectionTitle>
-                  <SectionSubtitle>이번 토론에서 관찰된 수행 수준</SectionSubtitle>
-                </SectionHeaderText>
-                <VisibilityTag>
-                  {role === 'teacher' ? '선생님 전용' : '나와 선생님만'}
-                </VisibilityTag>
-              </SectionHeaderRow>
+          <Column>
+            {activeTab === 'personal' ? (
+              <>
+                <SectionHeaderRow>
+                  <PersonalAvatar>
+                    <PersonalAvatarImg src={studentAvatar.icon} alt={studentAvatar.label} />
+                  </PersonalAvatar>
+                  <SectionHeaderText>
+                    <SectionTitle>{studentName}님의 개인 평가</SectionTitle>
+                    <SectionSubtitle>이번 토론에서 관찰된 수행 수준</SectionSubtitle>
+                  </SectionHeaderText>
+                  <TranscriptButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setIsTranscriptOpen(true)}
+                  >
+                    토론 내역 다시보기
+                  </TranscriptButton>
+                </SectionHeaderRow>
 
-              {personalEval.length === 0 && (
-                <EmptyState>아직 개인 평가가 준비되지 않았어요.</EmptyState>
-              )}
-              {personalEval.map((item) => (
-                <EvalCard key={item.name} size="sm">
-                  <EvalCardHeader>
-                    <EvalCardName>{item.name}</EvalCardName>
-                    <LevelBadge $level={item.level}>{item.level}</LevelBadge>
-                  </EvalCardHeader>
-                  <EvalBars>
-                    {[1, 2, 3].map((step) => (
-                      <EvalBar
-                        key={step}
-                        $filled={step <= LEVEL_FILL[item.level]}
-                        $level={item.level}
-                      />
+                {personalEval.length === 0 && (
+                  <EmptyState>아직 개인 평가가 준비되지 않았어요.</EmptyState>
+                )}
+                <EvalGrid>
+                  {personalEval.map((item) => (
+                    <EvalCard key={item.name} size="sm">
+                      <EvalCardHeader>
+                        <EvalCardName>{item.name}</EvalCardName>
+                        <LevelBadge $level={item.level}>{item.level}</LevelBadge>
+                      </EvalCardHeader>
+                      <EvalBars>
+                        {[1, 2, 3].map((step) => (
+                          <EvalBar
+                            key={step}
+                            $filled={step <= LEVEL_FILL[item.level]}
+                            $level={item.level}
+                          />
+                        ))}
+                      </EvalBars>
+                      <EvalNoteStack>
+                        <EvalNoteBox $tone="positive">
+                          <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
+                          {item.overall}
+                        </EvalNoteBox>
+                        <EvalNoteBox $tone="neutral">
+                          <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
+                          {item.improve}
+                        </EvalNoteBox>
+                      </EvalNoteStack>
+                    </EvalCard>
+                  ))}
+                </EvalGrid>
+              </>
+            ) : (
+              <>
+                <SectionHeaderRow>
+                  <SectionHeaderText>
+                    <SectionTitle>팀별 평가</SectionTitle>
+                    <SectionSubtitle>그룹 친구들 모두 공개</SectionSubtitle>
+                  </SectionHeaderText>
+                  <TranscriptButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setIsTranscriptOpen(true)}
+                  >
+                    토론 내역 다시보기
+                  </TranscriptButton>
+                </SectionHeaderRow>
+
+                {orderedTeams.length === 0 ? (
+                  <EmptyState>팀 평가는 아직 준비되지 않았어요.</EmptyState>
+                ) : (
+                  <TeamGrid>
+                    {orderedTeams.map((team) => (
+                      <TeamCard key={team.side}>
+                        <TeamCardHead $bg={team.headBg}>
+                          <TeamCardHeadTitle>{team.side} 팀</TeamCardHeadTitle>
+                        </TeamCardHead>
+                        <TeamCardBody>
+                          <TeamMembers $bg={team.soft}>{team.members}</TeamMembers>
+                          <StrategyBox $bg={team.soft}>
+                            <StrategyLabel $color={team.accent}>전략 요약</StrategyLabel>
+                            <StrategyText>{team.strategy}</StrategyText>
+                          </StrategyBox>
+
+                          <CriteriaList>
+                            {team.criteria.length === 0 && (
+                              <EmptyState>팀 평가 기준이 아직 준비되지 않았어요.</EmptyState>
+                            )}
+                            {team.criteria.map((criterion, criterionIndex) => {
+                              const key = `${team.side}-${criterionIndex}`;
+                              const isOpen = !!openCriteria[key];
+                              return (
+                                <CriterionRow key={criterion.name}>
+                                  <CriterionHeadRow>
+                                    <CriterionName>{criterion.name}</CriterionName>
+                                    <CriterionLevel>{criterion.level}</CriterionLevel>
+                                    <ToggleButton
+                                      type="button"
+                                      $open={isOpen}
+                                      $accent={team.accent}
+                                      $soft={team.soft}
+                                      onClick={() => toggleCriterion(key)}
+                                      title="총평·개선점 보기"
+                                      aria-label="총평·개선점 보기"
+                                      aria-expanded={isOpen}
+                                    >
+                                      {isOpen ? '▲' : '▼'}
+                                    </ToggleButton>
+                                  </CriterionHeadRow>
+                                  <Bars>
+                                    {[1, 2, 3].map((step) => (
+                                      <Bar
+                                        key={step}
+                                        $filled={step <= LEVEL_FILL[criterion.level]}
+                                        $color={team.accent}
+                                      />
+                                    ))}
+                                  </Bars>
+                                  {isOpen && (
+                                    <CriterionPanel $bg={team.soft}>
+                                      <div>
+                                        <PanelLabel $color={team.accent}>총평</PanelLabel>
+                                        <PanelText>{criterion.behavior}</PanelText>
+                                      </div>
+                                      <div>
+                                        <PanelLabel $color="#8A7B68">개선점</PanelLabel>
+                                        <PanelText>{criterion.improve}</PanelText>
+                                      </div>
+                                    </CriterionPanel>
+                                  )}
+                                </CriterionRow>
+                              );
+                            })}
+                          </CriteriaList>
+                        </TeamCardBody>
+                      </TeamCard>
                     ))}
-                  </EvalBars>
-                  <EvalNoteStack>
-                    <EvalNoteBox $tone="positive">
-                      <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
-                      {item.overall}
-                    </EvalNoteBox>
-                    <EvalNoteBox $tone="neutral">
-                      <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
-                      {item.improve}
-                    </EvalNoteBox>
-                  </EvalNoteStack>
-                </EvalCard>
-              ))}
-            </Column>
-
-            <Column>
-              <PlainSectionHeaderRow>
-                <div>
-                  <PlainSectionTitle>팀별 결과</PlainSectionTitle>
-                  <PlainSectionSubtitle>그룹 친구들 모두 공개</PlainSectionSubtitle>
-                </div>
-                <TranscriptButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setIsTranscriptOpen(true)}
-                >
-                  토론 내역 다시보기
-                </TranscriptButton>
-              </PlainSectionHeaderRow>
-
-              {teamEvalSide.length === 0 ? (
-                <EmptyState>팀 평가는 아직 준비되지 않았어요.</EmptyState>
-              ) : (
-                teamEvalSide.map((item) => (
-                  <EvalCard key={item.name} size="sm">
-                    <EvalCardHeader>
-                      <EvalCardName>{item.name}</EvalCardName>
-                      <LevelBadge $level={item.level}>{item.level}</LevelBadge>
-                    </EvalCardHeader>
-                    <EvalBars>
-                      {[1, 2, 3].map((step) => (
-                        <EvalBar
-                          key={step}
-                          $filled={step <= LEVEL_FILL[item.level]}
-                          $level={item.level}
-                        />
-                      ))}
-                    </EvalBars>
-                    <EvalNoteStack>
-                      <EvalNoteBox $tone="positive">
-                        <EvalNoteLabel $tone="positive">총평</EvalNoteLabel>
-                        {item.behavior}
-                      </EvalNoteBox>
-                      <EvalNoteBox $tone="neutral">
-                        <EvalNoteLabel $tone="neutral">개선점</EvalNoteLabel>
-                        {item.improve}
-                      </EvalNoteBox>
-                    </EvalNoteStack>
-                  </EvalCard>
-                ))
-              )}
-            </Column>
-          </MainGrid>
+                  </TeamGrid>
+                )}
+              </>
+            )}
+          </Column>
         )}
       </Content>
 

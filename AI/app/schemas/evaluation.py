@@ -219,7 +219,7 @@ class UtteranceCriterionFeedback(BaseModel):
 
 
 class IndividualUtteranceFeedback(BaseModel):
-    """대상 학생의 완료 발언 하나에 대한 다시보기 피드백."""
+    """대상 학생의 주요 발언 하나에 대한 다시보기 피드백."""
 
     transcript_id: int = Field(gt=0)
     feedbacks: list[UtteranceCriterionFeedback] = Field(
@@ -281,7 +281,8 @@ class IndividualEvaluationResult(BaseModel):
     priority_improvement: str = Field(min_length=1)
     criteria: list[IndividualCriterionResult] = Field(min_length=4, max_length=4)
     utterance_feedbacks: list[IndividualUtteranceFeedback] = Field(
-        default_factory=list
+        default_factory=list,
+        max_length=5,
     )
     growth_observation: GrowthObservation = Field(
         default_factory=empty_growth_observation
