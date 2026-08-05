@@ -34,6 +34,26 @@ services:
       timeout: 3s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: prod-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-malhaebom}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
+    ports:
+      # 서버 내부 전용. dev(15672)와 충돌하지 않도록 15673을 쓴다.
+      # 관리 UI는 SSH 터널(-L 15673:localhost:15673)로 접근한다.
+      - "127.0.0.1:15673:15672"
+    volumes:
+      - prod_rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
   livekit:
     image: livekit/livekit-server:v1.13.3
     container_name: prod-livekit
@@ -80,6 +100,10 @@ services:
       DUMMY_AUTH_SEED_DATA: "false"
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-malhaebom}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
       AI_SERVER_URL: http://ai:8000
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       WEBSOCKET_ALLOWED_ORIGIN_PATTERNS: ${WEBSOCKET_ALLOWED_ORIGIN_PATTERNS:-https://i15a605.p.ssafy.io}
@@ -105,6 +129,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       livekit:
         condition: service_started
     ports:
@@ -119,6 +145,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-malhaebom}:${POSTGRES_PASSWORD:-${DB_PASSWORD}}@postgres:5432/${POSTGRES_DB:-malhaebom}
       REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-malhaebom}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672/
       AI_APP_NAME: ${AI_APP_NAME:-malhaebom-ai}
       AI_ENVIRONMENT: ${AI_ENVIRONMENT:-prod}
       AI_VERSION: ${AI_VERSION:-0.1.0}
@@ -155,6 +182,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
 
@@ -172,3 +201,4 @@ services:
 volumes:
   prod_pgdata:
   prod_redisdata:
+  prod_rabbitmqdata:
