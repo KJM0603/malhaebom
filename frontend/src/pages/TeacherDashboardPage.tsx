@@ -1884,7 +1884,7 @@ export function TeacherDashboardPage() {
                     </DebateInfo>
                   </DebateItem>
                 )}
-                {pagedDebates.map((debate) => {
+                {pagedDebates.map((debate, index) => {
                   const handleDebateClick =
                     debate.debateRoomId && debate.groupId
                       ? () =>
@@ -1894,7 +1894,7 @@ export function TeacherDashboardPage() {
                       : undefined;
                   return (
                     <DebateItem
-                      key={debate.title + debate.meta}
+                      key={debate.debateRoomId ?? `${debatePage}-${index}`}
                       size="sm"
                       onClick={handleDebateClick}
                       style={{ cursor: handleDebateClick ? 'pointer' : 'default' }}
