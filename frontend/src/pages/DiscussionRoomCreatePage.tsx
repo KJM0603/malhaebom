@@ -7,6 +7,7 @@ import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
+import { Modal } from '../components/Modal';
 import { findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import type {
@@ -725,6 +726,19 @@ const buildPayload = (
 
 const initialFormat = getFormat('minsa');
 
+const WarningModalTitle = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
+`;
+
+const WarningModalDescription = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  margin-bottom: ${({ theme }) => theme.spacing.xl};
+`;
+
 export function DiscussionRoomCreatePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -753,6 +767,7 @@ export function DiscussionRoomCreatePage() {
   const [draggingStepId, setDraggingStepId] = useState<number | null>(null);
   const [dropTargetStepId, setDropTargetStepId] = useState<number | null>(null);
   const [invalidShortStepIds, setInvalidShortStepIds] = useState<number[]>([]);
+  const [isMaxStepModalOpen, setIsMaxStepModalOpen] = useState(false);
 
   const selectedFormat = getFormat(basicInfo.formatId);
   const totalSeconds = settings.steps.reduce((sum, step) => sum + step.seconds, 0);
@@ -870,7 +885,7 @@ export function DiscussionRoomCreatePage() {
 
   const validateMaxStepSeconds = (nextSeconds: number) => {
     if (nextSeconds > MAX_STEP_SECONDS) {
-      alert('3분 이상 발언이 불가능합니다.');
+      setIsMaxStepModalOpen(true);
       return false;
     }
 
@@ -1383,6 +1398,18 @@ export function DiscussionRoomCreatePage() {
           </CompleteCard>
         </NarrowMain>
       )}
+
+      <Modal
+        isOpen={isMaxStepModalOpen}
+        onClose={() => setIsMaxStepModalOpen(false)}
+        maxWidth="360px"
+      >
+        <WarningModalTitle>발언 시간 제한</WarningModalTitle>
+        <WarningModalDescription>3분 이상 발언이 불가능합니다.</WarningModalDescription>
+        <Button fullWidth onClick={() => setIsMaxStepModalOpen(false)}>
+          확인
+        </Button>
+      </Modal>
     </Page>
   );
 }
