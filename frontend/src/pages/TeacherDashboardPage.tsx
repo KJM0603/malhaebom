@@ -34,6 +34,8 @@ interface StudentFeedbackPoint {
   text: string;
 }
 
+const FEEDBACK_HEADS = ['꾸준히 잘하는 점', '최근 달라진 점', '앞으로 더 해볼 점'];
+
 interface Student {
   id: string;
   studentId?: number;
@@ -266,6 +268,14 @@ function toTeamLabel(teamSide: string) {
 }
 
 function withStudentProfile(student: Student, profile: StudentProfileResponse): Student {
+  const feedback = [
+    profile.overallEvaluation?.consistentStrengthsSummary,
+    profile.overallEvaluation?.notableGrowthSummary,
+    profile.overallEvaluation?.priorityNextAction,
+  ]
+    .map((text, index) => ({ head: FEEDBACK_HEADS[index], text }))
+    .filter((point): point is StudentFeedbackPoint => Boolean(point.text));
+
   return {
     ...student,
     avatarId: findAvatarByProfileImageId(profile.profileImageId).id,
@@ -278,6 +288,7 @@ function withStudentProfile(student: Student, profile: StudentProfileResponse): 
       title: debate.roomName,
       meta: `${debate.debateTopic} | ${toTeamLabel(debate.teamSide)}`,
     })),
+    feedback,
     summary: profile.overallEvaluation?.content ?? '아직 등록된 누적 평가가 없어요.',
   };
 }
