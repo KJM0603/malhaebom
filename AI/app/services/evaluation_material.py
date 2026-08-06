@@ -118,7 +118,14 @@ def has_assessable_material(
 def key_utterance_limit(
     transcripts: Iterable[EvaluationTranscript],
 ) -> int:
-    """Return the v1.11 maximum key-utterance count for one participant."""
+    """Return the v1.11 maximum key-utterance count for one participant.
+
+    The band limit is capped by the number of substantive utterances that
+    actually exist.  Without the cap a participant with a single substantive
+    utterance is told to select up to two key utterances, which pushes the
+    model to either cite the same utterance twice or emit a filler entry with
+    no criterion feedback.  Both outcomes fail validation and burn retries.
+    """
 
     substantive_count = sum(
         assess_transcript_text(transcript.content).is_sufficient
@@ -127,9 +134,11 @@ def key_utterance_limit(
     if substantive_count == 0:
         return 0
     if substantive_count <= 3:
-        return 2
-    if substantive_count <= 8:
-        return 3
-    if substantive_count <= 15:
-        return 4
-    return 5
+        band_limit = 2
+    elif substantive_count <= 8:
+        band_limit = 3
+    elif substantive_count <= 15:
+        band_limit = 4
+    else:
+        band_limit = 5
+    return min(band_limit, substantive_count)

@@ -50,6 +50,11 @@ class GeneratedCriterion(BaseModel):
             raise ValueError(
                 "not assessable criterion must not contain evidence"
             )
+        if self.rating != Rating.NOT_ASSESSABLE and not self.evidence_feedbacks:
+            raise ValueError(
+                "assessable criterion must contain at least one evidence "
+                "feedback"
+            )
         return self
 
 

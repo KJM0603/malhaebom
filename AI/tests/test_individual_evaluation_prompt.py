@@ -72,7 +72,9 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
     assert "다른 참여자의 행동" in prompts.system_prompt
     assert "p1, p2, p3, p4 고정 필드" in prompts.system_prompt
     assert "대상 발언 target_index: [0]" in prompts.user_prompt
-    assert "주요 발언 최대 선택 수: 2" in prompts.user_prompt
+    # 대상 발언이 1개이므로 상한도 1이어야 한다. 존재하는 발언 수보다 큰
+    # 상한을 제시하면 모델이 같은 발언을 중복 인용하거나 빈 항목을 만든다.
+    assert "주요 발언 최대 선택 수: 1" in prompts.user_prompt
     assert "모든 발언이 아니라 아래 주요 발언 선정 규칙" in (
         prompts.system_prompt
     )
