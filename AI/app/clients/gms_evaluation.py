@@ -23,6 +23,10 @@ from app.schemas.evaluation_generation import (
     TeamEvaluationGenerationResult,
 )
 from app.schemas.growth import GrowthNarrativeResult
+from app.schemas.judge_evaluation import (
+    IndividualJudgeResult,
+    TeamJudgeResult,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -91,6 +95,36 @@ class GmsEvaluationLlmClient:
             user_prompt=user_prompt,
             result_schema=GrowthNarrativeResult,
             schema_name="individual_growth_feedback",
+        )
+
+    async def generate_individual_judge(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> str:
+        """후보 개인 평가에 대한 P1~P4 Judge 판정 JSON을 생성한다."""
+
+        return await self._generate(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            result_schema=IndividualJudgeResult,
+            schema_name="individual_judge",
+        )
+
+    async def generate_team_judge(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> str:
+        """후보 팀 평가에 대한 T1~T4 Judge 판정 JSON을 생성한다."""
+
+        return await self._generate(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            result_schema=TeamJudgeResult,
+            schema_name="team_judge",
         )
 
     async def _generate(
