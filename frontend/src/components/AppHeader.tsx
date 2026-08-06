@@ -6,10 +6,7 @@ import { useNotifications } from '../hooks/useNotifications';
 import { Header, type HeaderProps } from './Header';
 import { HelpRequestToastStack } from './HelpRequestToastStack';
 
-export type AppHeaderProps = Omit<
-  HeaderProps,
-  'onLogoClick' | 'onBack' | 'onForward' | 'onMyPageClick' | 'onLogoutClick'
->;
+export type AppHeaderProps = Omit<HeaderProps, 'onLogoClick' | 'onMyPageClick' | 'onLogoutClick'>;
 
 const NotificationHeader = styled.div`
   display: flex;
@@ -144,8 +141,6 @@ export function AppHeader(props: AppHeaderProps) {
           props.role === 'teacher' ? defaultNotificationPanel : props.notificationPanel
         }
         onLogoClick={() => navigate('/')}
-        onBack={() => navigate(-1)}
-        onForward={() => navigate(1)}
         onMyPageClick={() => navigate(myPagePath)}
         onLogoutClick={() => void handleLogout()}
       />
