@@ -1,12 +1,13 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { enterHelpRequest } from '../api/notification';
 
 /** 학생 호출 알림(토스트/알림함)을 클릭했을 때 해당 토론방으로 이동시키는 공통 로직. */
 export function useHelpRequestEnter(markRead: (notificationId: number) => Promise<void>) {
   const navigate = useNavigate();
+  const [blockedMessage, setBlockedMessage] = useState('');
 
-  return useCallback(
+  const enter = useCallback(
     async (requestId: number, notificationId?: number) => {
       try {
         const enterResponse = await enterHelpRequest(requestId);
@@ -15,7 +16,7 @@ export function useHelpRequestEnter(markRead: (notificationId: number) => Promis
           void markRead(readNotificationId).catch(() => undefined);
         }
         if (!enterResponse.enterable) {
-          window.alert(enterResponse.blockedReason ?? '토론방에 입장할 수 없습니다.');
+          setBlockedMessage('이미 종료된 토론입니다.');
           return;
         }
 
@@ -40,4 +41,10 @@ export function useHelpRequestEnter(markRead: (notificationId: number) => Promis
     },
     [markRead, navigate],
   );
+
+  return {
+    enter,
+    blockedMessage,
+    clearBlockedMessage: useCallback(() => setBlockedMessage(''), []),
+  };
 }

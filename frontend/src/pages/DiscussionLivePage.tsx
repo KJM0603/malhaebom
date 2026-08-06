@@ -1429,7 +1429,11 @@ export function DiscussionLivePage() {
   const isActiveDebate = roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
 
   const { helpRequestToasts, dismissToast, markRead } = useNotifications(isTeacher);
-  const handleHelpRequestEnter = useHelpRequestEnter(markRead);
+  const {
+    enter: handleHelpRequestEnter,
+    blockedMessage,
+    clearBlockedMessage,
+  } = useHelpRequestEnter(markRead);
 
   useEffect(() => {
     if (!abortedNotice || abortedHandledRef.current) return;
@@ -1861,6 +1865,13 @@ export function DiscussionLivePage() {
         <AbortedModalTitle>토론 종료</AbortedModalTitle>
         <AbortedModalDescription>{abortedNotice}</AbortedModalDescription>
         <Button fullWidth onClick={() => navigate('/', { replace: true })}>
+          확인
+        </Button>
+      </Modal>
+
+      <Modal isOpen={!!blockedMessage} onClose={clearBlockedMessage} maxWidth="360px">
+        <AbortedModalTitle>{blockedMessage}</AbortedModalTitle>
+        <Button fullWidth onClick={clearBlockedMessage}>
           확인
         </Button>
       </Modal>
