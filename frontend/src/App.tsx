@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { AppHeader } from './components/AppHeader';
@@ -10,22 +10,51 @@ import { Input } from './components/Input';
 import { Card } from './components/Card';
 import { AVATARS } from './constants/avatars';
 import { useCurrentUser } from './hooks/useCurrentUser';
-import { DebateRoomRuntimeProvider } from './hooks/DebateRoomRuntimeProvider';
-import { DiscussionRoomCreatePage } from './pages/DiscussionRoomCreatePage';
-import { DiscussionDeviceCheckPage } from './pages/DiscussionDeviceCheckPage';
-import { DiscussionLivePage } from './pages/DiscussionLivePage';
-import { DiscussionLobbyPage } from './pages/DiscussionLobbyPage';
-import { GroupEmptyStatePage } from './pages/GroupEmptyStatePage';
-import { KakaoCallbackPage } from './pages/KakaoCallbackPage';
-import { LoginPage } from './pages/LoginPage';
-import { MainPage } from './pages/MainPage';
-import { OnboardingPage } from './pages/OnboardingPage';
-import { LiveKitDevPage } from './pages/LiveKitDevPage';
-import { MyPage } from './pages/MyPage';
-import { ResultPage } from './pages/ResultPage';
-import { TeamResultPage } from './pages/TeamResultPage';
-import { TeacherDashboardPage } from './pages/TeacherDashboardPage';
 import { theme } from './styles/theme';
+
+const DebateRoomRuntimeProvider = lazy(() =>
+  import('./hooks/DebateRoomRuntimeProvider').then((m) => ({
+    default: m.DebateRoomRuntimeProvider,
+  })),
+);
+const DiscussionRoomCreatePage = lazy(() =>
+  import('./pages/DiscussionRoomCreatePage').then((m) => ({ default: m.DiscussionRoomCreatePage })),
+);
+const DiscussionDeviceCheckPage = lazy(() =>
+  import('./pages/DiscussionDeviceCheckPage').then((m) => ({
+    default: m.DiscussionDeviceCheckPage,
+  })),
+);
+const DiscussionLivePage = lazy(() =>
+  import('./pages/DiscussionLivePage').then((m) => ({ default: m.DiscussionLivePage })),
+);
+const DiscussionLobbyPage = lazy(() =>
+  import('./pages/DiscussionLobbyPage').then((m) => ({ default: m.DiscussionLobbyPage })),
+);
+const GroupEmptyStatePage = lazy(() =>
+  import('./pages/GroupEmptyStatePage').then((m) => ({ default: m.GroupEmptyStatePage })),
+);
+const KakaoCallbackPage = lazy(() =>
+  import('./pages/KakaoCallbackPage').then((m) => ({ default: m.KakaoCallbackPage })),
+);
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const MainPage = lazy(() => import('./pages/MainPage').then((m) => ({ default: m.MainPage })));
+const OnboardingPage = lazy(() =>
+  import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
+);
+const LiveKitDevPage = lazy(() =>
+  import('./pages/LiveKitDevPage').then((m) => ({ default: m.LiveKitDevPage })),
+);
+const MyPage = lazy(() => import('./pages/MyPage').then((m) => ({ default: m.MyPage })));
+const ResultPage = lazy(() =>
+  import('./pages/ResultPage').then((m) => ({ default: m.ResultPage })),
+);
+const TeamResultPage = lazy(() =>
+  import('./pages/TeamResultPage').then((m) => ({ default: m.TeamResultPage })),
+);
+const TeacherDashboardPage = lazy(() =>
+  import('./pages/TeacherDashboardPage').then((m) => ({ default: m.TeacherDashboardPage })),
+);
 
 const Container = styled.main`
   display: flex;
@@ -289,131 +318,133 @@ function ComponentShowcase() {
 
 function App() {
   return (
-    <Routes>
-      <Route
-        path="/"
-        element={
-          <RequireAuth>
-            <MainPage />
-          </RequireAuth>
-        }
-      />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/oauth/kakao/callback" element={<KakaoCallbackPage />} />
-      <Route
-        path="/onboarding"
-        element={
-          <RequireLoggedIn>
-            <OnboardingPage />
-          </RequireLoggedIn>
-        }
-      />
-      {/* 컴포넌트 개발용 쇼케이스 페이지. 실제 화면 흐름에는 포함되지 않는다. */}
-      <Route path="/dev/showcase" element={<ComponentShowcase />} />
-      <Route path="/dev/livekit" element={<LiveKitDevPage />} />
-      <Route
-        path="/mypage"
-        element={
-          <RequireAuth>
-            <MyPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/mypage/result/:discussionId"
-        element={
-          <RequireAuth>
-            <ResultPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/teacher/mypage"
-        element={
-          <RequireAuth>
-            <TeacherDashboardPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/teacher/mypage/result/:discussionId"
-        element={
-          <RequireAuth>
-            <ResultPage role="teacher" />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/teacher/rooms/new"
-        element={
-          <RequireAuth>
-            <DiscussionRoomCreatePage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/rooms/new"
-        element={
-          <RequireAuth>
-            <DiscussionRoomCreatePage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/groups"
-        element={
-          <RequireAuth>
-            <GroupEmptyStatePage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/rooms/:roomId/device-check"
-        element={
-          <RequireAuth>
-            <DiscussionDeviceCheckPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/rooms/:roomId"
-        element={
-          <RequireAuth>
-            <DebateRoomRuntimeProvider />
-          </RequireAuth>
-        }
-      >
-        <Route path="lobby" element={<DiscussionLobbyPage />} />
-        <Route path="debate" element={<DiscussionLivePage />} />
-      </Route>
-      {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 팀 결과만 보고 방 목록으로 나간다 */}
-      <Route
-        path="/rooms/:roomId/result"
-        element={
-          <RequireAuth>
-            <TeamResultPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/teacher/rooms/:roomId/result"
-        element={
-          <RequireAuth>
-            <TeamResultPage role="teacher" />
-          </RequireAuth>
-        }
-      />
-      {/* 팀 평가 결과의 "다음 페이지"로 넘어오는 개인 결과 화면. 마이페이지 기록에서 보는
+    <Suspense fallback={null}>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <RequireAuth>
+              <MainPage />
+            </RequireAuth>
+          }
+        />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/oauth/kakao/callback" element={<KakaoCallbackPage />} />
+        <Route
+          path="/onboarding"
+          element={
+            <RequireLoggedIn>
+              <OnboardingPage />
+            </RequireLoggedIn>
+          }
+        />
+        {/* 컴포넌트 개발용 쇼케이스 페이지. 실제 화면 흐름에는 포함되지 않는다. */}
+        <Route path="/dev/showcase" element={<ComponentShowcase />} />
+        <Route path="/dev/livekit" element={<LiveKitDevPage />} />
+        <Route
+          path="/mypage"
+          element={
+            <RequireAuth>
+              <MyPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/mypage/result/:discussionId"
+          element={
+            <RequireAuth>
+              <ResultPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/teacher/mypage"
+          element={
+            <RequireAuth>
+              <TeacherDashboardPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/teacher/mypage/result/:discussionId"
+          element={
+            <RequireAuth>
+              <ResultPage role="teacher" />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/teacher/rooms/new"
+          element={
+            <RequireAuth>
+              <DiscussionRoomCreatePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/rooms/new"
+          element={
+            <RequireAuth>
+              <DiscussionRoomCreatePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/groups"
+          element={
+            <RequireAuth>
+              <GroupEmptyStatePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/rooms/:roomId/device-check"
+          element={
+            <RequireAuth>
+              <DiscussionDeviceCheckPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/rooms/:roomId"
+          element={
+            <RequireAuth>
+              <DebateRoomRuntimeProvider />
+            </RequireAuth>
+          }
+        >
+          <Route path="lobby" element={<DiscussionLobbyPage />} />
+          <Route path="debate" element={<DiscussionLivePage />} />
+        </Route>
+        {/* 토론 종료 직후 뜨는 화면: 참여자는 다음(개인 평가)으로, 선생님·관전자는 팀 결과만 보고 방 목록으로 나간다 */}
+        <Route
+          path="/rooms/:roomId/result"
+          element={
+            <RequireAuth>
+              <TeamResultPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/teacher/rooms/:roomId/result"
+          element={
+            <RequireAuth>
+              <TeamResultPage role="teacher" />
+            </RequireAuth>
+          }
+        />
+        {/* 팀 평가 결과의 "다음 페이지"로 넘어오는 개인 결과 화면. 마이페이지 기록에서 보는
           것과 같은 ResultPage를 그대로 재사용하되, /mypage 하위가 아닌 이 흐름 전용 경로로 둔다. */}
-      <Route
-        path="/rooms/:discussionId/result/me"
-        element={
-          <RequireAuth>
-            <ResultPage />
-          </RequireAuth>
-        }
-      />
-    </Routes>
+        <Route
+          path="/rooms/:discussionId/result/me"
+          element={
+            <RequireAuth>
+              <ResultPage />
+            </RequireAuth>
+          }
+        />
+      </Routes>
+    </Suspense>
   );
 }
 
