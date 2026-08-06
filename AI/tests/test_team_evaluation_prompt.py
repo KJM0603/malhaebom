@@ -80,6 +80,7 @@ def test_prompt_renders_transcripts_in_stage_order_with_ownership() -> None:
         prompts.system_prompt
     )
     assert '총평·관찰·요약은 "~했어요"' in prompts.system_prompt
+    assert 'AFF는 "찬성팀", NEG는 "반대팀"으로 쓴다' in prompts.system_prompt
     assert "논증: 주장과 근거가 이어지는 흐름" in prompts.system_prompt
     assert "개선점과 다음 행동" in prompts.system_prompt
     assert "AFF 근거순번: [0]" in prompts.user_prompt
