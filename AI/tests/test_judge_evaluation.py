@@ -181,6 +181,13 @@ def test_individual_judge_prompt_marks_target_and_hides_model() -> None:
     assert "연결 설명을 덧붙여 보세요." in prompts.user_prompt
     assert "후보 모델의 등급을 정답으로 간주하지 마라" in prompts.system_prompt
     assert "등급 판정 절차" in prompts.system_prompt
+    # judge-rubric-v1은 공통 규칙을 누락해 조각 발언을 수행 실패로 오판했다.
+    # Judge는 후보와 동일한 규칙으로 채점해야 한다.
+    assert "자료 부족을 needs_improvement로 평가하지 않는다" in (
+        prompts.system_prompt
+    )
+    assert "한두 단어 수준으로 의미를 확인할 수 없으면" in prompts.system_prompt
+    assert "대상 사용자의 수행으로" in prompts.system_prompt
     assert "gpt" not in prompts.user_prompt.lower()
     assert "gpt" not in prompts.system_prompt.lower()
 
@@ -210,3 +217,7 @@ def test_team_judge_prompt_marks_target_side() -> None:
     assert "[판정 대상 팀][index=0]" in prompts.user_prompt
     assert "[상대 팀]" in prompts.user_prompt
     assert "판정 대상 팀의 발언 순번: [0]" in prompts.user_prompt
+    assert "자료 부족을 needs_improvement로 평가하지 않는다" in (
+        prompts.system_prompt
+    )
+    assert "대상 팀의 수행으로" in prompts.system_prompt

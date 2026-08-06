@@ -14,7 +14,10 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.evaluation import Rating
 
-JUDGE_RUBRIC_VERSION = "judge-rubric-v1"
+# v1은 후보가 받는 공통 규칙(자료 부족 판정, 조각 발언 처리)을 누락해
+# 조각 발언을 수행 실패로 오판했다. v2는 COMMON_EVALUATION_POLICY 전문과
+# 소유권 규칙을 포함한다. v1로 생성한 판정은 비교에 사용하지 않는다.
+JUDGE_RUBRIC_VERSION = "judge-rubric-v2"
 
 
 class JudgeRatingAssessment(str, Enum):

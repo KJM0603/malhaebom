@@ -10,9 +10,12 @@ from dataclasses import dataclass
 from datetime import datetime
 import json
 
-from app.prompts.evaluation_policy import RATING_DECISION_CHECKLIST
-from app.prompts.individual_evaluation import INDIVIDUAL_RUBRIC
-from app.prompts.team_evaluation import TEAM_RUBRIC
+from app.prompts.evaluation_policy import COMMON_EVALUATION_POLICY
+from app.prompts.individual_evaluation import (
+    INDIVIDUAL_RATING_EXAMPLES,
+    INDIVIDUAL_RUBRIC,
+)
+from app.prompts.team_evaluation import TEAM_RATING_EXAMPLES, TEAM_RUBRIC
 from app.schemas.evaluation import (
     EvaluationRequest,
     EvaluationTranscript,
@@ -51,14 +54,39 @@ Judge 규칙:
 """.strip()
 
 
+INDIVIDUAL_OWNERSHIP_RULES = """
+개인 평가 소유권 규칙:
+1. 대상 사용자의 발언과 다른 참여자의 발언을 엄격하게 구분한다.
+2. 같은 팀원과 상대 팀 발언은 맥락 파악에만 사용한다.
+3. 후보가 다른 참여자의 행동, 주장 또는 표현을 대상 사용자의 수행으로
+   서술했으면 내용 오류로 판정한다.
+""".strip()
+
+
+TEAM_OWNERSHIP_RULES = """
+팀 평가 소유권 규칙:
+1. 판정 대상 팀의 발언과 상대 팀의 발언을 엄격하게 구분한다.
+2. 후보가 상대 팀의 행동이나 주장을 대상 팀의 수행으로 서술했으면
+   내용 오류로 판정한다.
+""".strip()
+
+
+# COMMON_EVALUATION_POLICY를 반드시 포함한다.  Judge가 후보와 같은 규칙으로
+# 채점해야 하며, 특히 "자료 부족을 needs_improvement로 평가하지 않는다"와
+# "한두 단어 수준이면 not_assessable"이 빠지면 Judge가 조각 발언을 수행
+# 실패로 오판한다(judge-rubric-v1에서 실제로 발생).
 INDIVIDUAL_JUDGE_SYSTEM_PROMPT = f"""
 당신은 초등·중학생 토론 평가 결과를 검증하는 심사자다. 다른 평가
 도우미가 작성한 개인 평가(P1~P4)가 루브릭에 맞는지 판정한다.
 (judge 루브릭 버전: {JUDGE_RUBRIC_VERSION})
 
-{RATING_DECISION_CHECKLIST}
+{COMMON_EVALUATION_POLICY}
 
 {INDIVIDUAL_RUBRIC}
+
+{INDIVIDUAL_RATING_EXAMPLES}
+
+{INDIVIDUAL_OWNERSHIP_RULES}
 
 {JUDGE_RULES}
 """.strip()
@@ -69,9 +97,13 @@ TEAM_JUDGE_SYSTEM_PROMPT = f"""
 도우미가 작성한 팀 평가(T1~T4)가 루브릭에 맞는지 판정한다.
 (judge 루브릭 버전: {JUDGE_RUBRIC_VERSION})
 
-{RATING_DECISION_CHECKLIST}
+{COMMON_EVALUATION_POLICY}
 
 {TEAM_RUBRIC}
+
+{TEAM_RATING_EXAMPLES}
+
+{TEAM_OWNERSHIP_RULES}
 
 {JUDGE_RULES}
 """.strip()
