@@ -1,5 +1,21 @@
 """팀·개인 평가가 공유할 수행 단계와 학생용 문장 작성 정책."""
 
+# 실험용 루브릭 식별자. 성장 리포트의 individual-rubric-v1과는 별개다.
+EVALUATION_RUBRIC_VERSION = "candidate-rubric-v1"
+
+RATING_DECISION_CHECKLIST = """
+등급 판정 절차 (모든 기준 공통, 순서대로 적용한다):
+1. 이 기준의 핵심 행동을 보여 줄 기회와 자료가 있었는지 확인한다.
+   기회나 자료가 없으면 not_assessable이다.
+2. 기회가 있었다면 핵심 행동이 실제로 나타났는지 확인한다.
+   나타나지 않았거나 명확한 결함만 보이면 needs_improvement이다.
+3. 핵심 행동이 나타났다면 연결, 구체성, 일관성이 부족한 부분이 있는지
+   확인한다. 일부가 부족하면 partial이다.
+4. 핵심 행동이 명확하고 중대한 결함이 없으면 strong이다.
+5. 아래 등급 예시는 관찰해야 하는 행동의 예시다. 학생이 예시와 같은
+   문장을 말해야 하는 것이 아니며, 예시 문구와의 유사성으로 판정하지
+   않는다.
+""".strip()
 
 STUDENT_FACING_WRITING_POLICY = """
 학생에게 보여 주는 문장 규칙:
@@ -32,6 +48,8 @@ COMMON_EVALUATION_POLICY = f"""
 - needs_improvement: 수행 기회와 자료가 있지만 핵심 행동이 나타나지 않거나
   명확한 결함이 확인된다.
 - not_assessable: 수행의 좋고 나쁨이 아니라 자료 또는 기회가 부족해 판단할 수 없다.
+
+{RATING_DECISION_CHECKLIST}
 
 공통 규칙:
 1. 행동하지 않은 것과 행동할 기회가 없었던 것을 구분한다.

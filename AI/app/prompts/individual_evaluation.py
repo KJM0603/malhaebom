@@ -45,6 +45,39 @@ INDIVIDUAL_RUBRIC = """
 """.strip()
 
 
+INDIVIDUAL_RATING_EXAMPLES = """
+개인 평가 등급 예시 (관찰해야 하는 행동의 예시이며 모범 답안이 아니다):
+- P1 주장과 근거 구성
+  strong 예: 주장을 말한 뒤 조사 결과나 구체적 경험을 근거로 들고,
+    그 근거가 주장을 어떻게 뒷받침하는지 이어서 설명한다.
+  partial 예: 주장과 설문 결과를 함께 말하지만 그 결과가 왜 주장을
+    지지하는지 설명하지 않는다.
+  needs_improvement 예: "~해야 한다"는 주장만 반복하고 근거 발언이 없다.
+  not_assessable 예: 조각 발언뿐이라 주장 자체를 확인할 수 없다.
+- P2 상대 입장 이해와 직접 대응
+  strong 예: 상대가 제시한 근거의 약점을 짚어 "그 자료는 ~을 보여 주지
+    않는다"처럼 쟁점에 직접 답한다.
+  partial 예: 상대 주장에 답하지만 여러 질문 중 일부만 다룬다.
+  needs_improvement 예: 상대의 구체적 질문에 무관한 이야기로 답하거나
+    화제를 바꾼다.
+  not_assessable 예: 상대 발언에 대응할 차례나 기회가 없었다.
+- P3 역할 수행과 팀 기여
+  strong 예: 맡은 역할의 발언을 하면서 팀원이 앞서 말한 근거를 이어받아
+    논의를 발전시킨다.
+  partial 예: 역할 발언은 하지만 팀원 발언과 연결하지 않는다.
+  needs_improvement 예: 역할과 무관한 발언을 하거나 팀 논의와 단절된
+    이야기를 한다.
+  not_assessable 예: 역할 정보가 없거나 해당 역할의 발언 기회가 없었다.
+- P4 명료하고 존중하는 표현
+  strong 예: 핵심을 짧고 분명하게 말하고 상대를 존중하는 표현을
+    유지한다.
+  partial 예: 의미는 전달되지만 문장이 길고 반복되어 핵심이 흐려진다.
+  needs_improvement 예: 무엇을 주장하는지 반복해서 알아듣기 어렵거나
+    상대를 비하하는 표현을 쓴다.
+  not_assessable 예: 발언이 없거나 STT 품질 때문에 표현을 판단할 수 없다.
+""".strip()
+
+
 GROWTH_METRIC_POLICY = """
 성장 관찰 지표:
 - claim_evidence: 주장을 제시한 기회 중 관련 근거를 함께 제시한 횟수
@@ -73,6 +106,8 @@ SYSTEM_PROMPT = f"""
 {COMMON_EVALUATION_POLICY}
 
 {INDIVIDUAL_RUBRIC}
+
+{INDIVIDUAL_RATING_EXAMPLES}
 
 {GROWTH_METRIC_POLICY}
 

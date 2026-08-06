@@ -85,6 +85,8 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
     assert "topic_shift만 낮을수록 좋은 지표" in prompts.system_prompt
     assert '총평·관찰·요약은 "~했어요"' in prompts.system_prompt
     assert 'AFF는 "찬성팀", NEG는 "반대팀"으로 쓴다' in prompts.system_prompt
+    assert "등급 판정 절차" in prompts.system_prompt
+    assert "개인 평가 등급 예시" in prompts.system_prompt
     assert "쟁점: 서로 의견이 다른 핵심 내용" in prompts.system_prompt
     assert '"~해 보세요"처럼 존중하는 권유형' in prompts.system_prompt
     assert "9개 growth_metrics" in prompts.user_prompt
