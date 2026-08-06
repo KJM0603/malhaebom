@@ -130,6 +130,9 @@ const SIDE_LABEL: Record<DebateStepSide, string> = {
   both: '공통',
 };
 
+const hasCrossExamStep = (format: DebateFormat) =>
+  format.steps.some((step) => step.side === 'both');
+
 const MIN_PARTICIPANTS = 2;
 const MAX_PARTICIPANTS = 8;
 const MIN_STEP_SECONDS = 20;
@@ -1089,6 +1092,7 @@ export function DiscussionRoomCreatePage() {
                     )}
                   </Chip>
                   <Chip>{getDefaultParticipantCount(selectedFormat)}명</Chip>
+                  {hasCrossExamStep(selectedFormat) && <Chip>공통(교차 질문) 포함</Chip>}
                 </SummaryHeader>
                 <MutedText>{selectedFormat.feature}</MutedText>
                 <FeaturePointList>
