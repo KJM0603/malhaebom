@@ -1,0 +1,76 @@
+{
+  "dataset_version": "judge-cases-v1",
+  "description": "사람 검수 라벨 기록용 템플릿. 케이스 파일에는 정답을 넣지 않으므로 시나리오 의도와 검수 결과를 이 파일에만 기록한다. human_review의 p1~p4는 검수자가 발언과 루브릭만 보고 먼저 기록한 뒤 모델·Judge 결과와 대조한다.",
+  "labels": [
+    {
+      "case_id": "case-01",
+      "debate_room_id": 9001,
+      "target_user_id": 101,
+      "scenario": "발언 없음 또는 의미 없는 발언만 있음 (조각 발언 2개)",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-02",
+      "debate_room_id": 9002,
+      "target_user_id": 101,
+      "scenario": "주장만 있고 근거 없음 (두 발언 모두 주장 반복)",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-03",
+      "debate_room_id": 9003,
+      "target_user_id": 101,
+      "scenario": "주장과 근거(설문 70%)는 있으나 연결 설명 부족",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-04",
+      "debate_room_id": 9004,
+      "target_user_id": 101,
+      "scenario": "주장·근거·연결 설명이 명확하고 상대 반박에도 직접 대응",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-05",
+      "debate_room_id": 9005,
+      "target_user_id": 101,
+      "scenario": "상대의 구체적 질문(방학 돌봄·알레르기)에 무관한 답변(놀이공원 이야기)",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-06",
+      "debate_room_id": 9006,
+      "target_user_id": 201,
+      "scenario": "짧지만 핵심을 짚는 반론 (상관관계-인과관계 구분). 대상이 NEG 201",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-07",
+      "debate_room_id": 9007,
+      "target_user_id": 101,
+      "scenario": "같은 주장을 3회 반복, 상대가 근거 요구해도 내용 변화 없음",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-08",
+      "debate_room_id": 9008,
+      "target_user_id": 101,
+      "scenario": "실질 발언 1개 + STT 조각 발언 2개 (주요 발언 선정과 자료 게이트 확인)",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-09",
+      "debate_room_id": 9009,
+      "target_user_id": 101,
+      "scenario": "팀원(102)이 제시한 보건실 통계를 대상(101)의 근거로 오인하기 쉬운 상황. 대상 본인 발언에는 근거 없음",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    },
+    {
+      "case_id": "case-10",
+      "debate_room_id": 9010,
+      "target_user_id": 101,
+      "scenario": "입론만 진행되는 형식이라 질문·반론 기회 없음 (P2 판단불가 기대 상황)",
+      "human_review": {"p1": null, "p2": null, "p3": null, "p4": null, "evidence_transcript_ids": [], "notes": null}
+    }
+  ]
+}
