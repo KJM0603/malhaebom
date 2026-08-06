@@ -301,7 +301,11 @@ async def _run_individual_case(
     record["elapsed_seconds"] = round(perf_counter() - started, 3)
     record["llm_calls"] = context.candidate_client.reset()
 
-    if record["status"] == "completed" and context.judge_client is not None:
+    if (
+        record["status"] == "completed"
+        and context.judge_client is not None
+        and judge_repeats > 0
+    ):
         id_to_index = {
             transcript.transcript_id: index
             for index, transcript in enumerate(transcripts)
@@ -362,7 +366,11 @@ async def _run_team_case(
     record["elapsed_seconds"] = round(perf_counter() - started, 3)
     record["llm_calls"] = context.candidate_client.reset()
 
-    if record["status"] == "completed" and context.judge_client is not None:
+    if (
+        record["status"] == "completed"
+        and context.judge_client is not None
+        and judge_repeats > 0
+    ):
         record["judge"] = {}
         result_model = team_module.TeamEvaluationBatchResult.model_validate(
             record["result"]
@@ -448,19 +456,38 @@ async def run_experiment(arguments: argparse.Namespace) -> int:
         judge_executor=judge_executor,
     )
 
-    double_judge_cases = (
-        set()
-        if arguments.smoke
-        else {case["case_id"] for case in cases[: arguments.judge_double_cases]}
+    # Judge 샘플링: 반복 일치율은 코드가 계산하므로 기본적으로 반복
+    # 1회차만 판정하고, --judge-case-id가 있으면 해당 케이스만 판정한다.
+    judge_case_ids = (
+        set(arguments.judge_case_id)
+        if arguments.judge_case_id
+        else {case["case_id"] for case in cases}
     )
+    judge_eligible_order = [
+        case["case_id"]
+        for case in cases
+        if case["case_id"] in judge_case_ids
+    ]
+    if arguments.smoke:
+        double_judge_cases: set[str] = set()
+    elif arguments.judge_double_case_id:
+        double_judge_cases = set(arguments.judge_double_case_id)
+    else:
+        double_judge_cases = set(
+            judge_eligible_order[: arguments.judge_double_cases]
+        )
     for case in cases:
         request = debates[case["debate_room_id"]]
         for repeat in range(1, repeats + 1):
-            judge_repeats = (
-                2
-                if (case["case_id"] in double_judge_cases and repeat == 1)
-                else 1
+            judge_eligible = case["case_id"] in judge_case_ids and (
+                arguments.judge_all_repeats or repeat == 1
             )
+            if not judge_eligible:
+                judge_repeats = 0
+            elif case["case_id"] in double_judge_cases and repeat == 1:
+                judge_repeats = 2
+            else:
+                judge_repeats = 1
             if arguments.target in ("individual", "both"):
                 await _run_individual_case(
                     context,
@@ -493,6 +520,9 @@ async def run_experiment(arguments: argparse.Namespace) -> int:
             "repeats": repeats,
             "target": arguments.target,
             "smoke": arguments.smoke,
+            "judge_case_ids": sorted(judge_case_ids),
+            "judge_double_case_ids": sorted(double_judge_cases),
+            "judge_all_repeats": arguments.judge_all_repeats,
             "model_settings": {
                 "max_completion_tokens": (
                     candidate_settings.gms_evaluation_max_completion_tokens
@@ -555,10 +585,25 @@ def parse_args() -> argparse.Namespace:
         default="individual",
     )
     parser.add_argument(
+        "--judge-case-id",
+        action="append",
+        help="Judge를 실행할 케이스만 지정 (반복 지정 가능, 생략하면 전체)",
+    )
+    parser.add_argument(
         "--judge-double-cases",
         type=int,
         default=2,
         help="Judge 자기 일치율 측정을 위해 2회 판정할 케이스 수",
+    )
+    parser.add_argument(
+        "--judge-double-case-id",
+        action="append",
+        help="자기 일치율용 sentinel 케이스를 명시 지정",
+    )
+    parser.add_argument(
+        "--judge-all-repeats",
+        action="store_true",
+        help="기본은 반복 1회차만 Judge. 모든 반복을 판정하려면 지정",
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
