@@ -12,6 +12,7 @@ import {
 } from '../api/waitingRoom';
 import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
+import { Modal } from '../components/Modal';
 import { Card } from '../components/Card';
 import { StatusBadge } from '../components/StatusBadge';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
@@ -113,6 +114,19 @@ const Chip = styled.span<{ $tone?: 'green' | 'orange' }>`
       color: ${theme.colors.accentHover};
       background: ${theme.colors.primaryLight};
     `}
+`;
+
+const AbortedModalTitle = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
+`;
+
+const AbortedModalDescription = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  margin-bottom: ${({ theme }) => theme.spacing.xl};
 `;
 
 const LeaveRoomButton = styled.button`
@@ -874,6 +888,7 @@ export function DiscussionLobbyPage() {
   const [countdownNow, setCountdownNow] = useState(() => Date.now());
   const chatListRef = useRef<HTMLDivElement>(null);
   const abortedHandledRef = useRef(false);
+  const [isAbortedModalOpen, setIsAbortedModalOpen] = useState(false);
   const apiParticipants = useMemo<LobbyParticipant[]>(
     () =>
       (waitingState?.participants ?? []).map((participant) => ({
@@ -1068,9 +1083,8 @@ export function DiscussionLobbyPage() {
     }
 
     abortedHandledRef.current = true;
-    window.alert(abortedNotice);
-    navigate('/', { replace: true });
-  }, [abortedNotice, navigate]);
+    setIsAbortedModalOpen(true);
+  }, [abortedNotice]);
 
   useEffect(() => {
     if (abortedNotice) {
@@ -1591,6 +1605,18 @@ export function DiscussionLobbyPage() {
           </ActionGroup>
         </FooterInner>
       </FooterBar>
+
+      <Modal
+        isOpen={isAbortedModalOpen}
+        onClose={() => navigate('/', { replace: true })}
+        maxWidth="360px"
+      >
+        <AbortedModalTitle>토론 종료</AbortedModalTitle>
+        <AbortedModalDescription>{abortedNotice}</AbortedModalDescription>
+        <Button fullWidth onClick={() => navigate('/', { replace: true })}>
+          확인
+        </Button>
+      </Modal>
     </Page>
   );
 }
