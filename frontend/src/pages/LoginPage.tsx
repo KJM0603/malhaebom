@@ -33,7 +33,6 @@ const GifSlot = styled.div`
   width: 140px;
   height: 140px;
   margin: 0 auto ${({ theme }) => theme.spacing.xl};
-  border-radius: ${({ theme }) => theme.radii.full};
   overflow: hidden;
   display: flex;
   align-items: center;
