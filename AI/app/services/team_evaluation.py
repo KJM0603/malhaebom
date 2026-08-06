@@ -25,6 +25,10 @@ from app.schemas.evaluation_generation import (
 )
 from app.services.evaluation_material import has_assessable_material
 from app.services.structured_llm import StructuredLlmExecutor
+from app.services.student_text import (
+    replace_side_codes,
+    replace_side_codes_optional,
+)
 
 
 class TeamEvaluationError(Exception):
@@ -153,9 +157,11 @@ def _assemble_generated_team_report(
             TranscriptFeedback(
                 transcript_id=transcripts[item.transcript_index].transcript_id,
                 quoted_text=transcripts[item.transcript_index].content,
-                observation=item.observation,
-                improvement=item.improvement,
-                suggested_phrase=item.suggested_phrase,
+                observation=replace_side_codes(item.observation),
+                improvement=replace_side_codes(item.improvement),
+                suggested_phrase=replace_side_codes_optional(
+                    item.suggested_phrase
+                ),
             )
             for item in generated_criterion.evidence_feedbacks
         ]
@@ -163,16 +169,18 @@ def _assemble_generated_team_report(
             TeamCriterionResult(
                 criterion_code=criterion_code,
                 rating=generated_criterion.rating,
-                observation=generated_criterion.observation,
-                improvement=generated_criterion.improvement,
+                observation=replace_side_codes(generated_criterion.observation),
+                improvement=replace_side_codes(generated_criterion.improvement),
                 transcript_feedbacks=feedbacks,
             )
         )
     return TeamEvaluationResult(
         team_name=team.team_name,
         side=team.side,
-        strategy_summary=generated.strategy_summary,
-        priority_improvement=generated.priority_improvement,
+        strategy_summary=replace_side_codes(generated.strategy_summary),
+        priority_improvement=replace_side_codes(
+            generated.priority_improvement
+        ),
         criteria=criteria,
     )
 

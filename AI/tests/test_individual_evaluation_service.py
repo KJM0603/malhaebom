@@ -203,6 +203,33 @@ def test_service_evaluates_each_user_independently() -> None:
     assert observation.metrics[0].evidence_transcript_ids == [11]
 
 
+def test_service_replaces_side_codes_in_student_facing_text() -> None:
+    """개인 평가 문장의 AFF·NEG도 찬성팀·반대팀으로 바꿔 반환한다."""
+
+    payload = _report()
+    payload["priority_improvement"] = (
+        "NEG의 반박을 다시 정리해서 답해 보세요."
+    )
+    payload["p1"]["observation"] = "AFF는 근거를 먼저 제시했어요."
+    payload["utterance_feedbacks"][0]["p1"]["suggested_phrase"] = (
+        "NEG가 말한 내용을 이렇게 정리할 수 있어요."
+    )
+    client = MockIndividualEvaluationClient(
+        [json.dumps(payload, ensure_ascii=False)]
+    )
+
+    result = asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+    assert result.priority_improvement == (
+        "반대팀의 반박을 다시 정리해서 답해 보세요."
+    )
+    assert result.criteria[0].observation == "찬성팀은 근거를 먼저 제시했어요."
+    assert (
+        result.utterance_feedbacks[0].feedbacks[0].suggested_phrase
+        == "반대팀이 말한 내용을 이렇게 정리할 수 있어요."
+    )
+
+
 def test_service_rejects_evidence_index_outside_target_transcripts() -> None:
     """대상 발언 배열 범위를 벗어난 대표 근거 순번을 거부한다."""
 

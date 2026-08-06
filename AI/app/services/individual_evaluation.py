@@ -39,6 +39,10 @@ from app.services.evaluation_material import (
     key_utterance_limit,
 )
 from app.services.structured_llm import StructuredLlmExecutor
+from app.services.student_text import (
+    replace_side_codes,
+    replace_side_codes_optional,
+)
 
 
 class IndividualEvaluationError(Exception):
@@ -207,15 +211,17 @@ def _assemble_generated_criterion(
     return IndividualCriterionResult(
         criterion_code=criterion_code,
         rating=generated.rating,
-        observation=generated.observation,
-        improvement=generated.improvement,
+        observation=replace_side_codes(generated.observation),
+        improvement=replace_side_codes(generated.improvement),
         transcript_feedbacks=[
             TranscriptFeedback(
                 transcript_id=transcripts[item.transcript_index].transcript_id,
                 quoted_text=transcripts[item.transcript_index].content,
-                observation=item.observation,
-                improvement=item.improvement,
-                suggested_phrase=item.suggested_phrase,
+                observation=replace_side_codes(item.observation),
+                improvement=replace_side_codes(item.improvement),
+                suggested_phrase=replace_side_codes_optional(
+                    item.suggested_phrase
+                ),
             )
             for item in generated.evidence_feedbacks
         ],
@@ -261,9 +267,11 @@ def _assemble_generated_individual_result(
                 UtteranceCriterionFeedback(
                     criterion_code=criterion_code,
                     quoted_text=transcript.content,
-                    observation=item.observation,
-                    improvement=item.improvement,
-                    suggested_phrase=item.suggested_phrase,
+                    observation=replace_side_codes(item.observation),
+                    improvement=replace_side_codes(item.improvement),
+                    suggested_phrase=replace_side_codes_optional(
+                        item.suggested_phrase
+                    ),
                 )
             )
         utterance_feedbacks.append(
@@ -296,7 +304,9 @@ def _assemble_generated_individual_result(
     )
     return IndividualEvaluationResult(
         user_id=target_user_id,
-        priority_improvement=generated.priority_improvement,
+        priority_improvement=replace_side_codes(
+            generated.priority_improvement
+        ),
         criteria=criteria,
         utterance_feedbacks=utterance_feedbacks,
         growth_observation=growth_observation,
