@@ -9,6 +9,11 @@ from app.schemas.evaluation import (
     EvaluationTranscript,
     TeamSide,
 )
+from app.services.debate_structure import (
+    ResponseOpportunity,
+    criterion_evidence_limit,
+    response_opportunity,
+)
 from app.services.evaluation_material import key_utterance_limit
 
 
@@ -32,6 +37,8 @@ INDIVIDUAL_RUBRIC = """
   partial: 상대에게 대응하지만 일부만 다루거나 핵심 설명이 부족하다.
   needs_improvement: 대응 기회가 있었지만 무관한 답, 회피 또는 왜곡이 나타난다.
   not_assessable: 대상 사용자에게 상대 발언에 대응할 기회가 없다.
+    입론은 상대 발언에 대응하는 역할이 아니므로, 대상 발언이 입론뿐이면
+    발화 순서와 관계없이 대응 기회가 없는 것으로 본다.
 - P3 역할 수행과 팀 기여
   strong: 배정된 역할을 수행하고 팀원의 논의를 구체적으로 연결하거나 발전시킨다.
   partial: 기본 역할은 수행하지만 팀 논의와의 연결 또는 발전이 제한적이다.
@@ -42,6 +49,42 @@ INDIVIDUAL_RUBRIC = """
   partial: 의미는 전달되지만 다소 모호하거나 장황하고 존중 표현이 일관되지 않다.
   needs_improvement: 의미 전달이 반복적으로 어렵거나 명확히 부적절한 표현이 나타난다.
   not_assessable: 대상 사용자 발언이 없거나 STT 품질 때문에 판단할 수 없다.
+""".strip()
+
+
+INDIVIDUAL_RATING_EXAMPLES = """
+개인 평가 등급 예시 (관찰해야 하는 행동의 예시이며 모범 답안이 아니다):
+- P1 주장과 근거 구성
+  strong 예: 주장을 말한 뒤 조사 결과나 구체적 경험을 근거로 들고,
+    그 근거가 주장을 어떻게 뒷받침하는지 이어서 설명한다.
+  partial 예: 주장과 설문 결과를 함께 말하지만 그 결과가 왜 주장을
+    지지하는지 설명하지 않는다.
+  needs_improvement 예: "~해야 한다"는 주장만 반복하고 근거 발언이 없다.
+  not_assessable 예: 조각 발언뿐이라 주장 자체를 확인할 수 없다.
+- P2 상대 입장 이해와 직접 대응
+  strong 예: 상대가 제시한 근거의 약점을 짚어 "그 자료는 ~을 보여 주지
+    않는다"처럼 쟁점에 직접 답한다.
+  partial 예: 상대 주장에 답하지만 여러 질문 중 일부만 다룬다.
+  needs_improvement 예: 상대의 구체적 질문에 무관한 이야기로 답하거나
+    화제를 바꾼다.
+  not_assessable 예: 대상 발언이 입론뿐이거나 상대 발언에 대응할
+    차례가 없었다.
+- P3 역할 수행과 팀 기여
+  strong 예: 맡은 역할의 발언을 하면서 팀원이 앞서 말한 근거를 이어받아
+    논의를 발전시킨다.
+  partial 예: 역할 발언은 하지만 팀원 발언과 연결하지 않는다.
+  needs_improvement 예: 역할과 무관한 발언을 하거나 팀 논의와 단절된
+    이야기를 한다.
+  not_assessable 예: 역할 정보가 없거나 해당 역할의 발언 기회가 없었다.
+- P4 명료하고 존중하는 표현
+  P4는 표현만 판단한다. 근거의 부족, 대응의 부족 같은 내용의 문제는
+  P1~P3에서 다루며 P4의 감점 사유가 아니다.
+  strong 예: 핵심을 짧고 분명하게 말하고 상대를 존중하는 표현을
+    유지한다. 내용이 부족해도 표현이 명료하고 존중적이면 strong이다.
+  partial 예: 의미는 전달되지만 문장이 길고 반복되어 핵심이 흐려진다.
+  needs_improvement 예: 무엇을 주장하는지 반복해서 알아듣기 어렵거나
+    상대를 비하하는 표현을 쓴다.
+  not_assessable 예: 발언이 없거나 STT 품질 때문에 표현을 판단할 수 없다.
 """.strip()
 
 
@@ -74,6 +117,8 @@ SYSTEM_PROMPT = f"""
 
 {INDIVIDUAL_RUBRIC}
 
+{INDIVIDUAL_RATING_EXAMPLES}
+
 {GROWTH_METRIC_POLICY}
 
 개인 평가 규칙:
@@ -105,7 +150,8 @@ SYSTEM_PROMPT = f"""
 4. user_id, criterion_code, transcript_id, quoted_text는 반환하지 않는다.
    이 값들은 코드가 입력에서 결합한다.
 5. 기준별 evidence_feedbacks의 transcript_index에는 대상 발언에 표시된
-   target_index만 사용한다.
+   target_index만 사용한다. 같은 기준 안에서 같은 target_index를 두 번
+   사용하지 않는다. 대표 근거가 하나뿐이면 하나만 반환한다.
 6. utterance_feedbacks의 각 항목에 선택한 대상 발언의 transcript_index를
    target_index 값으로 작성하고, p1~p4 중 관련 기준만 객체로 작성한다.
    관련 없는 기준과 not_assessable 기준은 null로 반환한다.
@@ -168,6 +214,9 @@ def build_individual_evaluation_prompts(
         for index, transcript in enumerate(target_transcripts)
     }
     maximum_key_utterances = key_utterance_limit(target_transcripts)
+    # 모델이 직접 세면 틀리는 값들을 코드가 확정해 알려 준다.
+    evidence_limit = criterion_evidence_limit(len(target_transcripts))
+    opportunity = response_opportunity(request, target_user_id)
     rendered_transcripts: list[str] = []
     for _, _, _, side, team_name, user_id, transcript in transcript_rows:
         relation = (
@@ -198,7 +247,14 @@ def build_individual_evaluation_prompts(
 - side: {target_side.value}
 - team_name: {target_team_name}
 - 대상 발언 target_index: {list(range(len(target_transcripts)))}
+- 대상 발언 수: {len(target_transcripts)}개
+- 기준별 evidence_feedbacks 최대 개수: {evidence_limit}개
 - 주요 발언 최대 선택 수: {maximum_key_utterances}
+- 상대 발언에 대응할 기회: {
+    "있음"
+    if opportunity == ResponseOpportunity.POSSIBLE
+    else "없음 (P2는 not_assessable)"
+}
 
 전체 전사문:
 {transcript_text}

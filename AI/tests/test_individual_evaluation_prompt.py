@@ -72,7 +72,9 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
     assert "다른 참여자의 행동" in prompts.system_prompt
     assert "p1, p2, p3, p4 고정 필드" in prompts.system_prompt
     assert "대상 발언 target_index: [0]" in prompts.user_prompt
-    assert "주요 발언 최대 선택 수: 2" in prompts.user_prompt
+    # 대상 발언이 1개이므로 상한도 1이어야 한다. 존재하는 발언 수보다 큰
+    # 상한을 제시하면 모델이 같은 발언을 중복 인용하거나 빈 항목을 만든다.
+    assert "주요 발언 최대 선택 수: 1" in prompts.user_prompt
     assert "모든 발언이 아니라 아래 주요 발언 선정 규칙" in (
         prompts.system_prompt
     )
@@ -83,6 +85,17 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
     assert "topic_shift만 낮을수록 좋은 지표" in prompts.system_prompt
     assert '총평·관찰·요약은 "~했어요"' in prompts.system_prompt
     assert 'AFF는 "찬성팀", NEG는 "반대팀"으로 쓴다' in prompts.system_prompt
+    assert "등급 판정 절차" in prompts.system_prompt
+    assert "개인 평가 등급 예시" in prompts.system_prompt
+    # 사람 검수로 확정한 판정 경계 2건 (candidate-rubric-v2)
+    assert "조각 발언뿐이어서 판단할 자료가 없으면" in prompts.system_prompt
+    assert "대상 발언이 입론뿐이면" in prompts.system_prompt
+    # mini의 근거 중복 인용 실패 패턴을 겨냥한 출력 규칙
+    assert "같은 target_index를 두 번" in prompts.system_prompt
+    # 모델이 세지 않도록 구조 사실을 코드가 확정해 주입한다.
+    assert "대상 발언 수: 1개" in prompts.user_prompt
+    assert "기준별 evidence_feedbacks 최대 개수: 1개" in prompts.user_prompt
+    assert "상대 발언에 대응할 기회:" in prompts.user_prompt
     assert "쟁점: 서로 의견이 다른 핵심 내용" in prompts.system_prompt
     assert '"~해 보세요"처럼 존중하는 권유형' in prompts.system_prompt
     assert "9개 growth_metrics" in prompts.user_prompt

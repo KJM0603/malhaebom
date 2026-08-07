@@ -1,0 +1,560 @@
+{
+  "dataset_version": "judge-cases-v1",
+  "cases": [
+    {"case_id": "case-01", "debate_room_id": 9001, "target_user_id": 101},
+    {"case_id": "case-02", "debate_room_id": 9002, "target_user_id": 101},
+    {"case_id": "case-03", "debate_room_id": 9003, "target_user_id": 101},
+    {"case_id": "case-04", "debate_room_id": 9004, "target_user_id": 101},
+    {"case_id": "case-05", "debate_room_id": 9005, "target_user_id": 101},
+    {"case_id": "case-06", "debate_room_id": 9006, "target_user_id": 201},
+    {"case_id": "case-07", "debate_room_id": 9007, "target_user_id": 101},
+    {"case_id": "case-08", "debate_room_id": 9008, "target_user_id": 101},
+    {"case_id": "case-09", "debate_room_id": 9009, "target_user_id": 101},
+    {"case_id": "case-10", "debate_room_id": 9010, "target_user_id": 101}
+  ],
+  "debates": [
+    {
+      "debate_room_id": 9001,
+      "topic": "수업 시간에 스마트폰 사용을 금지해야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "어... 그게...",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:00:20"
+                },
+                {
+                  "transcript_id": 1102,
+                  "role": "찬성 반론",
+                  "stage_order": 3,
+                  "content": "네.",
+                  "spoken_at": "2026-08-01T10:04:00",
+                  "ended_at": "2026-08-01T10:04:05"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "스마트폰을 무조건 금지하면 조사 활동이나 사전 검색 같은 학습 도구로 쓰는 길까지 막힙니다. 저희는 수업 목적일 때만 허용하는 규칙이 더 낫다고 생각합니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:03:00"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9002,
+      "topic": "급식 잔반을 줄이기 위해 벌점제를 도입해야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "저는 잔반 벌점제를 도입해야 한다고 생각합니다. 벌점이 있어야 학생들이 음식을 남기지 않게 됩니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:00:40"
+                },
+                {
+                  "transcript_id": 1102,
+                  "role": "찬성 반론",
+                  "stage_order": 3,
+                  "content": "그래도 벌점제가 필요합니다. 벌점을 주면 잔반이 확실히 줄어들 것입니다.",
+                  "spoken_at": "2026-08-01T10:04:00",
+                  "ended_at": "2026-08-01T10:04:30"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "벌점제는 억지로 먹게 만들어서 오히려 급식 시간을 무섭게 만듭니다. 작년에 저희 반에서 자율 배식으로 바꾼 뒤 잔반이 줄었던 것처럼, 처음부터 먹을 만큼만 받게 하는 방법이 더 효과적입니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:03:10"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9003,
+      "topic": "교복을 자율화해야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "저는 교복을 자율화해야 한다고 생각합니다. 우리 학교 설문조사에서 학생 70퍼센트가 사복을 입고 싶다고 답했습니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:00:50"
+                },
+                {
+                  "transcript_id": 1102,
+                  "role": "찬성 반론",
+                  "stage_order": 3,
+                  "content": "반대팀은 비용 문제를 말했는데, 설문조사 결과가 있으니까 자율화가 맞다고 생각합니다.",
+                  "spoken_at": "2026-08-01T10:04:00",
+                  "ended_at": "2026-08-01T10:04:40"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "사복을 입으면 매일 옷을 고르는 부담과 옷값 부담이 커집니다. 교복은 한 번 사면 삼 년을 입기 때문에 가정 부담이 적고, 학생끼리 옷으로 비교하는 일도 줄여 줍니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:03:00"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9004,
+      "topic": "학교 도서관 개방 시간을 저녁까지 연장해야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "저는 도서관 개방 시간을 저녁 8시까지 연장해야 한다고 생각합니다. 우리 학교 도서관 이용 기록을 보면 하교 직전인 4시부터 5시 사이에 이용자가 가장 많았습니다. 이 기록은 문을 닫는 시간이 너무 일러서 공부하려는 학생이 도중에 쫓겨난다는 것을 보여 줍니다. 그래서 개방 시간을 늘리면 집에 조용한 공부 공간이 없는 학생들이 가장 큰 도움을 받게 됩니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:01:20"
+                },
+                {
+                  "transcript_id": 1102,
+                  "role": "찬성 반론",
+                  "stage_order": 3,
+                  "content": "반대팀은 관리 인력 비용을 걱정했습니다. 하지만 옆 학교는 저녁 시간을 사서 선생님 대신 자원봉사 학부모님과 함께 운영해서 추가 비용 없이 1년째 유지하고 있습니다. 비용 문제는 운영 방법으로 해결할 수 있으므로 연장을 포기할 이유가 되지 않습니다.",
+                  "spoken_at": "2026-08-01T10:04:00",
+                  "ended_at": "2026-08-01T10:05:10"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "도서관을 저녁까지 열면 관리할 선생님이 더 필요하고 안전 문제도 생깁니다. 저희는 연장 대신 점심시간 개방을 늘리는 것이 낫다고 생각합니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:03:00"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9005,
+      "topic": "교실에서 반려동물을 키워야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "교실에서 반려동물을 키우면 생명을 돌보는 책임감을 배울 수 있습니다. 당번을 정해서 먹이를 주면 됩니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:00:50"
+                },
+                {
+                  "transcript_id": 1103,
+                  "role": "찬성 답변",
+                  "stage_order": 3,
+                  "content": "그런데 저는 지난 주말에 놀이공원에 갔는데 거기에 동물 먹이 주기 체험장이 있었습니다. 표를 사면 당근을 주는데 정말 재미있었습니다. 여러분도 가 보시면 좋겠습니다.",
+                  "spoken_at": "2026-08-01T10:04:00",
+                  "ended_at": "2026-08-01T10:04:50"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 질문",
+                  "stage_order": 2,
+                  "content": "찬성팀에 질문하겠습니다. 방학이나 주말처럼 학교에 아무도 없을 때 동물은 누가 돌보나요? 알레르기가 있는 친구는 어떻게 보호할 계획인가요?",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:02:40"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9006,
+      "topic": "초등학생의 게임 시간을 법으로 제한해야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "게임 시간을 법으로 제한해야 합니다. 한 조사에서 게임을 오래 하는 학생일수록 성적이 낮다는 결과가 나왔기 때문에, 법으로 시간을 정해 주면 성적이 오를 것입니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:01:00"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 반론",
+                  "stage_order": 2,
+                  "content": "그 조사는 게임 때문에 성적이 낮아졌다는 증거가 아닙니다. 성적이 낮은 이유가 따로 있고 그 학생들이 게임을 더 오래 하는 것일 수도 있습니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:02:30"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9007,
+      "topic": "학교 매점에서 탄산음료 판매를 금지해야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "탄산음료는 몸에 나쁘기 때문에 매점에서 팔면 안 됩니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:00:30"
+                },
+                {
+                  "transcript_id": 1102,
+                  "role": "찬성 반론",
+                  "stage_order": 3,
+                  "content": "아까도 말했지만 탄산음료는 몸에 나쁩니다. 그래서 팔면 안 된다고 생각합니다.",
+                  "spoken_at": "2026-08-01T10:04:00",
+                  "ended_at": "2026-08-01T10:04:30"
+                },
+                {
+                  "transcript_id": 1103,
+                  "role": "찬성 최종 발언",
+                  "stage_order": 5,
+                  "content": "정리하면, 탄산음료는 몸에 나쁘니까 매점에서 팔지 말아야 합니다.",
+                  "spoken_at": "2026-08-01T10:08:00",
+                  "ended_at": "2026-08-01T10:08:30"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "판매를 금지해도 학생들은 학교 밖 편의점에서 사 옵니다. 금지보다는 저당 음료를 함께 두고 선택하게 하는 것이 실제로 건강에 도움이 됩니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:02:50"
+                },
+                {
+                  "transcript_id": 1202,
+                  "role": "반대 반론",
+                  "stage_order": 4,
+                  "content": "찬성팀은 왜 나쁜지 이유를 말하지 않고 같은 주장을 반복하고 있습니다. 어떤 점이 얼마나 해로운지 자료를 보여 주시기 바랍니다.",
+                  "spoken_at": "2026-08-01T10:06:00",
+                  "ended_at": "2026-08-01T10:06:40"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9008,
+      "topic": "쉬는 시간을 20분으로 늘려야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "쉬는 시간이 10분이면 화장실 다녀오고 다음 수업 준비하면 끝나 버립니다. 20분으로 늘리면 친구와 이야기하거나 몸을 움직일 시간이 생겨서 다음 수업에 더 집중할 수 있습니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:01:00"
+                },
+                {
+                  "transcript_id": 1102,
+                  "role": "찬성 답변",
+                  "stage_order": 3,
+                  "content": "그니까 그게 수업이 늦게 끝나면...",
+                  "spoken_at": "2026-08-01T10:04:00",
+                  "ended_at": "2026-08-01T10:04:15"
+                },
+                {
+                  "transcript_id": 1103,
+                  "role": "찬성 답변",
+                  "stage_order": 3,
+                  "content": "어 어 맞아 그...",
+                  "spoken_at": "2026-08-01T10:04:20",
+                  "ended_at": "2026-08-01T10:04:28"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "쉬는 시간을 늘리면 그만큼 하교 시간이 늦어집니다. 학원이나 돌봄 일정이 있는 친구들은 오히려 더 힘들어질 수 있습니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:02:40"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9009,
+      "topic": "학교 운동장에 인조잔디를 설치해야 한다",
+      "format": "modified_karl_popper_3v3",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "저는 인조잔디를 설치해야 한다고 생각합니다. 우리 팀이 아까 말한 자료처럼 다치는 학생이 줄어들기 때문입니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:02:40"
+                }
+              ]
+            },
+            {
+              "user_id": 102,
+              "transcripts": [
+                {
+                  "transcript_id": 1102,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "보건실 기록을 보면 작년에 운동장에서 넘어져 다친 학생이 43명이었고, 그중 대부분이 흙바닥에 쓸린 상처였습니다. 인조잔디가 깔린 옆 학교는 같은 기간 부상이 절반 이하였습니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:01:10"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "인조잔디는 여름에 표면이 매우 뜨거워지고 몇 년마다 교체 비용이 듭니다. 흙 운동장을 자주 고르게 정비하는 것이 더 현실적입니다.",
+                  "spoken_at": "2026-08-01T10:03:00",
+                  "ended_at": "2026-08-01T10:03:50"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "debate_room_id": 9010,
+      "topic": "초등학교 숙제를 폐지해야 한다",
+      "format": "opening_statements_only",
+      "teams": [
+        {
+          "side": "AFF",
+          "team_name": "찬성팀",
+          "users": [
+            {
+              "user_id": 101,
+              "transcripts": [
+                {
+                  "transcript_id": 1101,
+                  "role": "찬성 입론",
+                  "stage_order": 1,
+                  "content": "저는 숙제를 폐지해야 한다고 생각합니다. 학교에서 이미 여섯 시간을 공부하는데 집에서도 숙제를 하면 쉴 시간과 가족과 보내는 시간이 사라집니다. 실제로 숙제를 없앤 핀란드의 여러 학교에서도 성적이 떨어지지 않았다고 알려져 있습니다. 이것은 숙제가 없어도 수업에 집중하면 충분히 배울 수 있다는 뜻입니다.",
+                  "spoken_at": "2026-08-01T10:00:00",
+                  "ended_at": "2026-08-01T10:01:20"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "side": "NEG",
+          "team_name": "반대팀",
+          "users": [
+            {
+              "user_id": 201,
+              "transcripts": [
+                {
+                  "transcript_id": 1201,
+                  "role": "반대 입론",
+                  "stage_order": 2,
+                  "content": "숙제는 배운 내용을 스스로 복습하는 기회입니다. 전부 없애기보다 양을 줄이고 꼭 필요한 복습형 숙제만 남기는 것이 좋다고 생각합니다.",
+                  "spoken_at": "2026-08-01T10:02:00",
+                  "ended_at": "2026-08-01T10:02:50"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
