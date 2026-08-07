@@ -275,6 +275,45 @@ def test_service_replaces_side_codes_in_student_facing_text() -> None:
     )
 
 
+def test_service_forces_t3_not_assessable_without_response_turn() -> None:
+    """상대 발언 뒤 차례가 없는 팀의 T3는 모델 판정과 무관하게 확정한다.
+
+    팀 baseline 측정에서 1차 응답 오류의 다수가 대응·정리 재료가 없는
+    기준에 근거 없는 등급을 반환하는 것이었다.
+    """
+
+    # 기본 _request는 AFF(1단계) → NEG(2단계) 순서라 AFF에 대응 기회가 없다.
+    payload = _valid_payload()
+    # 버려질 T3가 근거 없는 등급이어도 재시도를 소모하지 않아야 한다.
+    payload["aff"]["t3"] = {
+        "rating": "needs_improvement",
+        "observation": "질문에 답하지 않았습니다.",
+        "improvement": "상대 질문에 답해 보세요.",
+        "evidence_feedbacks": [],
+    }
+    client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
+
+    result = asyncio.run(_service(client).evaluate(_request()))
+
+    assert len(client.calls) == 1
+    reports = {report.side: report for report in result.team_reports}
+    aff_t3 = next(
+        criterion
+        for criterion in reports["AFF"].criteria
+        if criterion.criterion_code == "T3"
+    )
+    assert aff_t3.rating == "not_assessable"
+    assert aff_t3.transcript_feedbacks == []
+    assert "기회가 없었어요" in aff_t3.observation
+    # 상대 발언 뒤 차례가 있는 NEG의 T3는 모델 판정을 유지한다.
+    neg_t3 = next(
+        criterion
+        for criterion in reports["NEG"].criteria
+        if criterion.criterion_code == "T3"
+    )
+    assert neg_t3.rating == "partial"
+
+
 def test_service_retries_semantic_failure_then_succeeds() -> None:
     """상대 팀 근거 혼입 응답 다음의 정상 결과를 다시 검증한다."""
 

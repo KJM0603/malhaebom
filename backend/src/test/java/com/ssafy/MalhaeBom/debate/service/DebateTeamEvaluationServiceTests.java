@@ -57,8 +57,7 @@ class DebateTeamEvaluationServiceTests {
             debateRoomAccessService,
             debateRoomRepository,
             debateTranscriptRepository,
-            teamReportRepository,
-            aiReportCriterionRepository,
+            new TeamEvaluationAssembler(teamReportRepository, aiReportCriterionRepository),
             finalReportRepository);
   }
 

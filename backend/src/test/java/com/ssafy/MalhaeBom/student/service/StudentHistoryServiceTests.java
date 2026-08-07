@@ -214,7 +214,7 @@ class StudentHistoryServiceTests {
         .thenReturn(List.of());
     when(debateTeamEvaluationService.evaluationStatusOf(myRole.getDebateRoom()))
         .thenReturn(EvaluationStatus.COMPLETED);
-    when(debateTeamEvaluationService.teamEvaluationsOf(40L))
+    when(debateTeamEvaluationService.teamEvaluationsOf(40L, EvaluationStatus.COMPLETED))
         .thenReturn(List.of(teamEvaluation(31L, "찬성 팀", "AFF", "T1"), teamEvaluation(32L, "반대 팀", "NEG")));
 
     StudentDebateDetailResponse response = service.getMyDebate(40L);
@@ -242,7 +242,8 @@ class StudentHistoryServiceTests {
     when(debateTranscriptRepository.findAllByDebateRoomRoleIdIn(Set.of(30L))).thenReturn(List.of());
     when(debateTeamEvaluationService.evaluationStatusOf(myRole.getDebateRoom()))
         .thenReturn(EvaluationStatus.FAILED);
-    when(debateTeamEvaluationService.teamEvaluationsOf(40L)).thenReturn(List.of());
+    when(debateTeamEvaluationService.teamEvaluationsOf(40L, EvaluationStatus.FAILED))
+        .thenReturn(List.of());
 
     StudentDebateDetailResponse response = service.getMyDebate(40L);
 

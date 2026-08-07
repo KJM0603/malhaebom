@@ -9,6 +9,7 @@ from app.schemas.evaluation import (
     EvaluationTranscript,
     TeamSide,
 )
+from app.services.debate_structure import criterion_evidence_limit
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,39 @@ TEAM_RUBRIC = """
 """.strip()
 
 
+TEAM_RATING_EXAMPLES = """
+팀 평가 등급 예시 (관찰해야 하는 행동의 예시이며 모범 답안이 아니다):
+- T1 입장과 논증 구성
+  strong 예: 입론에서 밝힌 입장을 반론과 정리 단계에서도 같은 흐름으로
+    유지하고 팀원들의 주장이 서로 연결된다.
+  partial 예: 입장은 분명하지만 팀원마다 주장이 흩어져 하나의 흐름으로
+    이어지지 않는다.
+  needs_improvement 예: 입론 기회가 있었는데 입장이 무엇인지 확인되지
+    않거나 발언마다 입장이 달라진다.
+  not_assessable 예: 입론이나 주장 발언 자체가 없다.
+- T2 근거의 적절한 사용
+  strong 예: 주장마다 관련 자료나 경험을 제시하고 그 근거가 주장을
+    뒷받침하는 이유를 설명한다.
+  partial 예: 근거를 제시하지만 출처나 상황 설명 없이 숫자만 말한다.
+  needs_improvement 예: 근거 제시 기회가 있었는데 주장만 반복하거나
+    주장과 무관한 근거를 든다.
+  not_assessable 예: 평가할 주장이나 근거 발언이 없다.
+- T3 질문·답변·반론
+  strong 예: 상대 근거의 약점을 구체적으로 짚어 반박하고 상대 질문의
+    핵심에 직접 답한다.
+  partial 예: 상대에게 답하지만 질문의 일부만 다루거나 이유 설명이 짧다.
+  needs_improvement 예: 대응 기회가 있었는데 무관한 답을 하거나 단순히
+    "아니다"라고만 한다.
+  not_assessable 예: 질문·답변·반론 단계가 없거나 대응할 기회가 없었다.
+- T4 쟁점 종합과 팀 발전
+  strong 예: 마지막 정리에서 양측이 다툰 쟁점을 짚고 팀원들의 발언을
+    묶어 처음보다 발전된 논증으로 마무리한다.
+  partial 예: 일부 쟁점은 정리하지만 상대가 제기한 중요한 지적이 빠진다.
+  needs_improvement 예: 정리 기회가 있었는데 입론 내용을 그대로 반복한다.
+  not_assessable 예: 최종 정리 단계가 없거나 종합할 논의가 충분하지 않다.
+""".strip()
+
+
 SYSTEM_PROMPT = f"""
 당신은 초등·중학생 토론의 팀 논지 전개와 관찰 가능한 수행을 평가하는 도우미다.
 전체 전사문에는 찬성팀 AFF와 반대팀 NEG의 소속이 표시되어 있다.
@@ -52,12 +86,23 @@ SYSTEM_PROMPT = f"""
 
 {TEAM_RUBRIC}
 
+{TEAM_RATING_EXAMPLES}
+
 전략 요약 규칙:
 1. 각 팀이 유지한 중심 논지, 대표 근거, 상대 대응, 논지 발전을 내부적으로 분석한다.
 2. 화면에 표시할 strategy_summary는 목록이 아닌 자연스러운 서술형 2~4문장으로 쓴다.
 3. 상대 팀 내용은 대상 팀이 어떻게 대응했는지 설명할 때만 사용한다.
 4. 상대 팀 주장을 대상 팀의 주장처럼 쓰지 않는다.
 5. 승패, 개인 평가, 점수와 개선점은 strategy_summary에 넣지 않는다.
+
+팀 평가 판정 경계:
+1. T3는 해당 팀이 상대 발언 뒤에 실제로 말한 차례가 있을 때만 평가
+   가능하다. 그런 차례가 없으면 not_assessable이다.
+2. T4는 앞선 논의를 정리하는 성격의 발언이 전사문에 있을 때만 평가
+   가능하다. 입론·반론만 있고 정리 발언이 없으면 종합할 기회가 없던
+   것이므로 not_assessable이다.
+3. 어떤 기준이든 근거로 인용할 그 팀의 발언을 하나도 고를 수 없으면
+   needs_improvement가 아니라 not_assessable이다.
 
 출력 규칙:
 1. JSON 객체 하나만 반환하고 Markdown 코드 블록이나 설명을 덧붙이지 않는다.
@@ -66,7 +111,8 @@ SYSTEM_PROMPT = f"""
 4. debate_room_id, team_name, side, criterion_code, transcript_id,
    quoted_text는 반환하지 않는다. 이 값들은 코드가 입력에서 결합한다.
 5. evidence_feedbacks의 transcript_index는 해당 팀 발언에 표시된
-   근거순번만 사용한다.
+   근거순번만 사용한다. 같은 기준 안에서 같은 근거순번을 두 번 사용하지
+   않는다. 대표 근거가 하나뿐이면 하나만 반환한다.
 6. rating은 정의된 영문 enum 값을 사용한다.
 """.strip()
 
@@ -144,6 +190,9 @@ def build_team_evaluation_prompts(
         (
             f"- {team.side.value} 근거순번: "
             f"{list(range(len(side_transcripts[team.side])))}"
+            f" (발언 {len(side_transcripts[team.side])}개, "
+            f"기준별 최대 "
+            f"{criterion_evidence_limit(len(side_transcripts[team.side]))}개)"
         )
         for team in request.teams
     )

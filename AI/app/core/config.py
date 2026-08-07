@@ -60,6 +60,16 @@ class Settings(BaseSettings):
             "AI_GMS_EVALUATION_MAX_COMPLETION_TOKENS",
         ),
     )
+    # 추론형 모델(gpt-5 계열)은 기본 설정에서 completion 예산 전체를 내부
+    # 추론에 소모해 본문을 내지 못한다. None이면 요청에 포함하지 않아
+    # 기존 모델의 동작이 바뀌지 않는다.
+    gms_evaluation_reasoning_effort: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "GMS_EVALUATION_REASONING_EFFORT",
+            "AI_GMS_EVALUATION_REASONING_EFFORT",
+        ),
+    )
     gms_transcription_url: str = Field(
         default=(
             "https://gms.ssafy.io/gmsapi/"

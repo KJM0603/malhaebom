@@ -46,11 +46,23 @@ class GeneratedCriterion(BaseModel):
         ]
         if len(indexes) != len(set(indexes)):
             raise ValueError("evidence transcript indexes must be unique")
-        if self.rating == Rating.NOT_ASSESSABLE and self.evidence_feedbacks:
-            raise ValueError(
-                "not assessable criterion must not contain evidence"
-            )
         return self
+
+
+def rating_evidence_error(criterion: GeneratedCriterion) -> str | None:
+    """등급과 근거 유무의 정합성 위반 사유를 돌려준다.
+
+    schema validator가 아니라 semantic 단계에서 검사한다. 판정이 구조적으로
+    확정되는 기준(예: 대응 기회가 없는 P2)은 서비스가 모델 응답을 통째로
+    버리므로, 버려질 내용 때문에 재시도를 소모하고 평가 전체가 실패하면
+    안 되기 때문이다. 호출자가 기준별로 검사 여부를 정한다.
+    """
+
+    if criterion.rating == Rating.NOT_ASSESSABLE and criterion.evidence_feedbacks:
+        return "not assessable criterion must not contain evidence"
+    if criterion.rating != Rating.NOT_ASSESSABLE and not criterion.evidence_feedbacks:
+        return "assessable criterion must contain at least one evidence feedback"
+    return None
 
 
 class GeneratedTeamReport(BaseModel):
