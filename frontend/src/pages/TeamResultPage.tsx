@@ -12,10 +12,9 @@ import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+import { toLevel, type Level } from '../utils/evaluationLevel';
 
 type PageRole = 'student' | 'teacher';
-
-type Level = '개선 필요' | '부분 수행' | '잘함';
 
 type TeamSide = '찬성' | '반대';
 
@@ -52,6 +51,7 @@ const LEVEL_FILL: Record<Level, number> = {
   '개선 필요': 1,
   '부분 수행': 2,
   잘함: 3,
+  '판단 불가': 0,
 };
 
 const TEAM_CRITERION_NAMES: Record<string, string> = {
@@ -60,14 +60,6 @@ const TEAM_CRITERION_NAMES: Record<string, string> = {
   T3: '질문·답변·반론',
   T4: '쟁점 종합과 팀 발전',
 };
-
-function toLevel(speechScore: string): Level {
-  if (['잘함', '매우 잘함', '우수', 'strong', 'STRONG'].includes(speechScore)) return '잘함';
-  if (['부분수행', '부분 수행', '보통', 'partial', 'PARTIAL'].includes(speechScore)) {
-    return '부분 수행';
-  }
-  return '개선 필요';
-}
 
 function toTeamSide(side: string): TeamSide {
   return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(side) ? '찬성' : '반대';

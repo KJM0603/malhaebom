@@ -12,10 +12,9 @@ import { Card } from '../components/Card';
 import { Modal } from '../components/Modal';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+import { toLevel, type Level } from '../utils/evaluationLevel';
 
 type PageRole = 'student' | 'teacher';
-
-type Level = '개선 필요' | '부분 수행' | '잘함';
 
 interface PersonalEvalItem {
   name: string;
@@ -72,6 +71,7 @@ const LEVEL_FILL: Record<Level, number> = {
   '개선 필요': 1,
   '부분 수행': 2,
   잘함: 3,
+  '판단 불가': 0,
 };
 
 const PERSONAL_EVAL: PersonalEvalItem[] = [
@@ -211,14 +211,6 @@ const TEAM_CRITERION_NAMES: Record<string, string> = {
   T3: '질문·답변·반론',
   T4: '쟁점 종합과 팀 발전',
 };
-
-function toLevel(speechScore: string): Level {
-  if (['잘함', '매우 잘함', '우수', 'strong', 'STRONG'].includes(speechScore)) return '잘함';
-  if (['부분수행', '부분 수행', '보통', 'partial', 'PARTIAL'].includes(speechScore)) {
-    return '부분 수행';
-  }
-  return '개선 필요';
-}
 
 function toTeam(teamSide: string): TranscriptLine['team'] {
   return ['AFF', 'PRO', 'aff', 'pro', '찬성'].includes(teamSide) ? '찬성' : '반대';
@@ -561,6 +553,10 @@ const levelBadgeStyles: Record<Level, ReturnType<typeof css>> = {
     background: ${({ theme }) => theme.colors.secondaryLight};
     color: ${({ theme }) => theme.colors.secondaryPressed};
   `,
+  '판단 불가': css`
+    background: ${({ theme }) => theme.colors.surfaceMuted};
+    color: ${({ theme }) => theme.colors.textMuted};
+  `,
 };
 
 const LevelBadge = styled.span<{ $level: Level }>`
@@ -579,6 +575,9 @@ const levelBarColor: Record<Level, ReturnType<typeof css>> = {
   `,
   잘함: css`
     background: ${({ theme }) => theme.colors.secondary};
+  `,
+  '판단 불가': css`
+    background: ${({ theme }) => theme.colors.borderMuted};
   `,
 };
 
