@@ -122,6 +122,41 @@ def response_opportunity(
     return ResponseOpportunity.ONLY_BEFORE_OPPONENT
 
 
+def side_response_opportunity(
+    request: EvaluationRequest,
+    side: TeamSide,
+) -> ResponseOpportunity:
+    """팀 진영에 상대 발언에 대응할 기회가 있었는지 판정한다.
+
+    개인 P2와 같은 논리를 팀 T3(질문·답변·반론)에 적용한다. 상대 진영의
+    자료 게이트 통과 발언이 없거나, 해당 진영의 모든 발언이 상대의 첫
+    발언보다 앞서면 대응 기회가 구조적으로 없다.
+    """
+
+    opponent_keys = [
+        _order_key(transcript)
+        for team in request.teams
+        if team.side != side
+        for user in team.users
+        for transcript in user.transcripts
+        if assess_transcript_text(transcript.content).is_sufficient
+    ]
+    if not opponent_keys:
+        return ResponseOpportunity.NO_OPPONENT_MATERIAL
+
+    earliest_opponent = min(opponent_keys)
+    side_keys = [
+        _order_key(transcript)
+        for team in request.teams
+        if team.side == side
+        for user in team.users
+        for transcript in user.transcripts
+    ]
+    if any(key > earliest_opponent for key in side_keys):
+        return ResponseOpportunity.POSSIBLE
+    return ResponseOpportunity.ONLY_BEFORE_OPPONENT
+
+
 def criterion_evidence_limit(transcript_count: int) -> int:
     """기준 하나에 붙일 수 있는 대표 근거 개수의 상한.
 

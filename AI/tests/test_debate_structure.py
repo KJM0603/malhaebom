@@ -4,11 +4,12 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app.schemas.evaluation import EvaluationRequest
+from app.schemas.evaluation import EvaluationRequest, TeamSide
 from app.services.debate_structure import (
     ResponseOpportunity,
     criterion_evidence_limit,
     response_opportunity,
+    side_response_opportunity,
     target_transcripts,
 )
 
@@ -127,6 +128,32 @@ def test_no_opponent_material_when_opponent_only_utters_fragments() -> None:
 
     assert (
         response_opportunity(request, 101)
+        == ResponseOpportunity.NO_OPPONENT_MATERIAL
+    )
+
+
+def test_side_response_opportunity_mirrors_individual_logic() -> None:
+    """팀 단위 대응 기회 판정이 개인 P2와 같은 규칙을 따른다."""
+
+    request = _request(
+        aff=[_transcript(1101, stage_order=1, minute=0)],
+        neg=[_transcript(1201, stage_order=2, minute=2)],
+    )
+    assert (
+        side_response_opportunity(request, TeamSide.AFF)
+        == ResponseOpportunity.ONLY_BEFORE_OPPONENT
+    )
+    assert (
+        side_response_opportunity(request, TeamSide.NEG)
+        == ResponseOpportunity.POSSIBLE
+    )
+
+    fragments_only = _request(
+        aff=[_transcript(1101, stage_order=2, minute=2)],
+        neg=[_transcript(1201, stage_order=1, minute=0, content="네.")],
+    )
+    assert (
+        side_response_opportunity(fragments_only, TeamSide.AFF)
         == ResponseOpportunity.NO_OPPONENT_MATERIAL
     )
 

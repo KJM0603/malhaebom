@@ -24,6 +24,10 @@ from app.schemas.evaluation_generation import (
     TeamEvaluationGenerationResult,
     rating_evidence_error,
 )
+from app.services.debate_structure import (
+    ResponseOpportunity,
+    side_response_opportunity,
+)
 from app.services.evaluation_material import has_assessable_material
 from app.services.structured_llm import StructuredLlmExecutor
 from app.services.student_text import (
@@ -52,15 +56,22 @@ def _normalize_text(value: str) -> str:
 def _insufficient_team_report(team: EvaluationTeam) -> TeamEvaluationResult:
     """평가 가능한 발언이 없는 팀을 추측 없이 판단 불가로 구성한다."""
 
-    # 학생용 문장 규칙이 금지한 평가 용어("수행", "단편적")를 쓰지 않는다.
-    observation = (
-        "팀 발언이 없거나 너무 짧아서 이 부분은 판단하기 어려워요."
-    )
+    # 학생용 문장 규칙이 금지한 평가 용어("수행", "단편적")를 쓰지 않고,
+    # 기준마다 무엇을 살펴볼 수 없었는지를 구분해 쓴다.
+    reasons = {
+        TeamCriterionCode.T1: "팀의 입장과 주장 흐름을",
+        TeamCriterionCode.T2: "근거를 어떻게 사용했는지를",
+        TeamCriterionCode.T3: "질문과 반론을",
+        TeamCriterionCode.T4: "여러 내용을 묶어 정리했는지를",
+    }
     criteria = [
         TeamCriterionResult(
             criterion_code=criterion_code,
             rating=Rating.NOT_ASSESSABLE,
-            observation=observation,
+            observation=(
+                "팀 발언이 없거나 너무 짧아서 "
+                f"{reasons[criterion_code]} 살펴보기 어려워요."
+            ),
             improvement=(
                 "평가 가능한 발언이 확보된 뒤 해당 기준의 개선점을 안내할 수 있어요."
             ),
@@ -120,7 +131,15 @@ def _validate_generated_team_result(
     generated: TeamEvaluationGenerationResult,
     transcripts_by_side: dict[TeamSide, list[EvaluationTranscript]],
     ignored_sides: set[TeamSide],
+    overridden_criteria: set[tuple[TeamSide, str]] = frozenset(),
 ) -> None:
+    """모델 응답의 참조 관계를 검사한다.
+
+    `overridden_criteria`의 (진영, 기준) 조합은 서비스가 결과를 통째로
+    덮어쓰므로 등급-근거 정합성 검사에서 제외한다. 버려질 내용 때문에
+    재시도를 소모하고 팀 평가 전체가 실패하면 안 된다.
+    """
+
     generated_by_side = {
         TeamSide.AFF: generated.aff,
         TeamSide.NEG: generated.neg,
@@ -138,9 +157,40 @@ def _validate_generated_team_result(
                 raise TeamEvaluationResponseError(
                     "team evidence index is outside the input transcript list"
                 )
+            if (side, field_name) in overridden_criteria:
+                continue
             evidence_error = rating_evidence_error(criterion)
             if evidence_error is not None:
                 raise TeamEvaluationResponseError(evidence_error)
+
+
+# 대응 기회 자체가 없던 팀의 T3 문구. 수행이 나빴다는 뜻이 아니라
+# 판단할 기회가 없었다는 뜻이 드러나야 하고, 사유별로 사실이 다르다.
+_NO_TEAM_RESPONSE_OBSERVATIONS = {
+    ResponseOpportunity.NO_OPPONENT_MATERIAL: (
+        "상대 팀에서 답할 만한 발언이 확인되지 않아, 질문과 반론을 "
+        "살펴보기 어려워요."
+    ),
+    ResponseOpportunity.ONLY_BEFORE_OPPONENT: (
+        "상대 팀보다 먼저 말하는 차례만 있어서, 질문과 반론을 확인할 "
+        "기회가 없었어요."
+    ),
+}
+_NO_TEAM_RESPONSE_IMPROVEMENT = (
+    "다음 토론에서 질문이나 반론 차례가 생기면 상대 의견에 직접 답해 보세요."
+)
+
+
+def _forced_t3_result(opportunity: ResponseOpportunity) -> TeamCriterionResult:
+    """대응 기회가 없는 팀의 T3를 판단 불가로 확정한다."""
+
+    return TeamCriterionResult(
+        criterion_code=TeamCriterionCode.T3,
+        rating=Rating.NOT_ASSESSABLE,
+        observation=_NO_TEAM_RESPONSE_OBSERVATIONS[opportunity],
+        improvement=_NO_TEAM_RESPONSE_IMPROVEMENT,
+        transcript_feedbacks=[],
+    )
 
 
 def _assemble_generated_team_report(
@@ -148,6 +198,7 @@ def _assemble_generated_team_report(
     team: EvaluationTeam,
     generated: GeneratedTeamReport,
     transcripts: list[EvaluationTranscript],
+    t3_opportunity: ResponseOpportunity,
 ) -> TeamEvaluationResult:
     criteria = []
     for criterion_code, field_name in (
@@ -169,6 +220,14 @@ def _assemble_generated_team_report(
             )
             for item in generated_criterion.evidence_feedbacks
         ]
+        # 대응 기회의 존재는 판단 대상이 아니라 입력에서 확정되는 사실이다.
+        # 기회가 없으면 모델의 T3 판정을 버리고 코드가 확정한다.
+        if (
+            criterion_code == TeamCriterionCode.T3
+            and t3_opportunity != ResponseOpportunity.POSSIBLE
+        ):
+            criteria.append(_forced_t3_result(t3_opportunity))
+            continue
         criteria.append(
             TeamCriterionResult(
                 criterion_code=criterion_code,
@@ -273,6 +332,17 @@ class TeamEvaluationService:
 
         prompts = build_team_evaluation_prompts(request)
         transcripts_by_side = _ordered_transcripts_by_side(request)
+        # 대응 기회가 없는 진영의 T3는 모델 응답과 무관하게 확정된다.
+        # 버려질 T3 때문에 재시도가 소모되지 않도록 검증에서 먼저 제외한다.
+        t3_opportunities = {
+            team.side: side_response_opportunity(request, team.side)
+            for team in request.teams
+        }
+        overridden_criteria = {
+            (side, "t3")
+            for side, opportunity in t3_opportunities.items()
+            if opportunity != ResponseOpportunity.POSSIBLE
+        }
         generated = await self._executor.execute(
             operation=lambda: self._client.generate_team_evaluation(
                 system_prompt=prompts.system_prompt,
@@ -283,6 +353,7 @@ class TeamEvaluationService:
                 value,
                 transcripts_by_side,
                 sides_without_assessable_material,
+                overridden_criteria,
             ),
             operation_name="team_evaluation",
         )
@@ -301,6 +372,7 @@ class TeamEvaluationService:
                         team=teams_by_side[side],
                         generated=generated_by_side[side],
                         transcripts=transcripts_by_side[side],
+                        t3_opportunity=t3_opportunities[side],
                     )
                 )
                 for side in TeamSide

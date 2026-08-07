@@ -76,18 +76,27 @@ def _insufficient_individual_report(
     """자료가 없는 사용자의 결과를 판단 불가로 구성한다."""
 
     # 학생용 문장 규칙은 "수행", "단편적" 같은 평가 용어를 금지한다.
-    # 모델에게 금지한 어휘를 코드 문구가 쓰면 안 된다.
-    observation = (
-        "완료된 발언이 없어서 이 부분은 판단하기 어려워요."
+    # 기준마다 무엇을 살펴볼 수 없었는지가 다르므로 문구를 분화한다
+    # (네 기준에 같은 문장이 복사되는 것은 Judge 검수에서 지적된 사항).
+    reasons = {
+        IndividualCriterionCode.P1: "주장과 근거를",
+        IndividualCriterionCode.P2: "상대 의견에 어떻게 답했는지를",
+        IndividualCriterionCode.P3: "맡은 역할을 어떻게 해냈는지를",
+        IndividualCriterionCode.P4: "말하는 표현을",
+    }
+    prefix = (
+        "완료된 발언이 없어서"
         if not has_transcripts
-        else "발언이 비어 있거나 너무 짧아서 이 부분은 판단하기 어려워요."
+        else "발언이 비어 있거나 너무 짧아서"
     )
 
     criteria = [
         IndividualCriterionResult(
             criterion_code=criterion_code,
             rating=Rating.NOT_ASSESSABLE,
-            observation=observation,
+            observation=(
+                f"{prefix} {reasons[criterion_code]} 살펴보기 어려워요."
+            ),
             improvement=(
                 "평가 가능한 발언이 확보된 뒤 해당 기준의 개선점을 "
                 "안내할 수 있어요."
