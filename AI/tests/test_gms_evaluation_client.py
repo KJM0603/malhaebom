@@ -87,6 +87,38 @@ def test_team_request_uses_gms_auth_and_strict_schema() -> None:
     assert body["response_format"]["json_schema"]["name"] == "team_evaluation"
     assert body["max_completion_tokens"] == 8192
     assert body["store"] is False
+    # 기본값에서는 reasoning_effort를 보내지 않아 기존 모델 동작이 유지된다.
+    assert "reasoning_effort" not in body
+
+
+def test_reasoning_effort_is_sent_only_when_configured() -> None:
+    """추론형 모델용 reasoning_effort는 설정했을 때만 요청에 포함된다.
+
+    gpt-5-nano는 기본 설정에서 completion 예산 8192를 전부 내부 추론에
+    소모해(finish_reason=length, content 없음) 평가가 항상 실패했다.
+    """
+
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return completion_response()
+
+    client = GmsEvaluationLlmClient(
+        evaluation_settings(gms_evaluation_reasoning_effort="minimal"),
+        transport=httpx.MockTransport(handler),
+    )
+
+    asyncio.run(
+        client.generate_team_evaluation(
+            system_prompt="system rules",
+            user_prompt="debate input",
+        )
+    )
+
+    body = captured["body"]
+    assert isinstance(body, dict)
+    assert body["reasoning_effort"] == "minimal"
 
 
 def test_gms_request_and_response_preserve_utf8_korean_text() -> None:

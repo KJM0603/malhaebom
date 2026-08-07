@@ -426,6 +426,7 @@ async def run_experiment(arguments: argparse.Namespace) -> int:
     candidate_settings = Settings(
         _env_file=PROJECT_DIR / ".env",
         gms_evaluation_model=arguments.candidate_model,
+        gms_evaluation_reasoning_effort=arguments.reasoning_effort,
     )
     if not candidate_settings.gms_key:
         print("status=FAILED code=GMS_NOT_CONFIGURED")
@@ -534,6 +535,10 @@ async def run_experiment(arguments: argparse.Namespace) -> int:
                     candidate_settings.evaluation_total_timeout_seconds
                 ),
                 "max_attempts": candidate_settings.evaluation_max_attempts,
+                "reasoning_effort": (
+                    candidate_settings.gms_evaluation_reasoning_effort
+                    or "provider-default"
+                ),
                 "sampling": "provider-default (temperature/top_p/seed 미지정)",
             },
         },
@@ -563,6 +568,14 @@ def parse_args() -> argparse.Namespace:
         default=AI_DIR / "testdata" / "evaluation" / "judge_cases_v1.json",
     )
     parser.add_argument("--candidate-model", required=True)
+    parser.add_argument(
+        "--reasoning-effort",
+        default=None,
+        help=(
+            "추론형 모델용 reasoning_effort (예: minimal). 생략하면 "
+            "요청에 포함하지 않는다"
+        ),
+    )
     parser.add_argument(
         "--judge-model",
         default=None,

@@ -180,6 +180,10 @@ class GmsEvaluationLlmClient:
             ),
             "store": False,
         }
+        if self._settings.gms_evaluation_reasoning_effort:
+            request_body["reasoning_effort"] = (
+                self._settings.gms_evaluation_reasoning_effort
+            )
         headers = {
             "Authorization": f"Bearer {self._settings.gms_key}",
             "Content-Type": "application/json",
