@@ -87,5 +87,5 @@ def test_prompt_renders_transcripts_in_stage_order_with_ownership() -> None:
     assert "같은 근거순번을 두 번" in prompts.system_prompt
     assert "논증: 주장과 근거가 이어지는 흐름" in prompts.system_prompt
     assert "개선점과 다음 행동" in prompts.system_prompt
-    assert "AFF 근거순번: [0]" in prompts.user_prompt
-    assert "NEG 근거순번: [0]" in prompts.user_prompt
+    assert "AFF 근거순번: [0] (발언 1개, 기준별 최대 1개)" in prompts.user_prompt
+    assert "NEG 근거순번: [0] (발언 1개, 기준별 최대 1개)" in prompts.user_prompt

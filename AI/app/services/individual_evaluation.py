@@ -34,6 +34,7 @@ from app.schemas.growth_observation import (
     SessionMetricObservation,
     empty_growth_observation,
 )
+from app.services.debate_structure import has_response_opportunity
 from app.services.evaluation_material import (
     assess_transcript_text,
     has_assessable_material,
@@ -99,6 +100,103 @@ def _insufficient_individual_report(
         criteria=criteria,
         utterance_feedbacks=[],
         growth_observation=empty_growth_observation(),
+    )
+
+
+# 대응 기회 자체가 없던 토론의 P2 문구. 수행이 나빴다는 뜻이 아니라
+# 판단할 기회가 없었다는 뜻이 드러나야 한다.
+_NO_RESPONSE_OPPORTUNITY_OBSERVATION = (
+    "상대 팀보다 먼저 말하는 차례만 있어서, 상대 의견에 답하는 모습을 "
+    "확인할 기회가 없었어요."
+)
+_NO_RESPONSE_OPPORTUNITY_IMPROVEMENT = (
+    "다음 토론에서 질문이나 반론 차례가 생기면 상대 의견에 직접 답해 보세요."
+)
+# 상대 발언에 대응하는 행동을 세는 지표들. 대응 기회가 없으면 기회 수가
+# 0이어야 하며, 그렇지 않으면 성장 이력에 없는 기회가 누적된다.
+_RESPONSE_METRIC_CODES = frozenset(
+    {
+        GrowthMetricCode.DIRECT_RESPONSE,
+        GrowthMetricCode.TOPIC_SHIFT,
+        GrowthMetricCode.ACCURATE_REBUTTAL,
+    }
+)
+
+
+def _without_response_opportunity(
+    result: IndividualEvaluationResult,
+) -> IndividualEvaluationResult:
+    """대응 기회가 없던 토론의 P2를 판단 불가로 확정한다.
+
+    모델이 P2를 수행 실패로 판정했더라도 입력에서 대응 기회가 없었음이
+    확정되면 결과를 덮어쓴다. 판정만 바꾸면 근거·주요 발언·성장 지표가
+    서로 어긋나므로 함께 정리한다.
+    """
+
+    criteria = [
+        (
+            IndividualCriterionResult(
+                criterion_code=IndividualCriterionCode.P2,
+                rating=Rating.NOT_ASSESSABLE,
+                observation=_NO_RESPONSE_OPPORTUNITY_OBSERVATION,
+                improvement=_NO_RESPONSE_OPPORTUNITY_IMPROVEMENT,
+                transcript_feedbacks=[],
+            )
+            if criterion.criterion_code == IndividualCriterionCode.P2
+            else criterion
+        )
+        for criterion in result.criteria
+    ]
+
+    utterance_feedbacks = []
+    for utterance_feedback in result.utterance_feedbacks:
+        kept = [
+            feedback
+            for feedback in utterance_feedback.feedbacks
+            if feedback.criterion_code != IndividualCriterionCode.P2
+        ]
+        if not kept:
+            continue
+        utterance_feedbacks.append(
+            IndividualUtteranceFeedback(
+                transcript_id=utterance_feedback.transcript_id,
+                feedbacks=kept,
+            )
+        )
+
+    observation = result.growth_observation
+    metrics = [
+        (
+            SessionMetricObservation(
+                metric_code=metric.metric_code,
+                success_count=0,
+                opportunity_count=0,
+                evidence_transcript_ids=[],
+            )
+            if metric.metric_code in _RESPONSE_METRIC_CODES
+            else metric
+        )
+        for metric in observation.metrics
+    ]
+    assessable_count = sum(
+        criterion.rating != Rating.NOT_ASSESSABLE for criterion in criteria
+    )
+    return IndividualEvaluationResult(
+        user_id=result.user_id,
+        priority_improvement=result.priority_improvement,
+        criteria=criteria,
+        utterance_feedbacks=utterance_feedbacks,
+        growth_observation=GrowthObservation(
+            rubric_version=observation.rubric_version,
+            observation_schema_version=observation.observation_schema_version,
+            session_reliability=(
+                assessable_count / len(IndividualCriterionCode)
+            ),
+            preparation_type=observation.preparation_type,
+            topic_difficulty=observation.topic_difficulty,
+            role_codes=observation.role_codes,
+            metrics=metrics,
+        ),
     )
 
 
@@ -457,6 +555,10 @@ class IndividualEvaluationService:
             generated=generated,
             transcripts=ordered_target_transcripts,
         )
+        # 대응 기회의 존재 여부는 판단 대상이 아니라 입력에서 확정되는
+        # 사실이다. 모델이 없는 기회를 있다고 판정해도 여기서 되돌린다.
+        if not has_response_opportunity(request, target_user_id):
+            result = _without_response_opportunity(result)
         validate_individual_evaluation_result(
             target_user_id=target_user_id,
             transcripts=target_transcripts,

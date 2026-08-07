@@ -9,6 +9,7 @@ from app.schemas.evaluation import (
     EvaluationTranscript,
     TeamSide,
 )
+from app.services.debate_structure import criterion_evidence_limit
 
 
 @dataclass(frozen=True)
@@ -180,6 +181,9 @@ def build_team_evaluation_prompts(
         (
             f"- {team.side.value} 근거순번: "
             f"{list(range(len(side_transcripts[team.side])))}"
+            f" (발언 {len(side_transcripts[team.side])}개, "
+            f"기준별 최대 "
+            f"{criterion_evidence_limit(len(side_transcripts[team.side]))}개)"
         )
         for team in request.teams
     )

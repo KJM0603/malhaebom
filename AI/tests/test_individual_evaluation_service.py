@@ -51,18 +51,23 @@ def _service(
 
 def _request(*, empty_user_id: int | None = None) -> EvaluationRequest:
     start = datetime(2026, 7, 30, 10, 0, 0)
+    # 반대팀이 먼저 말하고 찬성팀이 뒤를 잇는다. 대상 학생(101)에게 상대
+    # 발언에 대응할 기회가 있는 일반적인 배치여야 P2가 판단 불가로
+    # 확정되지 않는다.
+    stage_orders = {201: 1, 101: 2, 102: 3}
 
     def transcripts(user_id: int, transcript_id: int, content: str) -> list[dict]:
         if user_id == empty_user_id:
             return []
+        stage_order = stage_orders[user_id]
         return [
             {
                 "transcript_id": transcript_id,
                 "role": "입론",
-                "stage_order": transcript_id,
+                "stage_order": stage_order,
                 "content": content,
-                "spoken_at": start + timedelta(minutes=transcript_id),
-                "ended_at": start + timedelta(minutes=transcript_id + 1),
+                "spoken_at": start + timedelta(minutes=stage_order),
+                "ended_at": start + timedelta(minutes=stage_order + 1),
             }
         ]
 
@@ -228,6 +233,68 @@ def test_service_replaces_side_codes_in_student_facing_text() -> None:
         result.utterance_feedbacks[0].feedbacks[0].suggested_phrase
         == "반대팀이 말한 내용을 이렇게 정리할 수 있어요."
     )
+
+
+def test_service_forces_p2_not_assessable_without_response_opportunity() -> None:
+    """대상이 상대보다 먼저만 말했으면 모델 판정과 무관하게 P2를 확정한다.
+
+    실험에서 nano·mini 모두 이 상황을 "대응 기회가 있었는데 답하지
+    않았다"로 판정했다. 대응 기회는 입력에서 확정되는 사실이다.
+    """
+
+    payload = _request().model_dump()
+    # 대상(101)을 1단계로 올려 상대(201)보다 먼저만 말하게 만든다.
+    payload["teams"][0]["users"][0]["transcripts"][0]["stage_order"] = 1
+    payload["teams"][1]["users"][0]["transcripts"][0]["stage_order"] = 5
+    request = EvaluationRequest.model_validate(payload)
+
+    report = _report()
+    report["utterance_feedbacks"][0]["p2"] = {
+        "observation": "상대 주장에 답했어요.",
+        "improvement": "핵심을 더 짚어 보세요.",
+        "suggested_phrase": None,
+    }
+    client = MockIndividualEvaluationClient(
+        [json.dumps(report, ensure_ascii=False)]
+    )
+
+    result = asyncio.run(_service(client).evaluate_user(request, 101))
+
+    criteria = {c.criterion_code: c for c in result.criteria}
+    assert criteria["P2"].rating == "not_assessable"
+    assert criteria["P2"].transcript_feedbacks == []
+    assert "기회가 없었어요" in criteria["P2"].observation
+    # 나머지 기준은 모델 판정을 그대로 유지한다.
+    assert criteria["P1"].rating == "partial"
+    # 판단 불가 기준은 주요 발언 피드백에 남지 않는다.
+    assert all(
+        feedback.criterion_code != "P2"
+        for utterance in result.utterance_feedbacks
+        for feedback in utterance.feedbacks
+    )
+    # 대응 관련 성장 지표의 기회 수를 0으로 정리한다.
+    metrics = {m.metric_code: m for m in result.growth_observation.metrics}
+    for code in ("direct_response", "topic_shift", "accurate_rebuttal"):
+        assert metrics[code].opportunity_count == 0
+        assert metrics[code].success_count == 0
+        assert metrics[code].evidence_transcript_ids == []
+    # 대응과 무관한 지표는 건드리지 않는다.
+    assert metrics["claim_evidence"].opportunity_count == 1
+    assert result.growth_observation.session_reliability == 0.75
+
+
+def test_service_keeps_p2_when_response_opportunity_exists() -> None:
+    """상대 발언 뒤에 대상 차례가 있으면 모델 판정을 유지한다."""
+
+    client = MockIndividualEvaluationClient(
+        [json.dumps(_report(), ensure_ascii=False)]
+    )
+
+    result = asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+    criteria = {c.criterion_code: c for c in result.criteria}
+    assert criteria["P2"].rating == "partial"
+    assert result.growth_observation.session_reliability == 1
 
 
 def test_service_rejects_evidence_index_outside_target_transcripts() -> None:
