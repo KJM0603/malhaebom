@@ -425,20 +425,38 @@ const ProgressLabel = styled.div`
   color: ${({ theme }) => theme.colors.primary};
 `;
 
+const AlmostDoneText = styled.div<{ $visible: boolean }>`
+  margin-top: 4px;
+  font-size: 14px;
+  color: ${({ theme }) => theme.colors.textMuted};
+  visibility: ${({ $visible }) => ($visible ? 'visible' : 'hidden')};
+`;
+
 function TeamResultLoadingScreen() {
   const [percent, setPercent] = useState(0);
+  const [dots, setDots] = useState(1);
 
   useEffect(() => {
     const interval = setInterval(() => {
-      // 실제 진행률을 알 수 없어서 92%까지는 점점 느려지며 채우고, 응답이 오면 화면이 바로 결과로 전환된다.
+      // 실제 진행률을 알 수 없어서 99%까지는 점점 느려지며 채우고, 응답이 오면 화면이 바로 결과로 전환된다.
       setPercent((current) => {
-        if (current >= 92) return current;
-        const step = Math.max(0.5, (92 - current) / 18);
-        return Math.min(92, current + step);
+        if (current >= 99) return current;
+        const step = Math.max(0.15, (99 - current) / 40);
+        return Math.min(99, current + step);
       });
-    }, 200);
+    }, 300);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setDots((current) => (current >= 3 ? 1 : current + 1));
+    }, 500);
+    return () => clearInterval(interval);
+  }, []);
+
+  const isAlmostDone = percent >= 99;
+  const dotText = '.'.repeat(dots);
 
   return (
     <LoadingPage>
@@ -453,6 +471,7 @@ function TeamResultLoadingScreen() {
           <ProgressFill $percent={percent} />
         </ProgressTrack>
         <ProgressLabel>{Math.round(percent)}%</ProgressLabel>
+        <AlmostDoneText $visible={isAlmostDone}>조금만 더 기다려 주세요{dotText}</AlmostDoneText>
       </LoadingWrap>
     </LoadingPage>
   );
@@ -489,30 +508,42 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
     }
 
     let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     setStatus('loading');
     setData(undefined);
 
-    const request =
-      role === 'teacher' || isSpectator
-        ? fetchDebateRoomTeamEvaluations(debateRoomId)
-        : fetchMyDebate(debateRoomId);
+    const load = () => {
+      const request =
+        role === 'teacher' || isSpectator
+          ? fetchDebateRoomTeamEvaluations(debateRoomId)
+          : fetchMyDebate(debateRoomId);
 
-    request
-      .then((detail) => {
-        if (!cancelled) {
-          setData(toTeamResultData(detail));
+      request
+        .then((detail) => {
+          if (cancelled) return;
+          const result = toTeamResultData(detail);
+          setData(result);
           setStatus('ready');
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setData(undefined);
-          setStatus('notFound');
-        }
-      });
+          if (
+            result.evaluationStatus === 'NOT_STARTED' ||
+            result.evaluationStatus === 'IN_PROGRESS'
+          ) {
+            timeoutId = setTimeout(load, 3000);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setData(undefined);
+            setStatus('notFound');
+          }
+        });
+    };
+
+    load();
 
     return () => {
       cancelled = true;
+      if (timeoutId) clearTimeout(timeoutId);
     };
   }, [roomId, role, isSpectator]);
 
@@ -563,6 +594,10 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
   const { roomTitle, roomTopic, teams } = data;
   const evaluationStatusMessage = getEvaluationStatusMessage(data.evaluationStatus);
   const orderedTeams = [...teams].sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side]);
+  const isEvaluationPending =
+    data.evaluationStatus === 'NOT_STARTED' ||
+    data.evaluationStatus === 'IN_PROGRESS' ||
+    data.evaluationStatus === 'FAILED';
 
   return (
     <>
@@ -577,7 +612,9 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
           {roomTitle} · {roomTopic}
         </RoomInfo>
 
-        {evaluationStatusMessage ? (
+        {isEvaluationPending ? (
+          <TeamResultLoadingScreen />
+        ) : evaluationStatusMessage ? (
           <EmptyState>{evaluationStatusMessage}</EmptyState>
         ) : (
           <TeamGrid>
@@ -649,11 +686,13 @@ export function TeamResultPage({ role = 'student' }: TeamResultPageProps) {
           </TeamGrid>
         )}
 
-        <NextButtonRow>
-          <NextButton size="lg" onClick={handleNext}>
-            {isParticipant ? '다음 페이지' : '토론방 목록으로'}
-          </NextButton>
-        </NextButtonRow>
+        {!isEvaluationPending && (
+          <NextButtonRow>
+            <NextButton size="lg" onClick={handleNext}>
+              {isParticipant ? '다음 페이지' : '토론방 목록으로'}
+            </NextButton>
+          </NextButtonRow>
+        )}
       </Content>
     </>
   );

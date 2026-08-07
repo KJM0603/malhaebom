@@ -1275,9 +1275,11 @@ export function MainPage() {
               onChange={(event) => setSearchQuery(event.target.value)}
               aria-label="토론방 검색"
             />
-            {rooms.length > 0 && filteredRooms.length === 0 && (
-              <SearchNoResultText>검색·필터 조건에 맞는 토론방이 없어요.</SearchNoResultText>
-            )}
+            {rooms.length > 0 &&
+              filteredRooms.length === 0 &&
+              (searchQuery.trim().length > 0 || statusFilter !== 'all') && (
+                <SearchNoResultText>검색·필터 조건에 맞는 토론방이 없어요.</SearchNoResultText>
+              )}
           </SearchRow>
           <FilterTabs>
             {STATUS_FILTERS.map((filter) => (

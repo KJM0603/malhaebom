@@ -18,7 +18,9 @@ STUDENT_FACING_WRITING_POLICY = """
    - 수행: 토론에서 보여 준 행동
    - 종합: 여러 내용을 묶어 정리
 6. JSON 필드명, 영문 rating, 내부 지표 이름은 사용자용 문장에 노출하지 않는다.
-7. quoted_text는 실제 발언 원문이므로 문체나 어휘를 고쳐 쓰지 않는다.
+7. 팀을 지칭할 때 AFF, NEG 같은 내부 진영 코드를 쓰지 않는다.
+   AFF는 "찬성팀", NEG는 "반대팀"으로 쓴다.
+8. quoted_text는 실제 발언 원문이므로 문체나 어휘를 고쳐 쓰지 않는다.
 """.strip()
 
 COMMON_EVALUATION_POLICY = f"""

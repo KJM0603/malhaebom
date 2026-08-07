@@ -34,6 +34,8 @@ interface StudentFeedbackPoint {
   text: string;
 }
 
+const FEEDBACK_HEADS = ['꾸준히 잘하는 점', '최근 달라진 점', '앞으로 더 해볼 점'];
+
 interface Student {
   id: string;
   studentId?: number;
@@ -266,6 +268,14 @@ function toTeamLabel(teamSide: string) {
 }
 
 function withStudentProfile(student: Student, profile: StudentProfileResponse): Student {
+  const feedback = [
+    profile.overallEvaluation?.consistentStrengthsSummary,
+    profile.overallEvaluation?.notableGrowthSummary,
+    profile.overallEvaluation?.priorityNextAction,
+  ]
+    .map((text, index) => ({ head: FEEDBACK_HEADS[index], text }))
+    .filter((point): point is StudentFeedbackPoint => Boolean(point.text));
+
   return {
     ...student,
     avatarId: findAvatarByProfileImageId(profile.profileImageId).id,
@@ -278,6 +288,7 @@ function withStudentProfile(student: Student, profile: StudentProfileResponse): 
       title: debate.roomName,
       meta: `${debate.debateTopic} | ${toTeamLabel(debate.teamSide)}`,
     })),
+    feedback,
     summary: profile.overallEvaluation?.content ?? '아직 등록된 누적 평가가 없어요.',
   };
 }
@@ -825,7 +836,8 @@ const TableHeaderRow = styled.div`
   grid-template-columns: 1.7fr 1fr 1fr 1fr 1fr 1fr 80px;
   gap: 0;
   background: ${({ theme }) => theme.colors.surface};
-  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
+  padding: ${({ theme }) => theme.spacing.md} 70px ${({ theme }) => theme.spacing.md}
+    ${({ theme }) => theme.spacing['2xl']};
   font-size: ${({ theme }) => theme.fontSizes.xs};
   color: ${({ theme }) => theme.colors.textMuted};
   font-weight: ${({ theme }) => theme.fontWeights.bold};
@@ -841,7 +853,8 @@ const TableRow = styled.div`
   grid-template-columns: 1.7fr 1fr 1fr 1fr 1fr 1fr 80px;
   gap: 0;
   align-items: center;
-  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg};
+  padding: ${({ theme }) => theme.spacing.md} 70px ${({ theme }) => theme.spacing.md}
+    ${({ theme }) => theme.spacing['2xl']};
   border-top: 1px solid ${({ theme }) => theme.colors.borderMuted};
   font-size: ${({ theme }) => theme.fontSizes.sm};
 `;
@@ -1884,7 +1897,7 @@ export function TeacherDashboardPage() {
                     </DebateInfo>
                   </DebateItem>
                 )}
-                {pagedDebates.map((debate) => {
+                {pagedDebates.map((debate, index) => {
                   const handleDebateClick =
                     debate.debateRoomId && debate.groupId
                       ? () =>
@@ -1894,7 +1907,7 @@ export function TeacherDashboardPage() {
                       : undefined;
                   return (
                     <DebateItem
-                      key={debate.title + debate.meta}
+                      key={debate.debateRoomId ?? `${debatePage}-${index}`}
                       size="sm"
                       onClick={handleDebateClick}
                       style={{ cursor: handleDebateClick ? 'pointer' : 'default' }}

@@ -13,6 +13,7 @@ export interface DebateFormat {
   ratio: string;
   perSide: number;
   feature: string;
+  featurePoints: string[];
   steps: DebateFormatStep[];
 }
 

@@ -12,6 +12,7 @@ import {
 import { ApiError } from '../api/client';
 import { Button } from '../components/Button';
 import { HelpRequestToastStack } from '../components/HelpRequestToastStack';
+import { Modal } from '../components/Modal';
 import { AVATARS, findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useDebateRoomRuntime } from '../hooks/useDebateRoomRuntime';
@@ -876,6 +877,19 @@ const LeaveButton = styled(Button)`
   white-space: nowrap;
 `;
 
+const AbortedModalTitle = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
+`;
+
+const AbortedModalDescription = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  margin-bottom: ${({ theme }) => theme.spacing.xl};
+`;
+
 const FooterBar = styled.footer`
   display: flex;
   align-items: center;
@@ -1256,6 +1270,7 @@ export function DiscussionLivePage() {
     liveKit,
   } = useDebateRoomRuntime();
   const abortedHandledRef = useRef(false);
+  const [isAbortedModalOpen, setIsAbortedModalOpen] = useState(false);
 
   const snapshotRoomState = liveRoomState ?? EMPTY_ROOM_STATE;
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -1414,15 +1429,18 @@ export function DiscussionLivePage() {
   const isActiveDebate = roomState.status === 'PREPARING' || roomState.status === 'IN_PROGRESS';
 
   const { helpRequestToasts, dismissToast, markRead } = useNotifications(isTeacher);
-  const handleHelpRequestEnter = useHelpRequestEnter(markRead);
+  const {
+    enter: handleHelpRequestEnter,
+    blockedMessage,
+    clearBlockedMessage,
+  } = useHelpRequestEnter(markRead);
 
   useEffect(() => {
     if (!abortedNotice || abortedHandledRef.current) return;
 
     abortedHandledRef.current = true;
-    window.alert(abortedNotice);
-    navigate('/', { replace: true });
-  }, [abortedNotice, navigate]);
+    setIsAbortedModalOpen(true);
+  }, [abortedNotice]);
 
   useEffect(() => {
     if (abortedNotice) return;
@@ -1838,6 +1856,25 @@ export function DiscussionLivePage() {
           onDismiss={dismissToast}
         />
       )}
+
+      <Modal
+        isOpen={isAbortedModalOpen}
+        onClose={() => navigate('/', { replace: true })}
+        maxWidth="360px"
+      >
+        <AbortedModalTitle>토론 종료</AbortedModalTitle>
+        <AbortedModalDescription>{abortedNotice}</AbortedModalDescription>
+        <Button fullWidth onClick={() => navigate('/', { replace: true })}>
+          확인
+        </Button>
+      </Modal>
+
+      <Modal isOpen={!!blockedMessage} onClose={clearBlockedMessage} maxWidth="360px">
+        <AbortedModalTitle>{blockedMessage}</AbortedModalTitle>
+        <Button fullWidth onClick={clearBlockedMessage}>
+          확인
+        </Button>
+      </Modal>
     </Page>
   );
 }

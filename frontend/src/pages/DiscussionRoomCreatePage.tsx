@@ -7,6 +7,7 @@ import { AppHeader } from '../components/AppHeader';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
+import { Modal } from '../components/Modal';
 import { findAvatarByProfileImageId } from '../constants/avatars';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import type {
@@ -25,7 +26,12 @@ const DEBATE_FORMATS: DebateFormat[] = [
     name: '민사식 토론',
     ratio: '4:4',
     perSide: 4,
-    feature: '2차에 걸친 논박으로 전제·예외·쟁점까지 파고드는 정통 형식.',
+    feature: '입론 후 두 차례의 논박으로 쟁점을 끝까지 파고드는 정통 토론 형식이에요.',
+    featurePoints: [
+      '1차 논박에서 상대 주장의 허점을 짚어요',
+      '2차 논박에서 전제·예외까지 검토해요',
+      '발언 기회가 많아 팀원 모두 고르게 참여해요',
+    ],
     steps: [
       { side: 'pro', label: '찬성 입론 (입장·주장·근거·연결 논리)', seconds: 120 },
       { side: 'con', label: '반대 입론 (입장·주장·근거·연결 논리)', seconds: 120 },
@@ -42,7 +48,12 @@ const DEBATE_FORMATS: DebateFormat[] = [
     name: '퍼블릭 포럼 토론',
     ratio: '2:2',
     perSide: 2,
-    feature: '세 번의 교차 질문과 쟁점 정리로 핵심을 좁혀가는 전개.',
+    feature: '세 번의 교차 질문으로 서로의 근거를 실시간 검증하는 형식이에요.',
+    featurePoints: [
+      '입론·반론 사이마다 교차 질문이 끼어들어요',
+      '마지막엔 오간 쟁점을 스스로 정리해 발표해요',
+      '인원이 적어 발언 밀도와 즉흥 대응력이 높아져요',
+    ],
     steps: [
       { side: 'pro', label: '찬성 입론 (입장·주장·근거·연결 논리)', seconds: 120 },
       { side: 'con', label: '반대 입론 (입장·주장·근거·연결 논리)', seconds: 120 },
@@ -62,7 +73,12 @@ const DEBATE_FORMATS: DebateFormat[] = [
     name: '링컨-더글러스 토론',
     ratio: '1:1',
     perSide: 1,
-    feature: '가치와 판단 기준을 놓고 겨루는 1대1 형식 — 기준 방어가 승부처.',
+    feature: '"무엇을 기준으로 판단할 것인가"를 놓고 겨루는 1대1 가치 토론이에요.',
+    featurePoints: [
+      '입론에서 각자의 판단 기준을 먼저 제시해요',
+      '반론에서 상대 기준을 무너뜨리고 내 기준을 방어해요',
+      '철학적·윤리적 주제를 깊이 파고들기 좋아요',
+    ],
     steps: [
       { side: 'pro', label: '찬성 입론 (가치·판단 기준·주장·사례)', seconds: 120 },
       { side: 'both', label: '교차 질문 (반대가 먼저 질문·번갈아 답변)', seconds: 60 },
@@ -87,7 +103,12 @@ const DEBATE_FORMATS: DebateFormat[] = [
     name: '칼 포퍼 토론',
     ratio: '3:3',
     perSide: 3,
-    feature: '입론·반론 사이마다 1분 교차 질문으로 양측이 번갈아 파고드는 형식.',
+    feature: '입론·반론 사이마다 1분 교차 질문이 끼어드는 촘촘한 형식이에요.',
+    featurePoints: [
+      '네 번의 교차 질문에서 양측이 번갈아 질문권을 가져요',
+      '공격과 방어를 골고루 경험할 수 있어요',
+      '3인 팀 구성으로 협업과 순발력을 함께 길러요',
+    ],
     steps: [
       { side: 'pro', label: '찬성 입론 (입장·주장·근거·연결 논리)', seconds: 120 },
       { side: 'both', label: '교차 질문 (반대가 먼저 질문·번갈아 답변)', seconds: 60 },
@@ -108,6 +129,9 @@ const SIDE_LABEL: Record<DebateStepSide, string> = {
   con: '반대',
   both: '공통',
 };
+
+const hasCrossExamStep = (format: DebateFormat) =>
+  format.steps.some((step) => step.side === 'both');
 
 const MIN_PARTICIPANTS = 2;
 const MAX_PARTICIPANTS = 8;
@@ -244,6 +268,31 @@ const MutedText = styled.p`
   color: ${({ theme }) => theme.colors.textMuted};
   font-size: ${({ theme }) => theme.fontSizes.sm};
   line-height: ${({ theme }) => theme.lineHeights.base};
+`;
+
+const FeaturePointList = styled.ul`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing['2xs']};
+  margin: ${({ theme }) => theme.spacing.sm} 0 0;
+  padding: 0;
+  list-style: none;
+`;
+
+const FeaturePointItem = styled.li`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing['2xs']};
+  color: ${({ theme }) => theme.colors.textMuted};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  line-height: ${({ theme }) => theme.lineHeights.base};
+
+  &::before {
+    content: '·';
+    flex-shrink: 0;
+    color: ${({ theme }) => theme.colors.primaryHover};
+    font-weight: ${({ theme }) => theme.fontWeights.bold};
+  }
 `;
 
 const HintText = styled.p<{ $error?: boolean }>`
@@ -725,6 +774,19 @@ const buildPayload = (
 
 const initialFormat = getFormat('minsa');
 
+const WarningModalTitle = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  margin-bottom: ${({ theme }) => theme.spacing.sm};
+`;
+
+const WarningModalDescription = styled.div`
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  color: ${({ theme }) => theme.colors.textMuted};
+  margin-bottom: ${({ theme }) => theme.spacing.xl};
+`;
+
 export function DiscussionRoomCreatePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -753,6 +815,7 @@ export function DiscussionRoomCreatePage() {
   const [draggingStepId, setDraggingStepId] = useState<number | null>(null);
   const [dropTargetStepId, setDropTargetStepId] = useState<number | null>(null);
   const [invalidShortStepIds, setInvalidShortStepIds] = useState<number[]>([]);
+  const [isMaxStepModalOpen, setIsMaxStepModalOpen] = useState(false);
 
   const selectedFormat = getFormat(basicInfo.formatId);
   const totalSeconds = settings.steps.reduce((sum, step) => sum + step.seconds, 0);
@@ -870,7 +933,7 @@ export function DiscussionRoomCreatePage() {
 
   const validateMaxStepSeconds = (nextSeconds: number) => {
     if (nextSeconds > MAX_STEP_SECONDS) {
-      alert('3분 이상 발언이 불가능합니다.');
+      setIsMaxStepModalOpen(true);
       return false;
     }
 
@@ -1013,14 +1076,14 @@ export function DiscussionRoomCreatePage() {
                     onClick={() => selectFormat(format.id)}
                   >
                     <span>{format.name}</span>
-                    <TypeRatio>{format.ratio}</TypeRatio>
+                    <TypeRatio>{format.ratio} (추천)</TypeRatio>
                   </TypeButton>
                 ))}
               </TypeGrid>
               <FormatSummary size="sm">
                 <SummaryHeader>
                   <SummaryTitle>
-                    {selectedFormat.name} <Highlight>{selectedFormat.ratio}</Highlight>
+                    {selectedFormat.name} <Highlight>{selectedFormat.ratio} (추천)</Highlight>
                   </SummaryTitle>
                   <Chip>
                     총{' '}
@@ -1029,8 +1092,14 @@ export function DiscussionRoomCreatePage() {
                     )}
                   </Chip>
                   <Chip>{getDefaultParticipantCount(selectedFormat)}명</Chip>
+                  {hasCrossExamStep(selectedFormat) && <Chip>공통(교차 질문) 포함</Chip>}
                 </SummaryHeader>
                 <MutedText>{selectedFormat.feature}</MutedText>
+                <FeaturePointList>
+                  {selectedFormat.featurePoints.map((point) => (
+                    <FeaturePointItem key={point}>{point}</FeaturePointItem>
+                  ))}
+                </FeaturePointList>
               </FormatSummary>
               <HintText>
                 유형을 고르면 다음 단계에서 순서·시간·인원을 자유롭게 바꿀 수 있어요
@@ -1383,6 +1452,18 @@ export function DiscussionRoomCreatePage() {
           </CompleteCard>
         </NarrowMain>
       )}
+
+      <Modal
+        isOpen={isMaxStepModalOpen}
+        onClose={() => setIsMaxStepModalOpen(false)}
+        maxWidth="360px"
+      >
+        <WarningModalTitle>발언 시간 제한</WarningModalTitle>
+        <WarningModalDescription>3분 이상 발언이 불가능합니다.</WarningModalDescription>
+        <Button fullWidth onClick={() => setIsMaxStepModalOpen(false)}>
+          확인
+        </Button>
+      </Modal>
     </Page>
   );
 }

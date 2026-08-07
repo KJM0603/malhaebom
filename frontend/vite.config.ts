@@ -15,6 +15,25 @@ export default defineConfig(({ mode }) => {
       global: 'globalThis',
     },
     plugins: [react()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/livekit-client')) {
+              return 'livekit';
+            }
+            if (
+              id.includes('node_modules/react-router-dom') ||
+              id.includes('node_modules/react-dom') ||
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/styled-components')
+            ) {
+              return 'vendor';
+            }
+          },
+        },
+      },
+    },
     server: {
       host: '0.0.0.0',
       allowedHosts,

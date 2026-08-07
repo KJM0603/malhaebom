@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import styled, { css } from 'styled-components';
+import styled from 'styled-components';
 
 export type HeaderRole = 'teacher' | 'student';
 
@@ -7,8 +7,6 @@ export interface HeaderProps {
   title: ReactNode;
   role: HeaderRole;
   onLogoClick?: () => void;
-  onBack?: () => void;
-  onForward?: () => void;
   notificationCount?: number;
   onNotificationClick?: () => void;
   /** 제공하면 알림 버튼 클릭 시 gear 메뉴처럼 버튼 아래에 드롭다운으로 띄운다. `close`를 호출하면 닫힌다. */
@@ -41,39 +39,6 @@ const Divider = styled.div`
   width: 1px;
   height: 26px;
   background: ${({ theme }) => theme.colors.surfaceMuted};
-`;
-
-const NavGroup = styled.div`
-  display: flex;
-  flex-shrink: 0;
-  gap: 6px;
-`;
-
-const NavButton = styled.button<{ $enabled: boolean }>`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 10px;
-  background: ${({ theme }) => theme.colors.surface};
-  font-family: ${({ theme }) => theme.fonts.heading};
-  font-size: ${({ theme }) => theme.fontSizes.lg};
-  line-height: 1;
-
-  ${({ $enabled, theme }) =>
-    $enabled
-      ? css`
-          border: 1px solid ${theme.colors.surfaceMuted};
-          color: ${theme.colors.textMuted};
-          cursor: pointer;
-        `
-      : css`
-          border: 1px solid ${theme.colors.borderMuted};
-          color: ${theme.colors.textDisabled};
-          cursor: not-allowed;
-        `}
 `;
 
 const Title = styled.h1`
@@ -226,8 +191,6 @@ export function Header({
   title,
   role,
   onLogoClick,
-  onBack,
-  onForward,
   notificationCount,
   onNotificationClick,
   notificationPanel,
@@ -270,29 +233,6 @@ export function Header({
   return (
     <Bar>
       <Logo src="/logo.png" alt="말해봄" title="홈으로" onClick={onLogoClick} />
-      <Divider />
-      <NavGroup>
-        <NavButton
-          type="button"
-          $enabled={!!onBack}
-          disabled={!onBack}
-          onClick={onBack}
-          title="뒤로"
-          aria-label="뒤로 가기"
-        >
-          ‹
-        </NavButton>
-        <NavButton
-          type="button"
-          $enabled={!!onForward}
-          disabled={!onForward}
-          onClick={onForward}
-          title="앞으로"
-          aria-label="앞으로 가기"
-        >
-          ›
-        </NavButton>
-      </NavGroup>
       <Divider />
       <Title>{title}</Title>
       <Actions>

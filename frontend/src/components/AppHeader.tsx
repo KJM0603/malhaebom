@@ -3,13 +3,12 @@ import styled from 'styled-components';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useHelpRequestEnter } from '../hooks/useHelpRequestEnter';
 import { useNotifications } from '../hooks/useNotifications';
+import { Button } from './Button';
 import { Header, type HeaderProps } from './Header';
 import { HelpRequestToastStack } from './HelpRequestToastStack';
+import { Modal } from './Modal';
 
-export type AppHeaderProps = Omit<
-  HeaderProps,
-  'onLogoClick' | 'onBack' | 'onForward' | 'onMyPageClick' | 'onLogoutClick'
->;
+export type AppHeaderProps = Omit<HeaderProps, 'onLogoClick' | 'onMyPageClick' | 'onLogoutClick'>;
 
 const NotificationHeader = styled.div`
   display: flex;
@@ -68,6 +67,13 @@ const NotificationEmpty = styled.div`
   font-size: ${({ theme }) => theme.fontSizes.sm};
 `;
 
+const BlockedModalTitle = styled.div`
+  font-family: ${({ theme }) => theme.fonts.heading};
+  font-weight: ${({ theme }) => theme.fontWeights.bold};
+  font-size: ${({ theme }) => theme.fontSizes.xl};
+  margin-bottom: ${({ theme }) => theme.spacing.xl};
+`;
+
 /** Header에 react-router 내비게이션을 연결한 래퍼. 실제 화면에서는 이 컴포넌트를 사용한다. */
 export function AppHeader(props: AppHeaderProps) {
   const navigate = useNavigate();
@@ -88,7 +94,11 @@ export function AppHeader(props: AppHeaderProps) {
     navigate('/login');
   };
 
-  const handleHelpRequestEnter = useHelpRequestEnter(markRead);
+  const {
+    enter: handleHelpRequestEnter,
+    blockedMessage,
+    clearBlockedMessage,
+  } = useHelpRequestEnter(markRead);
 
   const defaultNotificationPanel = () => (
     <>
@@ -144,8 +154,6 @@ export function AppHeader(props: AppHeaderProps) {
           props.role === 'teacher' ? defaultNotificationPanel : props.notificationPanel
         }
         onLogoClick={() => navigate('/')}
-        onBack={() => navigate(-1)}
-        onForward={() => navigate(1)}
         onMyPageClick={() => navigate(myPagePath)}
         onLogoutClick={() => void handleLogout()}
       />
@@ -156,6 +164,12 @@ export function AppHeader(props: AppHeaderProps) {
           onDismiss={dismissToast}
         />
       )}
+      <Modal isOpen={!!blockedMessage} onClose={clearBlockedMessage} maxWidth="360px">
+        <BlockedModalTitle>{blockedMessage}</BlockedModalTitle>
+        <Button fullWidth onClick={clearBlockedMessage}>
+          확인
+        </Button>
+      </Modal>
     </>
   );
 }

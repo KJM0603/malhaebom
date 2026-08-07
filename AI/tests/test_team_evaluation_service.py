@@ -241,6 +241,40 @@ def test_service_overrides_fragment_only_team_with_insufficient_result() -> None
     )
 
 
+def test_service_replaces_side_codes_in_student_facing_text() -> None:
+    """모델이 규칙을 어기고 쓴 AFF·NEG를 찬성팀·반대팀으로 바꿔 반환한다."""
+
+    payload = _valid_payload()
+    payload["aff"]["strategy_summary"] = (
+        "AFF는 확인할 방법이 없다는 점을 중심으로 주장했어요."
+    )
+    payload["neg"]["strategy_summary"] = (
+        "NEG는 사물함 잠금장치를 먼저 갖추자고 했어요."
+    )
+    payload["aff"]["t1"]["observation"] = "AFF가 근거를 제시했어요."
+    payload["aff"]["t1"]["evidence_feedbacks"][0]["improvement"] = (
+        "NEG의 질문에 더 직접 답해 보세요."
+    )
+    client = MockEvaluationClient(json.dumps(payload, ensure_ascii=False))
+
+    result = asyncio.run(_service(client).evaluate(_request()))
+
+    reports = {report.side: report for report in result.team_reports}
+    assert reports["AFF"].strategy_summary == (
+        "찬성팀은 확인할 방법이 없다는 점을 중심으로 주장했어요."
+    )
+    assert reports["NEG"].strategy_summary == (
+        "반대팀은 사물함 잠금장치를 먼저 갖추자고 했어요."
+    )
+    assert (
+        reports["AFF"].criteria[0].observation == "찬성팀이 근거를 제시했어요."
+    )
+    assert (
+        reports["AFF"].criteria[0].transcript_feedbacks[0].improvement
+        == "반대팀의 질문에 더 직접 답해 보세요."
+    )
+
+
 def test_service_retries_semantic_failure_then_succeeds() -> None:
     """상대 팀 근거 혼입 응답 다음의 정상 결과를 다시 검증한다."""
 
