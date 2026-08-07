@@ -3,7 +3,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { AppHeader } from './components/AppHeader';
 import { Button } from './components/Button';
-import { RequireAuth, RequireLoggedIn } from './components/RouteGuards';
+import { RequireAuth, RequireLoggedIn, RootRoute } from './components/RouteGuards';
 import { StatusBadge } from './components/StatusBadge';
 import { Modal } from './components/Modal';
 import { Input } from './components/Input';
@@ -34,6 +34,7 @@ const DiscussionLobbyPage = lazy(() =>
 const GroupEmptyStatePage = lazy(() =>
   import('./pages/GroupEmptyStatePage').then((m) => ({ default: m.GroupEmptyStatePage })),
 );
+const IntroPage = lazy(() => import('./pages/IntroPage').then((m) => ({ default: m.IntroPage })));
 const KakaoCallbackPage = lazy(() =>
   import('./pages/KakaoCallbackPage').then((m) => ({ default: m.KakaoCallbackPage })),
 );
@@ -320,14 +321,7 @@ function App() {
   return (
     <Suspense fallback={null}>
       <Routes>
-        <Route
-          path="/"
-          element={
-            <RequireAuth>
-              <MainPage />
-            </RequireAuth>
-          }
-        />
+        <Route path="/" element={<RootRoute intro={<IntroPage />} main={<MainPage />} />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/oauth/kakao/callback" element={<KakaoCallbackPage />} />
         <Route
