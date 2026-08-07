@@ -101,7 +101,8 @@ SYSTEM_PROMPT = f"""
 4. debate_room_id, team_name, side, criterion_code, transcript_id,
    quoted_text는 반환하지 않는다. 이 값들은 코드가 입력에서 결합한다.
 5. evidence_feedbacks의 transcript_index는 해당 팀 발언에 표시된
-   근거순번만 사용한다.
+   근거순번만 사용한다. 같은 기준 안에서 같은 근거순번을 두 번 사용하지
+   않는다. 대표 근거가 하나뿐이면 하나만 반환한다.
 6. rating은 정의된 영문 enum 값을 사용한다.
 """.strip()
 

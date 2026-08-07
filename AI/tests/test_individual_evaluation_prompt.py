@@ -87,6 +87,11 @@ def test_prompt_marks_target_and_context_transcripts() -> None:
     assert 'AFF는 "찬성팀", NEG는 "반대팀"으로 쓴다' in prompts.system_prompt
     assert "등급 판정 절차" in prompts.system_prompt
     assert "개인 평가 등급 예시" in prompts.system_prompt
+    # 사람 검수로 확정한 판정 경계 2건 (candidate-rubric-v2)
+    assert "조각 발언뿐이어서 판단할 자료가 없으면" in prompts.system_prompt
+    assert "대상 발언이 입론뿐이면" in prompts.system_prompt
+    # mini의 근거 중복 인용 실패 패턴을 겨냥한 출력 규칙
+    assert "같은 target_index를 두 번" in prompts.system_prompt
     assert "쟁점: 서로 의견이 다른 핵심 내용" in prompts.system_prompt
     assert '"~해 보세요"처럼 존중하는 권유형' in prompts.system_prompt
     assert "9개 growth_metrics" in prompts.user_prompt

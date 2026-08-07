@@ -1,12 +1,17 @@
 """팀·개인 평가가 공유할 수행 단계와 학생용 문장 작성 정책."""
 
 # 실험용 루브릭 식별자. 성장 리포트의 individual-rubric-v1과는 별개다.
-EVALUATION_RUBRIC_VERSION = "candidate-rubric-v1"
+# v1은 2026-08-06 실험(S15P11A605-302)에서 baseline 대비 검증됐다.
+# v2는 사람 검수로 확정한 판정 경계 2건(조각 발언, 입론 P2)과
+# 근거 중복 인용 금지 규칙을 추가했다.
+EVALUATION_RUBRIC_VERSION = "candidate-rubric-v2"
 
 RATING_DECISION_CHECKLIST = """
 등급 판정 절차 (모든 기준 공통, 순서대로 적용한다):
 1. 이 기준의 핵심 행동을 보여 줄 기회와 자료가 있었는지 확인한다.
-   기회나 자료가 없으면 not_assessable이다.
+   기회나 자료가 없으면 not_assessable이다. 발언 차례가 있었더라도
+   남은 발언이 인사·추임새·조각 발언뿐이어서 판단할 자료가 없으면
+   자료가 없는 것으로 보고 not_assessable을 사용한다.
 2. 기회가 있었다면 핵심 행동이 실제로 나타났는지 확인한다.
    나타나지 않았거나 명확한 결함만 보이면 needs_improvement이다.
 3. 핵심 행동이 나타났다면 연결, 구체성, 일관성이 부족한 부분이 있는지
