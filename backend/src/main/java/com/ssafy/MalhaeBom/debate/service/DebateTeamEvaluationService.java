@@ -8,9 +8,7 @@ import com.ssafy.MalhaeBom.debate.domain.DebateTranscriptStatus;
 import com.ssafy.MalhaeBom.debate.dto.response.DebateTeamEvaluationRes;
 import com.ssafy.MalhaeBom.debate.repository.DebateRoomRepository;
 import com.ssafy.MalhaeBom.debate.repository.DebateTranscriptRepository;
-import com.ssafy.MalhaeBom.report.repository.AiReportCriterionRepository;
 import com.ssafy.MalhaeBom.report.repository.FinalReportRepository;
-import com.ssafy.MalhaeBom.report.repository.TeamReportRepository;
 import com.ssafy.MalhaeBom.student.dto.EvaluationStatus;
 import com.ssafy.MalhaeBom.student.dto.StudentTeamEvaluationResponse;
 import java.util.List;
@@ -30,8 +28,7 @@ public class DebateTeamEvaluationService {
   private final DebateRoomAccessService debateRoomAccessService;
   private final DebateRoomRepository debateRoomRepository;
   private final DebateTranscriptRepository debateTranscriptRepository;
-  private final TeamReportRepository teamReportRepository;
-  private final AiReportCriterionRepository aiReportCriterionRepository;
+  private final TeamEvaluationAssembler teamEvaluationAssembler;
   private final FinalReportRepository finalReportRepository;
 
   /**
@@ -43,20 +40,19 @@ public class DebateTeamEvaluationService {
     DebateRoom debateRoom = findDebateRoom(debateRoomId);
     requireAccess(debateRoomId);
 
+    EvaluationStatus evaluationStatus = evaluationStatusOf(debateRoom);
     return DebateTeamEvaluationRes.of(
-        debateRoom, evaluationStatusOf(debateRoom), teamEvaluationsOf(debateRoomId));
+        debateRoom, evaluationStatus, teamEvaluationsOf(debateRoomId, evaluationStatus));
   }
 
-  /** 한 토론방의 팀 리포트와 기준별 평가. AFF 가 NEG 보다 먼저 온다. */
-  public List<StudentTeamEvaluationResponse> teamEvaluationsOf(Long debateRoomId) {
-    return teamReportRepository.findAllByReportDebateRoomIdOrderBySideAsc(debateRoomId).stream()
-        .map(
-            report ->
-                StudentTeamEvaluationResponse.from(
-                    report,
-                    aiReportCriterionRepository.findAllByReportIdOrderByCriterionCodeAsc(
-                        report.getReportId())))
-        .toList();
+  /**
+   * 한 토론방의 팀 리포트와 기준별 평가. AFF 가 NEG 보다 먼저 온다. 완료된 평가만 Redis 캐시에서 오므로
+   * 호출자는 같은 응답에 실어 보내는 상태를 그대로 넘겨 캐시 판정과 화면 표시가 어긋나지 않게 한다.
+   */
+  public List<StudentTeamEvaluationResponse> teamEvaluationsOf(
+      Long debateRoomId, EvaluationStatus evaluationStatus) {
+    return teamEvaluationAssembler.teamEvaluationsOf(
+        debateRoomId, evaluationStatus == EvaluationStatus.COMPLETED);
   }
 
   /**
