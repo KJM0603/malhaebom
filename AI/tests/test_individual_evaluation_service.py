@@ -283,6 +283,90 @@ def test_service_forces_p2_not_assessable_without_response_opportunity() -> None
     assert result.growth_observation.session_reliability == 0.75
 
 
+def test_service_does_not_retry_for_overridden_p2_evidence_violation() -> None:
+    """버려질 P2의 근거 정합성 위반으로 재시도하지 않는다.
+
+    P2가 구조적으로 판단 불가로 확정되는데도 모델이 평가 가능 등급을
+    근거 없이 반환하면, 예전에는 검증이 거부해 재시도를 소모하고 결국
+    사용자 평가 전체가 실패했다.
+    """
+
+    payload = _request().model_dump()
+    payload["teams"][0]["users"][0]["transcripts"][0]["stage_order"] = 1
+    payload["teams"][1]["users"][0]["transcripts"][0]["stage_order"] = 5
+    request = EvaluationRequest.model_validate(payload)
+
+    report = _report()
+    report["p2"] = {
+        "observation": "상대 발언에 답하지 않았어요.",
+        "improvement": "상대 의견에 직접 답해 보세요.",
+        "rating": "needs_improvement",
+        "evidence_feedbacks": [],
+    }
+    client = MockIndividualEvaluationClient(
+        [json.dumps(report, ensure_ascii=False)]
+    )
+
+    result = asyncio.run(_service(client).evaluate_user(request, 101))
+
+    assert len(client.calls) == 1
+    criteria = {c.criterion_code: c for c in result.criteria}
+    assert criteria["P2"].rating == "not_assessable"
+
+
+def test_service_still_rejects_evidence_violation_on_judged_criteria() -> None:
+    """덮어쓰지 않는 기준의 근거 누락은 그대로 거부한다."""
+
+    report = _report()
+    report["p1"]["evidence_feedbacks"] = []
+    client = MockIndividualEvaluationClient(
+        [json.dumps(report, ensure_ascii=False)]
+    )
+
+    with pytest.raises(EvaluationRetryExhaustedError):
+        asyncio.run(_service(client).evaluate_user(_request(), 101))
+
+
+def test_service_rewrites_priority_improvement_after_p2_override() -> None:
+    """P2를 덮어쓰면 최우선 개선점도 남은 기준에서 다시 고른다."""
+
+    payload = _request().model_dump()
+    payload["teams"][0]["users"][0]["transcripts"][0]["stage_order"] = 1
+    payload["teams"][1]["users"][0]["transcripts"][0]["stage_order"] = 5
+    request = EvaluationRequest.model_validate(payload)
+
+    report = _report()
+    report["priority_improvement"] = "상대 의견에 직접 답하는 연습이 필요해요."
+    report["p3"]["rating"] = "needs_improvement"
+    report["p3"]["improvement"] = "맡은 역할의 발언을 먼저 준비해 보세요."
+    client = MockIndividualEvaluationClient(
+        [json.dumps(report, ensure_ascii=False)]
+    )
+
+    result = asyncio.run(_service(client).evaluate_user(request, 101))
+
+    # 가장 시급한 남은 기준(P3, needs_improvement)의 개선점으로 대체된다.
+    assert result.priority_improvement == "맡은 역할의 발언을 먼저 준비해 보세요."
+
+
+def test_service_explains_missing_opponent_material_differently() -> None:
+    """상대가 조각 발언만 했으면 먼저 말했다고 설명하지 않는다."""
+
+    payload = _request().model_dump()
+    payload["teams"][1]["users"][0]["transcripts"][0]["content"] = "네."
+    request = EvaluationRequest.model_validate(payload)
+
+    client = MockIndividualEvaluationClient(
+        [json.dumps(_report(), ensure_ascii=False)]
+    )
+
+    result = asyncio.run(_service(client).evaluate_user(request, 101))
+
+    criteria = {c.criterion_code: c for c in result.criteria}
+    assert criteria["P2"].rating == "not_assessable"
+    assert "답할 만한 발언이 확인되지 않아" in criteria["P2"].observation
+
+
 def test_service_keeps_p2_when_response_opportunity_exists() -> None:
     """상대 발언 뒤에 대상 차례가 있으면 모델 판정을 유지한다."""
 

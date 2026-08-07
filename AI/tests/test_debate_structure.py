@@ -6,20 +6,26 @@ import pytest
 
 from app.schemas.evaluation import EvaluationRequest
 from app.services.debate_structure import (
+    ResponseOpportunity,
     criterion_evidence_limit,
-    has_response_opportunity,
+    response_opportunity,
     target_transcripts,
 )
 
 START = datetime(2026, 8, 1, 10, 0, 0)
 
 
-def _transcript(transcript_id: int, stage_order: int, minute: int) -> dict:
+def _transcript(
+    transcript_id: int,
+    stage_order: int,
+    minute: int,
+    content: str = "인조잔디를 설치해야 한다고 생각합니다.",
+) -> dict:
     return {
         "transcript_id": transcript_id,
         "role": "입론",
         "stage_order": stage_order,
-        "content": "인조잔디를 설치해야 한다고 생각합니다.",
+        "content": content,
         "spoken_at": START + timedelta(minutes=minute),
         "ended_at": START + timedelta(minutes=minute + 1),
     }
@@ -47,7 +53,7 @@ def _request(aff: list[dict], neg: list[dict]) -> EvaluationRequest:
     )
 
 
-def test_no_opportunity_when_target_speaks_only_before_opponent() -> None:
+def test_only_before_opponent_when_target_speaks_first() -> None:
     """대상 발언이 전부 상대보다 앞서면 대응 기회가 없다."""
 
     request = _request(
@@ -55,9 +61,12 @@ def test_no_opportunity_when_target_speaks_only_before_opponent() -> None:
         neg=[_transcript(1201, stage_order=2, minute=2)],
     )
 
-    assert has_response_opportunity(request, 101) is False
+    assert (
+        response_opportunity(request, 101)
+        == ResponseOpportunity.ONLY_BEFORE_OPPONENT
+    )
     # 반대로 상대 팀 학생은 대응 기회가 있다.
-    assert has_response_opportunity(request, 201) is True
+    assert response_opportunity(request, 201) == ResponseOpportunity.POSSIBLE
 
 
 def test_opportunity_when_any_target_turn_follows_opponent() -> None:
@@ -71,7 +80,7 @@ def test_opportunity_when_any_target_turn_follows_opponent() -> None:
         neg=[_transcript(1201, stage_order=2, minute=2)],
     )
 
-    assert has_response_opportunity(request, 101) is True
+    assert response_opportunity(request, 101) == ResponseOpportunity.POSSIBLE
 
 
 def test_stage_order_takes_precedence_over_timestamp() -> None:
@@ -82,10 +91,13 @@ def test_stage_order_takes_precedence_over_timestamp() -> None:
         neg=[_transcript(1201, stage_order=2, minute=0)],
     )
 
-    assert has_response_opportunity(request, 101) is False
+    assert (
+        response_opportunity(request, 101)
+        == ResponseOpportunity.ONLY_BEFORE_OPPONENT
+    )
 
 
-def test_no_opportunity_when_opponent_never_speaks() -> None:
+def test_no_opponent_material_when_opponent_never_speaks() -> None:
     """상대 발언이 없으면 대응할 대상 자체가 없다."""
 
     request = _request(
@@ -93,7 +105,30 @@ def test_no_opportunity_when_opponent_never_speaks() -> None:
         neg=[],
     )
 
-    assert has_response_opportunity(request, 101) is False
+    assert (
+        response_opportunity(request, 101)
+        == ResponseOpportunity.NO_OPPONENT_MATERIAL
+    )
+
+
+def test_no_opponent_material_when_opponent_only_utters_fragments() -> None:
+    """상대 발언 행이 있어도 조각뿐이면 답할 내용이 없다.
+
+    Backend는 빈 전사만 제외하므로 "네." 같은 조각 발언은 그대로 온다.
+    """
+
+    request = _request(
+        aff=[_transcript(1101, stage_order=3, minute=4)],
+        neg=[
+            _transcript(1201, stage_order=1, minute=0, content="네."),
+            _transcript(1202, stage_order=2, minute=2, content="어... 그게..."),
+        ],
+    )
+
+    assert (
+        response_opportunity(request, 101)
+        == ResponseOpportunity.NO_OPPONENT_MATERIAL
+    )
 
 
 def test_unknown_target_user_is_rejected() -> None:
@@ -105,7 +140,7 @@ def test_unknown_target_user_is_rejected() -> None:
     )
 
     with pytest.raises(ValueError):
-        has_response_opportunity(request, 999)
+        response_opportunity(request, 999)
 
 
 def test_target_transcripts_are_ordered() -> None:

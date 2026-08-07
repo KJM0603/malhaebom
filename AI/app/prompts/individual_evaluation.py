@@ -10,8 +10,9 @@ from app.schemas.evaluation import (
     TeamSide,
 )
 from app.services.debate_structure import (
+    ResponseOpportunity,
     criterion_evidence_limit,
-    has_response_opportunity,
+    response_opportunity,
 )
 from app.services.evaluation_material import key_utterance_limit
 
@@ -213,7 +214,7 @@ def build_individual_evaluation_prompts(
     maximum_key_utterances = key_utterance_limit(target_transcripts)
     # 모델이 직접 세면 틀리는 값들을 코드가 확정해 알려 준다.
     evidence_limit = criterion_evidence_limit(len(target_transcripts))
-    response_opportunity = has_response_opportunity(request, target_user_id)
+    opportunity = response_opportunity(request, target_user_id)
     rendered_transcripts: list[str] = []
     for _, _, _, side, team_name, user_id, transcript in transcript_rows:
         relation = (
@@ -248,7 +249,9 @@ def build_individual_evaluation_prompts(
 - 기준별 evidence_feedbacks 최대 개수: {evidence_limit}개
 - 주요 발언 최대 선택 수: {maximum_key_utterances}
 - 상대 발언에 대응할 기회: {
-    "있음" if response_opportunity else "없음 (P2는 not_assessable)"
+    "있음"
+    if opportunity == ResponseOpportunity.POSSIBLE
+    else "없음 (P2는 not_assessable)"
 }
 
 전체 전사문:

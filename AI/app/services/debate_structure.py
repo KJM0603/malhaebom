@@ -1,8 +1,10 @@
 """발언 순서와 개수만으로 확정되는 토론 구조 사실.
 
 `evaluation_material`이 발언 "내용"이 평가 가능한지를 보는 반면, 이 모듈은
-발언의 "순서와 소유"만 본다. 모델이 직접 세거나 추론하면 틀리는 항목을
-코드가 확정해 두 곳에 쓴다.
+발언의 "순서와 소유"를 본다. 대응 기회 판정만은 두 관점이 모두 필요해서
+`evaluation_material`의 자료 게이트를 빌려 쓴다.
+
+모델이 직접 세거나 추론하면 틀리는 항목을 코드가 확정해 두 곳에 쓴다.
 
 1. 프롬프트 주입 — 대상 발언 수, 기준별 근거 상한을 미리 알려 주어
    모델이 세지 않게 한다.
@@ -15,15 +17,31 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
+
 from app.schemas.evaluation import (
     EvaluationRequest,
     EvaluationTranscript,
     TeamSide,
 )
+from app.services.evaluation_material import assess_transcript_text
 
 # 기준 하나에 붙일 수 있는 대표 근거의 절대 상한. 스키마의 max_length와
 # 같은 값이며, 실제 상한은 대상 발언 수로 한 번 더 제한된다.
 MAX_CRITERION_EVIDENCE = 2
+
+
+class ResponseOpportunity(StrEnum):
+    """대상 학생이 상대 발언에 대응할 수 있었는지에 대한 구조적 판정.
+
+    `POSSIBLE`만 모델 판단에 맡기고, 나머지는 기회가 없었음이 확정된
+    상태다. 사유를 구분하는 이유는 학생에게 보여 줄 문장이 달라지기
+    때문이다. 상대가 말하지 않은 것과 대상이 먼저 말한 것은 다르다.
+    """
+
+    NO_OPPONENT_MATERIAL = "no_opponent_material"
+    ONLY_BEFORE_OPPONENT = "only_before_opponent"
+    POSSIBLE = "possible"
 
 
 def _order_key(transcript: EvaluationTranscript) -> tuple:
@@ -67,16 +85,19 @@ def target_transcripts(
     )
 
 
-def has_response_opportunity(
+def response_opportunity(
     request: EvaluationRequest,
     target_user_id: int,
-) -> bool:
-    """대상 사용자에게 상대 발언에 대응할 기회가 있었는지 판단한다.
+) -> ResponseOpportunity:
+    """대상 사용자에게 상대 발언에 대응할 기회가 있었는지 판정한다.
 
-    대상 발언 중 하나라도 상대 발언보다 뒤에 있으면 기회가 있었다고 본다.
-    기회가 없었음이 확실할 때만 False를 반환하는 한 방향 판정이다.
-    차례는 뒤에 있었지만 그 차례가 대응 역할이었는지 같은 미묘한 판단은
-    코드가 하지 않고 모델에 맡긴다.
+    상대 발언은 행이 있는 것만으로는 부족하고 답할 내용이 있어야 하므로
+    자료 게이트를 통과한 발언만 센다. Backend는 빈 전사와 녹음 실패만
+    제외하므로 "네." 같은 조각 발언은 그대로 전달된다.
+
+    기회가 없었음이 확실할 때만 `POSSIBLE`이 아닌 값을 반환하는 한 방향
+    판정이다. 차례는 뒤에 있었지만 그 차례가 대응 역할이었는지 같은
+    미묘한 판단은 코드가 하지 않고 모델에 맡긴다.
     """
 
     side = target_side(request, target_user_id)
@@ -86,15 +107,19 @@ def has_response_opportunity(
         if team.side != side
         for user in team.users
         for transcript in user.transcripts
+        if assess_transcript_text(transcript.content).is_sufficient
     ]
     if not opponent_keys:
-        return False
+        return ResponseOpportunity.NO_OPPONENT_MATERIAL
 
     earliest_opponent = min(opponent_keys)
-    return any(
+    speaks_after_opponent = any(
         _order_key(transcript) > earliest_opponent
         for transcript in target_transcripts(request, target_user_id)
     )
+    if speaks_after_opponent:
+        return ResponseOpportunity.POSSIBLE
+    return ResponseOpportunity.ONLY_BEFORE_OPPONENT
 
 
 def criterion_evidence_limit(transcript_count: int) -> int:

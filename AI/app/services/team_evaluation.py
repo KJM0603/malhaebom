@@ -22,6 +22,7 @@ from app.schemas.evaluation import (
 from app.schemas.evaluation_generation import (
     GeneratedTeamReport,
     TeamEvaluationGenerationResult,
+    rating_evidence_error,
 )
 from app.services.evaluation_material import has_assessable_material
 from app.services.structured_llm import StructuredLlmExecutor
@@ -137,6 +138,9 @@ def _validate_generated_team_result(
                 raise TeamEvaluationResponseError(
                     "team evidence index is outside the input transcript list"
                 )
+            evidence_error = rating_evidence_error(criterion)
+            if evidence_error is not None:
+                raise TeamEvaluationResponseError(evidence_error)
 
 
 def _assemble_generated_team_report(

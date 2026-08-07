@@ -25,6 +25,7 @@ from app.schemas.evaluation import (
 from app.schemas.evaluation_generation import (
     GeneratedCriterion,
     IndividualEvaluationGenerationResult,
+    rating_evidence_error,
 )
 from app.schemas.growth_observation import (
     GROWTH_OBSERVATION_SCHEMA_VERSION,
@@ -34,7 +35,10 @@ from app.schemas.growth_observation import (
     SessionMetricObservation,
     empty_growth_observation,
 )
-from app.services.debate_structure import has_response_opportunity
+from app.services.debate_structure import (
+    ResponseOpportunity,
+    response_opportunity,
+)
 from app.services.evaluation_material import (
     assess_transcript_text,
     has_assessable_material,
@@ -104,14 +108,26 @@ def _insufficient_individual_report(
 
 
 # 대응 기회 자체가 없던 토론의 P2 문구. 수행이 나빴다는 뜻이 아니라
-# 판단할 기회가 없었다는 뜻이 드러나야 한다.
-_NO_RESPONSE_OPPORTUNITY_OBSERVATION = (
-    "상대 팀보다 먼저 말하는 차례만 있어서, 상대 의견에 답하는 모습을 "
-    "확인할 기회가 없었어요."
-)
+# 판단할 기회가 없었다는 뜻이 드러나야 하고, 사유별로 사실이 달라진다.
+_NO_RESPONSE_OPPORTUNITY_OBSERVATIONS = {
+    ResponseOpportunity.NO_OPPONENT_MATERIAL: (
+        "상대 팀에서 답할 만한 발언이 확인되지 않아, 상대 의견에 답하는 "
+        "모습을 살펴보기 어려웠어요."
+    ),
+    ResponseOpportunity.ONLY_BEFORE_OPPONENT: (
+        "상대 팀보다 먼저 말하는 차례만 있어서, 상대 의견에 답하는 모습을 "
+        "확인할 기회가 없었어요."
+    ),
+}
 _NO_RESPONSE_OPPORTUNITY_IMPROVEMENT = (
     "다음 토론에서 질문이나 반론 차례가 생기면 상대 의견에 직접 답해 보세요."
 )
+# 최우선 개선점을 다시 고를 때의 우선순위. 개선이 시급한 등급이 먼저다.
+_PRIORITY_SEVERITY = {
+    Rating.NEEDS_IMPROVEMENT: 0,
+    Rating.PARTIAL: 1,
+    Rating.STRONG: 2,
+}
 # 상대 발언에 대응하는 행동을 세는 지표들. 대응 기회가 없으면 기회 수가
 # 0이어야 하며, 그렇지 않으면 성장 이력에 없는 기회가 누적된다.
 _RESPONSE_METRIC_CODES = frozenset(
@@ -123,14 +139,42 @@ _RESPONSE_METRIC_CODES = frozenset(
 )
 
 
+def _replacement_priority_improvement(
+    criteria: list[IndividualCriterionResult],
+) -> str | None:
+    """남은 평가 가능 기준에서 최우선 개선점을 다시 고른다.
+
+    모델의 priority_improvement가 P2 판정에서 나왔다면 "상대 의견에 답하는
+    연습이 필요해요"처럼 관찰되지 않은 결함을 지적하게 되어 판단 불가와
+    모순된다. 어느 기준에서 나온 문장인지 알 수 있는 구조가 없어서, 남은
+    기준 중 가장 시급한 것의 개선점으로 결정적으로 대체한다.
+    """
+
+    candidates = [
+        criterion
+        for criterion in criteria
+        if criterion.rating != Rating.NOT_ASSESSABLE
+    ]
+    if not candidates:
+        return None
+    candidates.sort(
+        key=lambda criterion: (
+            _PRIORITY_SEVERITY[criterion.rating],
+            criterion.criterion_code,
+        )
+    )
+    return candidates[0].improvement
+
+
 def _without_response_opportunity(
     result: IndividualEvaluationResult,
+    opportunity: ResponseOpportunity,
 ) -> IndividualEvaluationResult:
     """대응 기회가 없던 토론의 P2를 판단 불가로 확정한다.
 
     모델이 P2를 수행 실패로 판정했더라도 입력에서 대응 기회가 없었음이
-    확정되면 결과를 덮어쓴다. 판정만 바꾸면 근거·주요 발언·성장 지표가
-    서로 어긋나므로 함께 정리한다.
+    확정되면 결과를 덮어쓴다. 판정만 바꾸면 근거·주요 발언·성장 지표·
+    최우선 개선점이 서로 어긋나므로 함께 정리한다.
     """
 
     criteria = [
@@ -138,7 +182,7 @@ def _without_response_opportunity(
             IndividualCriterionResult(
                 criterion_code=IndividualCriterionCode.P2,
                 rating=Rating.NOT_ASSESSABLE,
-                observation=_NO_RESPONSE_OPPORTUNITY_OBSERVATION,
+                observation=_NO_RESPONSE_OPPORTUNITY_OBSERVATIONS[opportunity],
                 improvement=_NO_RESPONSE_OPPORTUNITY_IMPROVEMENT,
                 transcript_feedbacks=[],
             )
@@ -183,7 +227,10 @@ def _without_response_opportunity(
     )
     return IndividualEvaluationResult(
         user_id=result.user_id,
-        priority_improvement=result.priority_improvement,
+        priority_improvement=(
+            _replacement_priority_improvement(criteria)
+            or _NO_RESPONSE_OPPORTUNITY_IMPROVEMENT
+        ),
         criteria=criteria,
         utterance_feedbacks=utterance_feedbacks,
         growth_observation=GrowthObservation(
@@ -235,7 +282,16 @@ def _ordered_user_transcripts(
 def _validate_generated_individual_result(
     generated: IndividualEvaluationGenerationResult,
     transcripts: list[EvaluationTranscript],
+    overridden_fields: frozenset[str] = frozenset(),
 ) -> None:
+    """모델 응답의 참조 관계를 검사한다.
+
+    `overridden_fields`는 서비스가 결과를 통째로 덮어쓸 기준이다. 버려질
+    내용의 정합성 위반으로 재시도를 소모하고 평가 전체가 실패하지 않도록
+    등급·근거 정합성 검사에서 제외한다. 근거 index 범위 검사는 조립
+    단계에서 실제로 참조되므로 제외하지 않는다.
+    """
+
     transcript_count = len(transcripts)
     for field_name in ("p1", "p2", "p3", "p4"):
         criterion = getattr(generated, field_name)
@@ -247,6 +303,11 @@ def _validate_generated_individual_result(
                 "individual evidence index is outside the target transcript "
                 "list"
             )
+        if field_name in overridden_fields:
+            continue
+        evidence_error = rating_evidence_error(criterion)
+        if evidence_error is not None:
+            raise IndividualEvaluationResponseError(evidence_error)
 
     selected_indexes = [
         feedback.transcript_index
@@ -536,6 +597,14 @@ class IndividualEvaluationService:
 
         prompts = build_individual_evaluation_prompts(request, target_user_id)
         ordered_target_transcripts = ordered_transcripts_by_user[target_user_id]
+        # 대응 기회가 없으면 P2는 모델 응답과 무관하게 확정된다. 버려질
+        # P2 때문에 재시도가 소모되지 않도록 검증에서 먼저 제외한다.
+        opportunity = response_opportunity(request, target_user_id)
+        overridden_fields = (
+            frozenset()
+            if opportunity == ResponseOpportunity.POSSIBLE
+            else frozenset({"p2"})
+        )
         generated = await self._executor.execute(
             operation=lambda: self._client.generate_individual_evaluation(
                 system_prompt=prompts.system_prompt,
@@ -546,6 +615,7 @@ class IndividualEvaluationService:
                 _validate_generated_individual_result(
                     value,
                     ordered_target_transcripts,
+                    overridden_fields,
                 )
             ),
             operation_name="individual_evaluation",
@@ -557,8 +627,8 @@ class IndividualEvaluationService:
         )
         # 대응 기회의 존재 여부는 판단 대상이 아니라 입력에서 확정되는
         # 사실이다. 모델이 없는 기회를 있다고 판정해도 여기서 되돌린다.
-        if not has_response_opportunity(request, target_user_id):
-            result = _without_response_opportunity(result)
+        if opportunity != ResponseOpportunity.POSSIBLE:
+            result = _without_response_opportunity(result, opportunity)
         validate_individual_evaluation_result(
             target_user_id=target_user_id,
             transcripts=target_transcripts,
