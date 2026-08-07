@@ -17,6 +17,7 @@ import com.ssafy.MalhaeBom.report.repository.AiReportCriterionRepository;
 import com.ssafy.MalhaeBom.report.repository.IndividualReportRepository;
 import com.ssafy.MalhaeBom.report.repository.TranscriptAiReportRepository;
 import com.ssafy.MalhaeBom.report.repository.UserAiReportRepository;
+import com.ssafy.MalhaeBom.student.dto.EvaluationStatus;
 import com.ssafy.MalhaeBom.student.dto.StudentDebateDetailResponse;
 import com.ssafy.MalhaeBom.student.dto.StudentEvaluationResponse;
 import com.ssafy.MalhaeBom.student.dto.StudentProfileResponse;
@@ -142,10 +143,12 @@ public class StudentHistoryService {
       throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
     }
 
+    EvaluationStatus evaluationStatus =
+        debateTeamEvaluationService.evaluationStatusOf(representativeRole.getDebateRoom());
     return StudentDebateDetailResponse.from(
         representativeRole,
-        debateTeamEvaluationService.evaluationStatusOf(representativeRole.getDebateRoom()),
-        debateTeamEvaluationService.teamEvaluationsOf(debateRoomId),
+        evaluationStatus,
+        debateTeamEvaluationService.teamEvaluationsOf(debateRoomId, evaluationStatus),
         getEvaluation(studentId, debateRoomId),
         getTranscripts(studentId, debateRoomId));
   }

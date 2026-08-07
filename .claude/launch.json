@@ -2,11 +2,26 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "frontend",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "frontend"],
-      "port": 5173,
-      "autoPort": true
+      "name": "backend-cache-off",
+      "runtimeExecutable": "backend\\gradlew.bat",
+      "runtimeArgs": [
+        "-p",
+        "backend",
+        "bootRun",
+        "--args=--spring.profiles.active=local --app.dummy-auth.enabled=true --app.dummy-auth.seed-data=true --spring.cache.type=none"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "backend-cache-on",
+      "runtimeExecutable": "backend\\gradlew.bat",
+      "runtimeArgs": [
+        "-p",
+        "backend",
+        "bootRun",
+        "--args=--spring.profiles.active=local --app.dummy-auth.enabled=true --app.dummy-auth.seed-data=true"
+      ],
+      "port": 8080
     }
   ]
 }
