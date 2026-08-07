@@ -366,7 +366,7 @@ def test_service_skips_client_for_fragment_only_transcript() -> None:
         criterion.rating == "not_assessable" for criterion in result.criteria
     )
     assert all(
-        "단편적" in criterion.observation for criterion in result.criteria
+        "너무 짧아서" in criterion.observation for criterion in result.criteria
     )
 
 

@@ -51,9 +51,9 @@ def _normalize_text(value: str) -> str:
 def _insufficient_team_report(team: EvaluationTeam) -> TeamEvaluationResult:
     """평가 가능한 발언이 없는 팀을 추측 없이 판단 불가로 구성한다."""
 
+    # 학생용 문장 규칙이 금지한 평가 용어("수행", "단편적")를 쓰지 않는다.
     observation = (
-        "평가 가능한 팀 발언이 없거나 내용이 단편적이어서 이 평가 기준의 "
-        "수행 수준을 판단하기 어려워요."
+        "팀 발언이 없거나 너무 짧아서 이 부분은 판단하기 어려워요."
     )
     criteria = [
         TeamCriterionResult(

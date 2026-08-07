@@ -71,12 +71,12 @@ def _insufficient_individual_report(
 ) -> IndividualEvaluationResult:
     """자료가 없는 사용자의 결과를 판단 불가로 구성한다."""
 
+    # 학생용 문장 규칙은 "수행", "단편적" 같은 평가 용어를 금지한다.
+    # 모델에게 금지한 어휘를 코드 문구가 쓰면 안 된다.
     observation = (
-        "완료된 개인 발언이 없어 이 평가 기준의 수행 수준을 판단하기 "
-        "어려워요."
+        "완료된 발언이 없어서 이 부분은 판단하기 어려워요."
         if not has_transcripts
-        else "개인 발언이 비어 있거나 단편적이어서 수행 수준을 판단하기 "
-        "어려워요."
+        else "발언이 비어 있거나 너무 짧아서 이 부분은 판단하기 어려워요."
     )
 
     criteria = [
