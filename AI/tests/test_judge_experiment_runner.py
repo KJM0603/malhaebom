@@ -264,8 +264,11 @@ def test_classify_first_attempt_uses_pipeline_validators() -> None:
     )
 
 
-def test_repeat_agreement_counts_modal_share() -> None:
-    """반복 등급 일치율이 최빈 등급 비율의 평균으로 계산된다."""
+def test_repeat_agreement_counts_pairwise_share() -> None:
+    """반복 등급 일치율이 반복 쌍 일치 비율의 평균으로 계산된다.
+
+    최빈 등급 비율은 반복 2회에서 하한이 0.5라 과대표시된다.
+    """
 
     def record(repeat: int, p1_rating: str) -> dict:
         return {
@@ -284,6 +287,13 @@ def test_repeat_agreement_counts_modal_share() -> None:
     agreement, count = aggregator._repeat_agreement(
         [record(1, "strong"), record(2, "strong"), record(3, "partial")]
     )
-    # P1: 최빈 strong 2/3, P2: 3/3 → 평균 (2/3 + 1) / 2
+    # P1 쌍: (s,s) (s,p) (s,p) → 1/3, P2 쌍: 3/3 → 평균 (1/3 + 1) / 2
     assert count == 2
-    assert agreement == pytest.approx((2 / 3 + 1) / 2)
+    assert agreement == pytest.approx((1 / 3 + 1) / 2)
+
+    two_repeat, count = aggregator._repeat_agreement(
+        [record(1, "strong"), record(2, "partial")]
+    )
+    # 반복 2회면 완전 일치 여부와 같다: P1 0/1, P2 1/1
+    assert count == 2
+    assert two_repeat == pytest.approx(0.5)

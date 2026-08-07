@@ -129,7 +129,12 @@ def _criterion_ratings(record: dict) -> dict[str, str]:
 
 
 def _repeat_agreement(records: list[dict]) -> tuple[float, int]:
-    """기준별로 최빈 등급과 일치한 반복의 비율을 평균한다."""
+    """기준별 반복 쌍의 등급 일치율을 평균한다.
+
+    최빈 등급 비율은 반복 2회에서 하한이 0.5라 일치율을 과대표시한다.
+    반복 쌍 비교는 2회 반복이면 완전 일치 여부와 같고, 3회 이상에서도
+    자연스럽게 일반화된다.
+    """
 
     grouped: dict[tuple, list[dict[str, str]]] = defaultdict(list)
     for record in records:
@@ -144,8 +149,16 @@ def _repeat_agreement(records: list[dict]) -> tuple[float, int]:
             continue
         for criterion in ratings_by_repeat[0]:
             ratings = [r[criterion] for r in ratings_by_repeat if criterion in r]
-            modal_count = Counter(ratings).most_common(1)[0][1]
-            shares.append(modal_count / len(ratings))
+            pairs = [
+                (first, second)
+                for index, first in enumerate(ratings)
+                for second in ratings[index + 1 :]
+            ]
+            if not pairs:
+                continue
+            shares.append(
+                sum(first == second for first, second in pairs) / len(pairs)
+            )
     if not shares:
         return float("nan"), 0
     return sum(shares) / len(shares), len(shares)
