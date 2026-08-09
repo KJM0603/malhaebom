@@ -1,6 +1,7 @@
 """StructuredLlmExecutor의 JSON 검증·timeout·재시도 테스트."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 
 from pydantic import BaseModel
@@ -156,6 +157,41 @@ def test_executor_raises_retry_exhausted_without_raw_response() -> None:
     assert raised.value.last_error_code == "INVALID_LLM_RESPONSE"
     assert secret_response not in str(raised.value)
     assert operation.call_count == 2
+
+
+def test_attempt_failure_log_has_cause_without_raw_response(caplog) -> None:
+    """시도 실패 로그에 실패 사유는 남기고 응답 원문은 노출하지 않는다."""
+
+    secret_response = "student-private-transcript"
+    operation = ResponseSequence([secret_response, secret_response])
+
+    with caplog.at_level(
+        logging.WARNING, logger="app.services.structured_llm"
+    ), pytest.raises(EvaluationRetryExhaustedError):
+        _run(_executor(max_attempts=2), operation)
+
+    assert "detail=" in caplog.text
+    assert "ValidationError" in caplog.text
+    assert secret_response not in caplog.text
+
+
+def test_attempt_failure_log_has_semantic_failure_reason(caplog) -> None:
+    """의미 검증 실패 메시지가 로그 detail에 그대로 남는다."""
+
+    operation = ResponseSequence(['{"value": -1}', '{"value": -1}'])
+
+    def validate(result: SampleResult) -> None:
+        if result.value < 0:
+            raise EvaluationInvalidResponseError(
+                "evidence transcript indexes must be unique"
+            )
+
+    with caplog.at_level(
+        logging.WARNING, logger="app.services.structured_llm"
+    ), pytest.raises(EvaluationRetryExhaustedError):
+        _run(_executor(max_attempts=2), operation, validate)
+
+    assert "evidence transcript indexes must be unique" in caplog.text
 
 
 def test_executor_does_not_retry_non_retryable_error() -> None:

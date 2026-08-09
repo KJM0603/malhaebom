@@ -116,9 +116,11 @@ async def build_evaluation_result(
         )
     except EvaluationExecutionError as exc:
         logger.warning(
-            "evaluation job failed debate_room_id=%s code=%s",
+            "evaluation job failed debate_room_id=%s code=%s "
+            "last_error_code=%s",
             payload.debate_room_id,
             exc.code,
+            getattr(exc, "last_error_code", None),
         )
         result_body["failureCode"] = exc.code
         return result_body
@@ -159,9 +161,10 @@ async def build_growth_result(
         result = await growth_service.generate(payload)
     except EvaluationExecutionError as exc:
         logger.warning(
-            "growth job failed user_id=%s code=%s",
+            "growth job failed user_id=%s code=%s last_error_code=%s",
             payload.user_id,
             exc.code,
+            getattr(exc, "last_error_code", None),
         )
         result_body["failureCode"] = exc.code
         return result_body
