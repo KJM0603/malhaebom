@@ -155,6 +155,7 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-malhaebom}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672/
       AI_APP_NAME: ${AI_APP_NAME:-malhaebom-ai}
       AI_ENVIRONMENT: ${AI_ENVIRONMENT:-prod}
+      AI_LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
       AI_VERSION: ${AI_VERSION:-0.1.0}
       AI_API_PREFIX: ${AI_API_PREFIX:-/internal/ai/v1}
       AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-30}

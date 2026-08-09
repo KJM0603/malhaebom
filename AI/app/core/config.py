@@ -19,6 +19,12 @@ class Settings(BaseSettings):
 
     app_name: str = "malhaebom-ai"
     environment: str = "local"
+    # root logger 미설정 시 WARNING 미만이 전부 버려져 평가 진행 로그
+    # (GMS 호출 시작·finish_reason 등)가 컨테이너 로그에 남지 않는다.
+    log_level: str = Field(
+        default="INFO",
+        validation_alias=AliasChoices("LOG_LEVEL", "AI_LOG_LEVEL"),
+    )
     version: str = "0.1.0"
     api_prefix: str = "/internal/ai/v1"
     rabbitmq_url: str = Field(

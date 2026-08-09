@@ -21,6 +21,44 @@ from app.errors import (
 
 logger = logging.getLogger(__name__)
 
+# 실패 상세 로그가 무한정 길어지지 않도록 자른다.
+_FAILURE_DETAIL_MAX_CHARS = 300
+_VALIDATION_ISSUE_LIMIT = 3
+
+
+def _describe_exception(exc: BaseException) -> str:
+    """전사·응답 원문을 제외하고 예외 하나를 요약한다.
+
+    ValidationError의 기본 문자열은 input_value로 응답 원문을 포함하므로
+    위치와 사유만 뽑는다.
+    """
+
+    if isinstance(exc, ValidationError):
+        issues = [
+            "{}: {}".format(
+                ".".join(str(part) for part in error["loc"]) or "<root>",
+                error["msg"],
+            )
+            for error in exc.errors(include_url=False, include_input=False)[
+                :_VALIDATION_ISSUE_LIMIT
+            ]
+        ]
+        return f"ValidationError({'; '.join(issues)})"
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+
+
+def _failure_detail(exc: BaseException) -> str:
+    """오류 코드만으로는 원인을 알 수 없어 예외 체인을 한 줄로 요약한다."""
+
+    parts = [_describe_exception(exc)]
+    cause = exc.__cause__
+    while cause is not None:
+        parts.append(f"caused by {_describe_exception(cause)}")
+        cause = cause.__cause__
+    detail = " ".join(" | ".join(parts).split())
+    return detail[:_FAILURE_DETAIL_MAX_CHARS]
+
+
 T = TypeVar("T", bound=BaseModel)
 RawLlmOperation = Callable[[], Awaitable[str]]
 SemanticValidator = Callable[[T], None]
@@ -121,12 +159,13 @@ class StructuredLlmExecutor:
                 logger.warning(
                     "structured LLM attempt failed "
                     "operation=%s attempt=%d max_attempts=%d "
-                    "error_code=%s retrying=%s",
+                    "error_code=%s retrying=%s detail=%s",
                     operation_name,
                     attempt,
                     self._max_attempts,
                     exc.code,
                     should_retry,
+                    _failure_detail(exc),
                 )
                 if not exc.retryable:
                     raise

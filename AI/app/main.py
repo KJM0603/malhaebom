@@ -1,5 +1,6 @@
 """FastAPI application factory and common error contract."""
 
+import logging
 from uuid import uuid4
 from contextlib import asynccontextmanager
 
@@ -50,10 +51,25 @@ def error_response(
     )
 
 
+def _configure_logging(level_name: str) -> None:
+    """app 로거의 INFO 이상이 컨테이너 로그로 나가도록 root를 설정한다.
+
+    uvicorn 로거는 자체 handler를 가지므로 영향을 받지 않는다. root에
+    이미 handler가 있으면(basicConfig 규약) 아무것도 바꾸지 않는다.
+    """
+
+    level = getattr(logging, level_name.upper(), logging.INFO)
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+
 def create_app() -> FastAPI:
     """Create the AI service application."""
 
     settings = get_settings()
+    _configure_logging(settings.log_level)
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.recording_jobs = RecordingJobCoordinator(
